@@ -195,6 +195,9 @@ def schematic_svg(data: Source) -> str:
         "–" if not data.has("aux_heater") else ("uit" if not aux_on else f"{int(aux)} trap{'pen' if aux > 1 else ''}")
     )
     p.append(_t(544, 152, aux_text, 12, SUPPLY if aux_on else MUTED, "bold", family=MONO))
+    if aux_on and defrosting:
+        # The ELK keeps the house warm while the defrost takes heat from the water.
+        p.append(_t(544, 168, "tijdens ontdooien", 10.5, DEFROST, "bold"))
     p.append(_ann(data, "supply_temp", 628, 74, "aanvoer"))
 
     # Three-way valve: left in, right to heating, down to the boiler.

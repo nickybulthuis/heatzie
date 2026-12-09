@@ -146,3 +146,19 @@ def test_estimate_defrosts_needs_running_compressor_and_columns():
     df = pd.DataFrame({"supply_temp": [20] * 4, "return_temp": [25] * 4, "compressor_hz": [0] * 4}, index=idx)
     assert a.estimate_defrosts(df, 90).empty
     assert a.estimate_defrosts(df.drop(columns="compressor_hz"), 90).empty
+
+
+def test_aux_around_defrosts():
+    from heatzie.analysis import aux_around_defrosts
+
+    t = pd.Timestamp("2026-01-10 06:00", tz="Europe/Amsterdam")
+    m = pd.Timedelta(minutes=1)
+    defrosts = pd.DataFrame({"start": [t, t + 60 * m, t + 70 * m], "end": [t + 5 * m, t + 65 * m, t + 75 * m]})
+    # ELK: from 3 min into the first defrost until 10 min after it; and 2 minutes after the second.
+    aux = pd.DataFrame({"start": [t + 3 * m, t + 66 * m], "end": [t + 15 * m, t + 68 * m]})
+    r = aux_around_defrosts(defrosts, aux, after_min=15)
+    assert list(r["minutes"]) == [5, 5, 5]
+    assert list(r["aux_during"]) == [2, 0, 0]
+    assert list(r["aux_after"]) == [10, 2, 0]  # the second's recovery stops at the third defrost
+    assert aux_around_defrosts(defrosts, aux.iloc[0:0])["aux_during"].sum() == 0
+    assert aux_around_defrosts(defrosts.iloc[0:0], aux).empty

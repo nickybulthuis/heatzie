@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Ontdooien: additional heat (ELK) during and just after defrosts: count,
+  minutes, per day and in the 24-hour chart; the schematic marks the ELK
+  when it runs during a defrost.
+- Releases from the GitHub UI (tag vX.Y.Z) publish the image as `latest`
+  and `X.Y.Z`; the version is shown in the app and by `heatzie --version`.
+- `HEATZIE_SIM_HISTORY_DAYS` and a one-line `docker run` demo.
+
 ## [0.1.0]
 
 First public version.

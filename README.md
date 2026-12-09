@@ -24,7 +24,7 @@ can be added through register profiles.
 | Graadminuten | Degree minutes with the compressor and additional-heat start thresholds, compressor and additional-heat activity |
 | Stooklijn | The heating curve as the pump applies it: calculated and actual supply temperature against outdoor temperature, per degree, with the curve settings when the profile has them |
 | Boiler | Hot water temperature against start/stop for the current hot water mode, charges per day, immersion heater use during hot water |
-| Ontdooien | Defrosts of the outdoor unit: per day against outdoor temperature, duration, time to next defrost, and the last 24 hours of supply/return with defrosts shaded. Exact with a defrost register, otherwise estimated (and labelled so) from supply dropping below return while the compressor runs |
+| Ontdooien | Defrosts of the outdoor unit: per day against outdoor temperature, duration, time to next defrost, and the last 24 hours of supply/return with defrosts shaded. How often the additional heater (ELK) was on during a defrost or in the 15 minutes after it. Exact with a defrost register, otherwise estimated (and labelled so) from supply dropping below return while the compressor runs |
 | SG Ready | Current mode and input contacts, timeline, hours per mode per day |
 | Energie | kWh per day (from the pump's own power register for now), running time of compressor and additional heat, kWh vs. outdoor temperature |
 | Registers | Probe results (found / no sensor / not found), raw words, which register serves each role, re-probe button, register export import, CSV export |

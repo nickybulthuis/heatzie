@@ -223,3 +223,34 @@ def estimate_defrosts(df: pd.DataFrame, max_gap_s: float, min_samples: int = 2, 
         if len(idx) >= min_samples:
             spans.append((idx[0], idx[-1] + pd.Timedelta(seconds=float(steps[idx[-1]]))))
     return pd.DataFrame(spans, columns=["start", "end"])
+
+
+def aux_around_defrosts(defrosts: pd.DataFrame, aux: pd.DataFrame, after_min: float = 15) -> pd.DataFrame:
+    """Additional heat (ELK) during each defrost and in the recovery after it.
+
+    ``defrosts`` and ``aux`` are [start, end) spans (``aux``: the heater on).
+    Returns one row per defrost, indexed by its start, with the defrost length
+    and the minutes of ELK during it and in the ``after_min`` minutes after it.
+    The recovery window stops at the next defrost, so no minute counts twice."""
+    cols = ["minutes", "aux_during", "aux_after"]
+    if defrosts.empty:
+        return pd.DataFrame(columns=cols, index=pd.DatetimeIndex([], name="start"))
+    rows = []
+    starts = list(defrosts["start"])
+    for i, (start, end) in enumerate(defrosts[["start", "end"]].itertuples(index=False)):
+        after_end = end + pd.Timedelta(minutes=after_min)
+        if i + 1 < len(starts):
+            after_end = min(after_end, starts[i + 1])
+        during = _overlap_minutes(aux, start, end)
+        after = _overlap_minutes(aux, end, after_end) if after_end > end else 0.0
+        rows.append(((end - start).total_seconds() / 60, during, after))
+    return pd.DataFrame(rows, columns=cols, index=pd.DatetimeIndex(starts, name="start"))
+
+
+def _overlap_minutes(spans: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp) -> float:
+    if spans.empty:
+        return 0.0
+    lo = spans["start"].where(spans["start"] > start, start)
+    hi = spans["end"].where(spans["end"] < end, end)
+    seconds = (hi - lo).dt.total_seconds()
+    return float(seconds[seconds > 0].sum() / 60)

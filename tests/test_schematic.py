@@ -48,3 +48,11 @@ def test_legend_lists_only_present_sensors():
     assert "EB101-BT14" in html and "Persgas" in html and "BT25" in html
     assert "BT71" not in html  # no value, so not listed
     assert "Legenda" in html and "Koudemiddel" in html
+
+
+def test_elk_during_defrost_is_marked():
+    both = schematic_svg(Fake({"compressor_hz": 60, "defrosting": 1, "aux_heater": 2}))
+    ET.fromstring(both)
+    assert "tijdens ontdooien" in both and "2 trappen" in both
+    assert "tijdens ontdooien" not in schematic_svg(Fake({"compressor_hz": 60, "aux_heater": 2}))
+    assert "tijdens ontdooien" not in schematic_svg(Fake({"compressor_hz": 60, "defrosting": 1, "aux_heater": 0}))

@@ -17,7 +17,8 @@ The model is deliberately simple but behaves like a NIBE system:
   52 °C the compressor gives up and the immersion heater finishes the charge
   (in practice only in the low-price window, when the stop temperature is raised),
 - ice builds up on the evaporator around freezing; a defrost then runs for
-  four to six minutes, taking heat from the heating water,
+  four to six minutes, taking heat from the heating water; the degree minutes
+  it costs can bring in the additional heat,
 - SG Ready follows a fixed daily schedule (low price at midday, blocked
   in the evening peak).
 """
@@ -226,8 +227,10 @@ class Simulation:
         # Supply temperature moves towards an equilibrium.
         target = s.supply_target
         if s.defrosting:
-            # Reverse cycle: heat is taken from the heating water, so the supply drops below the return.
-            eq = min(s.supply, target) - 10.0
+            # Reverse cycle: heat is taken from the heating water, so the supply drops well below the return.
+            # Degree minutes keep counting, so a defrost on top of an existing deficit can push them past
+            # the additional-heat threshold: the ELK then steps in during or just after the defrost.
+            eq = max(16.0, target - 15.0)
             delta_t = -3.0
         elif s.priority == PRIO_HEAT:
             capacity = 6.0 + 0.3 * s.outdoor  # less output when it is colder

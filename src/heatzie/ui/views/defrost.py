@@ -3,6 +3,9 @@
 With a defrost register (role ``defrosting``) every defrost is exact: the
 collector logs each change. Without one, defrosts are estimated from the
 supply dropping below the return while the compressor runs, and labelled so.
+
+With an additional-heat register (role ``aux_heater``) the page also shows
+how often the ELK was on during a defrost or in the recovery after it.
 """
 
 from __future__ import annotations
@@ -16,6 +19,8 @@ from plotly.subplots import make_subplots
 
 from heatzie import analysis as a
 from heatzie.ui import common as c
+
+AFTER_MIN = 15  # minutes after a defrost that still count as its recovery
 
 
 def render() -> None:
@@ -49,6 +54,12 @@ def defrost_spans(data: c.Data, since: int, exact: bool) -> pd.DataFrame:
     return a.estimate_defrosts(df, c.max_gap_s())
 
 
+def aux_spans(data: c.Data, since: int) -> pd.DataFrame:
+    start = pd.Timestamp(since, unit="s", tz="UTC").tz_convert(c.tz())
+    end = pd.Timestamp(time.time(), unit="s", tz="UTC").tz_convert(c.tz())
+    return a.where(a.intervals_from_changes(data.changes("aux_heater", since), start, end), lambda v: v > 0)
+
+
 @st.fragment(run_every=c.refresh_s())
 def live(since: int, exact: bool) -> None:
     data = c.Data.load()
@@ -57,7 +68,11 @@ def live(since: int, exact: bool) -> None:
     today = pd.Timestamp(time.time(), unit="s", tz="UTC").tz_convert(c.tz()).normalize()
     today_minutes = minutes[minutes.index >= today] if not minutes.empty else minutes
 
-    col = st.columns(4)
+    aux = aux_spans(data, since) if data.has("aux_heater") else None
+    around = a.aux_around_defrosts(spans, aux, AFTER_MIN) if aux is not None else None
+    with_elk = (around["aux_during"] + around["aux_after"] > 0) if around is not None else None
+
+    col = st.columns(5)
     if exact:
         col[0].metric(data.label("defrosting", "Nu aan het ontdooien"), data.text("defrosting"))
     word = "geschat" if not exact else None
@@ -67,8 +82,19 @@ def live(since: int, exact: bool) -> None:
         "–" if minutes.empty else f"{minutes.mean():.1f} min".replace(".", ","),
         help="Over de gekozen periode",
     )
-    if data.has("time_to_defrost"):
+    if around is not None:
+        elk_minutes = float(around["aux_during"].sum() + around["aux_after"].sum())
         col[3].metric(
+            "Met bijverwarming",
+            f"{int(with_elk.sum())} van {len(around)}",
+            delta=f"{c.nl(elk_minutes, 0)} min ELK",
+            delta_color="off",
+            delta_arrow="off",
+            help=f"Ontdooiingen in de gekozen periode waarbij de ELK aan stond, tijdens de ontdooiing of in de "
+            f"{AFTER_MIN} minuten erna, met de ELK-minuten in die tijd",
+        )
+    if data.has("time_to_defrost"):
+        col[4].metric(
             "Tijd tot ontdooien",
             data.text("time_to_defrost"),
             help="Volgens de pomp; loopt alleen af terwijl de compressor draait",
@@ -77,17 +103,29 @@ def live(since: int, exact: bool) -> None:
     if spans.empty:
         st.info("Geen ontdooiingen in deze periode.")
     else:
-        per_day(data, spans, minutes, since)
-        events(minutes)
-    detail(data, spans)
-    c.missing_note(data, "defrosting", "time_to_defrost", "outdoor_temp")
+        per_day(data, minutes, since, with_elk)
+        events(minutes, with_elk)
+    if with_elk is not None and with_elk.any():
+        st.caption(
+            f"Rood: de bijverwarming (ELK) stond aan tijdens de ontdooiing of in de {AFTER_MIN} minuten erna. "
+            "Ontdooien kost warmte uit het verwarmingswater en dus graadminuten; stonden die al laag, dan haalt "
+            "de ontdooiing ze onder de startdrempel van de bijverwarming. Stond de ELK al aan vóór de ontdooiing, "
+            "dan is die niet de oorzaak. Zie ook Graadminuten."
+        )
+    detail(data, spans, aux)
+    c.missing_note(data, "defrosting", "time_to_defrost", "aux_heater", "outdoor_temp")
 
 
-def per_day(data: c.Data, spans: pd.DataFrame, minutes: pd.Series, since: int) -> None:
+def per_day(data: c.Data, minutes: pd.Series, since: int, with_elk: pd.Series | None) -> None:
+    day = minutes.index.normalize()
     days = pd.DataFrame(
         {
-            "Aantal": minutes.groupby(minutes.index.normalize()).size(),
-            "Minuten": minutes.groupby(minutes.index.normalize()).sum(),
+            "Aantal": minutes.groupby(day).size(),
+            "Minuten": minutes.groupby(day).sum(),
+            # with_elk has one entry per defrost, in the same order as minutes.
+            "Met ELK": pd.Series(with_elk.to_numpy(dtype=int), index=minutes.index).groupby(day).sum()
+            if with_elk is not None
+            else 0,
         }
     )
     outdoor = data.series(["outdoor_temp"], since)
@@ -98,16 +136,28 @@ def per_day(data: c.Data, spans: pd.DataFrame, minutes: pd.Series, since: int) -
         return
     labels = c.day_labels(days.index)
     fig = make_subplots(specs=[[{"secondary_y": True}]])
+    elk = with_elk is not None
     fig.add_trace(
         go.Bar(
             x=labels,
-            y=days["Aantal"],
-            name="Ontdooiingen",
+            y=days["Aantal"] - days["Met ELK"],
+            name="Ontdooiingen zonder ELK" if elk else "Ontdooiingen",
             marker_color=c.COLORS["defrost"],
-            customdata=days["Minuten"],
-            hovertemplate="%{y} keer, %{customdata:.0f} min<extra></extra>",
+            customdata=days[["Aantal", "Minuten"]],
+            hovertemplate="%{customdata[0]} keer, %{customdata[1]:.0f} min<extra></extra>",
         )
     )
+    if elk:
+        fig.add_trace(
+            go.Bar(
+                x=labels,
+                y=days["Met ELK"],
+                name="waarvan met ELK",
+                marker_color=c.COLORS["aux"],
+                hovertemplate="%{y} met ELK<extra></extra>",
+            )
+        )
+        fig.update_layout(barmode="stack", legend_traceorder="normal")
     if "Buiten" in days:
         fig.add_trace(
             go.Scatter(
@@ -140,22 +190,24 @@ def per_day(data: c.Data, spans: pd.DataFrame, minutes: pd.Series, since: int) -
         c.show(c.layout(fig, height=320, title="Ontdooiingen tegen buitentemperatuur", hovermode="closest"))
 
 
-def events(minutes: pd.Series) -> None:
+def events(minutes: pd.Series, with_elk: pd.Series | None) -> None:
     with st.expander(f"Alle {len(minutes)} ontdooiingen in deze periode"):
+        elk = with_elk.to_numpy() if with_elk is not None else [False] * len(minutes)
         fig = go.Figure(
             go.Scatter(
                 x=minutes.index,
                 y=minutes,
                 mode="markers",
-                marker=dict(color=c.COLORS["defrost"], size=6),
-                hovertemplate="%{x|%d-%m %H:%M}: %{y:.1f} min<extra></extra>",
+                marker=dict(color=[c.COLORS["aux"] if e else c.COLORS["defrost"] for e in elk], size=6),
+                customdata=["met ELK" if e else "" for e in elk],
+                hovertemplate="%{x|%d-%m %H:%M}: %{y:.1f} min %{customdata}<extra></extra>",
             )
         )
         fig.update_yaxes(title_text="duur (min)", rangemode="tozero")
         c.show(c.layout(fig, height=260, hovermode="closest"))
 
 
-def detail(data: c.Data, spans: pd.DataFrame) -> None:
+def detail(data: c.Data, spans: pd.DataFrame, aux: pd.DataFrame | None) -> None:
     since = int(time.time() - 24 * 3600)
     df = data.series(["supply_temp", "return_temp", "outdoor_temp"], since)
     if df.empty:
@@ -169,5 +221,7 @@ def detail(data: c.Data, spans: pd.DataFrame) -> None:
             fig.add_trace(go.Scatter(x=df.index, y=df[role], name=data.label(role, name), line=dict(color=color)))
     recent = spans[spans["end"] >= df.index[0]] if not spans.empty else spans
     c.shade(fig, recent, c.COLORS["defrost"], "ontdooien", opacity=0.25)
+    if aux is not None and not aux.empty:
+        c.shade(fig, aux[aux["end"] >= df.index[0]], c.COLORS["aux"], "bijverwarming (ELK)", opacity=0.15)
     fig.update_yaxes(title_text="°C")
     c.show(c.layout(fig, height=340, title="Laatste 24 uur: aanvoer en retour"))
