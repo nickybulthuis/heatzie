@@ -291,3 +291,24 @@ def test_pending_is_false_while_the_database_is_locked(tmp_path, profile, monkey
 
     monkeypatch.setattr(store, "meta", locked)
     assert collector.pending() is False
+
+
+def test_backfill_records_events_that_outlive_the_raw_samples(tmp_path):
+    from heatzie import events as ev
+    from heatzie.collector.service import backfill_simulation
+
+    settings = Settings.from_env(
+        {
+            "HEATZIE_SIMULATE": "true",
+            "HEATZIE_DATA_DIR": str(tmp_path),
+            "HEATZIE_PROFILE_DIR": str(PROFILE_DIR),
+            "HEATZIE_RAW_RETENTION_DAYS": "0.5",
+        }
+    )
+    backfill_simulation(settings, days=1.5, step_s=60)
+    store = Store(settings.db_path)
+    oldest = store.oldest_raw()
+    runs = store.events(ev.COMPRESSOR_RUN, 0)
+    charges = store.events(ev.DHW_CHARGE, 0)
+    assert any(start < oldest for start, _, _ in runs), "runs from before the raw window are kept"
+    assert charges and all(d["top_end"] > d["top_start"] for _, _, d in charges)

@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Events: the collector stores every compressor run, hot water charge and
+  estimated defrost with a summary, so they outlive the week of raw samples.
+- Compressor page: run length, pauses and short cycling; requested against
+  actual frequency; refrigerant circuit trends.
+- Aanvoer en retour page: ΔT with the circulation pump speed.
+- Boiler: a table of every charge, and standing loss told apart from tapping.
+- Energie: kWh and compressor runtime split into heating and hot water.
+
 ## [0.1.0] - 2026-12-09
 
 First public version.

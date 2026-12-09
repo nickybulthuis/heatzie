@@ -16,6 +16,10 @@ import sqlite3
 import threading
 import time
 
+import pandas as pd
+
+from heatzie import analysis
+from heatzie import events as ev
 from heatzie.collector.drivers.base import Driver, DriverError
 from heatzie.collector.drivers.modbus_tcp import ModbusTcpDriver
 from heatzie.collector.drivers.simulator import SimulatorDriver
@@ -207,8 +211,48 @@ class Collector:
         )
         return len(values)
 
+    def _role_ids(self) -> dict[str, str]:
+        """Register id per role: the first polled register that has it."""
+        ids: dict[str, str] = {}
+        for reg in self.active:
+            if reg.role and reg.role not in ids:
+                ids[reg.role] = reg.id
+        return ids
+
+    def record_events(self) -> int:
+        """Detect events in the raw samples and store the finished ones, before averaging wipes them out."""
+        first = self.store.oldest_raw()
+        if first is None:
+            return 0
+        ids = self._role_ids()
+        gap = analysis.max_gap_s(self.settings.poll_interval)
+        saved = 0
+        for kind, roles in ev.ROLES.items():
+            if roles[0] not in ids and not (kind == ev.DHW_CHARGE and "priority" in ids):
+                continue
+            wanted = {ids[r]: r for r in roles if r in ids}
+            rows = self.store.series(list(wanted), first)
+            if not rows:
+                continue
+            df = pd.DataFrame(rows, columns=["ts", "id", "value"]).pivot_table(
+                index="ts", columns="id", values="value", aggfunc="mean"
+            )
+            df = df.rename(columns=wanted)
+            df.index = pd.to_datetime(df.index, unit="s", utc=True)
+            start, end = df.index[0], df.index[-1]
+            states = {}
+            for role in ev.STATES[kind]:
+                if role in ids:
+                    changes = self.store.changes([ids[role]], first)
+                    idx = pd.to_datetime([c[0] for c in changes], unit="s", utc=True)
+                    states[role] = pd.Series([c[2] for c in changes], index=idx, dtype=float)
+            found = ev.finished(ev.detect(kind, df, states, start, end, gap), start, end, gap)
+            saved += self.store.save_events(kind, ev.to_rows(found))
+        return saved
+
     def housekeeping(self, now: float) -> None:
         if now - self._last_downsample >= DOWNSAMPLE_EVERY_S:
+            self.record_events()
             folded, pruned = self.store.downsample(
                 int(now), self.settings.raw_retention_days, self.settings.agg_retention_days
             )
@@ -281,6 +325,7 @@ def backfill_simulation(settings: Settings, days: float, step_s: float = 60.0, e
         collector.poll_once(ts=int(clock_t[0]))
         clock_t[0] += step_s
         polls += 1
+    collector.record_events()
     store.downsample(int(end), settings.raw_retention_days, settings.agg_retention_days)
     return polls
 

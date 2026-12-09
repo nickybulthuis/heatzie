@@ -14,6 +14,8 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from heatzie import analysis
+from heatzie import events as ev
 from heatzie.config import Settings
 from heatzie.db.store import ProbeRow, Store
 from heatzie.profiles.export import sensor_code
@@ -75,7 +77,7 @@ def refresh_s() -> float:
 
 def max_gap_s() -> float:
     """Longest step between samples that still counts as continuous (aggregates are 5 min)."""
-    return max(3 * settings().poll_interval, 600.0)
+    return analysis.max_gap_s(settings().poll_interval)
 
 
 def nl(value: float, digits: int = 1, sign: bool = False) -> str:
@@ -168,6 +170,33 @@ class Data:
         rows = self.store.changes([reg.id], since, until)
         idx = pd.to_datetime([r[0] for r in rows], unit="s", utc=True).tz_convert(tz())
         return pd.Series([r[2] for r in rows], index=idx, dtype=float)
+
+    def events(self, kind: str, since: int) -> pd.DataFrame:
+        """Events of ``kind`` starting since ``since``: detected in the raw samples where those still exist,
+        stored by the collector before that."""
+        gap = max_gap_s()
+        oldest = self.store.oldest_raw()
+        boundary = int(time.time()) + 1 if oldest is None else oldest + int(gap)
+        parts = []
+        if since < boundary:
+            parts.append(ev.from_rows(kind, self.store.events(kind, since, boundary), tz()))
+        if oldest is not None:
+            live_since = max(since, oldest)
+            roles = [r for r in ev.ROLES[kind] if self.has(r)]
+            df = self.series(roles, live_since) if roles else pd.DataFrame()
+            if df.empty:
+                df = pd.DataFrame(index=pd.DatetimeIndex([], tz=tz()))
+            start = pd.Timestamp(live_since, unit="s", tz="UTC").tz_convert(tz())
+            end = pd.Timestamp(time.time(), unit="s", tz="UTC").tz_convert(tz())
+            states = {r: self.changes(r, live_since) for r in ev.STATES[kind] if self.has(r)}
+            live = ev.detect(kind, df, states, start, end, gap)
+            if since < boundary:
+                live = live[live["start"] >= pd.Timestamp(boundary, unit="s", tz="UTC")]
+            parts.append(live)
+        parts = [p for p in parts if not p.empty]
+        if not parts:
+            return ev.empty(kind, tz())
+        return pd.concat(parts, ignore_index=True).sort_values("start").reset_index(drop=True)
 
 
 # --- widgets ----------------------------------------------------------------------

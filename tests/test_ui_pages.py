@@ -13,6 +13,8 @@ PROFILE_DIR = Path(__file__).resolve().parents[1] / "profiles"
 VIEWS = [
     "now",
     "degree_minutes",
+    "compressor",
+    "flow",
     "heating_curve",
     "hot_water",
     "defrost",
@@ -134,3 +136,42 @@ def test_settings_page_requires_address_for_pump(tmp_path, monkeypatch):
     at.button[0].click()
     at.run()
     assert at.error and not (tmp_path / "settings.json").exists()
+
+
+def test_compressor_page_shows_runs(filled, monkeypatch):
+    at = run_view("compressor", filled, monkeypatch)
+    metrics = {m.label: m.value for m in at.metric}
+    # The simulated weather decides how many runs there are today; there are always some in three days.
+    assert "Starts vandaag" in metrics
+    assert {"Zuiggas − verdamper", "Condensor − aanvoer", "Hoogste persgas"} <= set(metrics)
+    assert metrics["Mediaan run"].endswith("min")
+
+
+def test_flow_page_shows_delta_t(filled, monkeypatch):
+    at = run_view("flow", filled, monkeypatch)
+    metrics = {m.label: m.value for m in at.metric}
+    assert metrics["ΔT nu"].endswith(" K")
+    assert "Mediaan ΔT verwarming" in metrics or "Mediaan ΔT warm water" in metrics
+
+
+def test_hot_water_page_lists_charges(filled, monkeypatch):
+    at = run_view("hot_water", filled, monkeypatch)
+    assert {"Ladingen", "Afkoeling: stilstand en tappen"} <= {h.value for h in at.subheader}
+    metrics = {m.label: m.value for m in at.metric}
+    assert metrics["Stilstandsverlies"].endswith("K/uur")
+    table = at.dataframe[0].value
+    assert len(table) > 0
+    assert (table["Boiler na (°C)"] > table["Boiler voor (°C)"]).all()
+
+
+def test_energy_splits_heating_and_hot_water(filled, monkeypatch):
+    from heatzie.ui import common as c
+    from heatzie.ui.views import energy
+
+    for key, value in env(filled).items():
+        monkeypatch.setenv(key, value)
+    st.cache_resource.clear()
+    daily = energy.per_day.__wrapped__(c.Data.load(), 0)
+    assert (daily[energy.KWH_DHW] > 0).any()
+    assert (daily[energy.KWH_HEAT] + daily[energy.KWH_DHW]).round(6).equals(daily["kWh"].round(6))
+    assert (daily[energy.HOURS_DHW] <= daily["Compressor (uur)"] + 1e-9).all()

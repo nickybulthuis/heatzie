@@ -8,6 +8,7 @@ Conventions:
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 HOUR = 3600.0
@@ -162,15 +163,69 @@ def thin(df: pd.DataFrame, max_points: int = 2000) -> pd.DataFrame:
     return df.resample(f"{bucket}s").mean().dropna(how="all")
 
 
-def in_spans(index: pd.DatetimeIndex, spans: pd.DataFrame) -> pd.Series:
-    """True for timestamps that fall inside one of the [start, end) spans (sorted, non-overlapping)."""
+def span_index(index: pd.DatetimeIndex, spans: pd.DataFrame) -> pd.Series:
+    """Position of the [start, end) span (sorted, non-overlapping) each timestamp falls in, or -1."""
     if spans.empty or len(index) == 0:
-        return pd.Series(False, index=index)
+        return pd.Series(-1, index=index, dtype=int)
     starts = pd.DatetimeIndex(spans["start"]).as_unit(index.unit)
     ends = pd.DatetimeIndex(spans["end"]).as_unit(index.unit)
     pos = starts.searchsorted(index, side="right") - 1
     inside = (pos >= 0) & (index < ends[pos.clip(min=0)])
-    return pd.Series(inside, index=index)
+    return pd.Series(np.where(inside, pos, -1), index=index)
+
+
+def in_spans(index: pd.DatetimeIndex, spans: pd.DataFrame) -> pd.Series:
+    """True for timestamps that fall inside one of the [start, end) spans (sorted, non-overlapping)."""
+    return span_index(index, spans) >= 0
+
+
+def max_gap_s(poll_interval: float) -> float:
+    """Longest step between samples that still counts as continuous (aggregates are 5 min)."""
+    return max(3 * poll_interval, 600.0)
+
+
+def runs(flag: pd.Series, max_gap_s: float, min_samples: int = 1) -> pd.DataFrame:
+    """[start, end) spans where a boolean series holds, split where the data has a gap.
+
+    A span ends one sample step after its last true sample, so a single sample
+    still counts for the time it stands for."""
+    flag = flag.dropna().astype(bool)
+    spans = []
+    if flag.any():
+        steps = step_durations(flag.index, max_gap_s)
+        # A new run starts where the flag switches on or the data has a gap.
+        gap = pd.Series(flag.index, index=flag.index).diff().dt.total_seconds().fillna(0) > max_gap_s
+        run_id = ((flag != flag.shift(fill_value=False)) | gap).cumsum()
+        for _, idx in flag[flag].groupby(run_id[flag]).groups.items():
+            if len(idx) >= min_samples:
+                spans.append((idx[0], idx[-1] + pd.Timedelta(seconds=float(steps[idx[-1]]))))
+    dtype = flag.index.dtype if isinstance(flag.index, pd.DatetimeIndex) else "datetime64[ns, UTC]"
+    out = pd.DataFrame(spans, columns=["start", "end"])
+    return out.astype({"start": dtype, "end": dtype})
+
+
+def per_span(df: pd.DataFrame, spans: pd.DataFrame, aggs: dict[str, tuple[str, str]]) -> pd.DataFrame:
+    """Aggregate the samples inside each span: ``aggs`` maps an output name to (column, how).
+
+    ``how`` is a pandas aggregation (max, mean, first, last, ...). Rows follow
+    ``spans``; a span without samples, or a column that is missing, gives NaN."""
+    out = pd.DataFrame(index=range(len(spans)))
+    if spans.empty:
+        return out.assign(**{name: pd.Series(dtype=float) for name in aggs})
+    pos = span_index(df.index, spans) if not df.empty else pd.Series(dtype=int)
+    for name, (column, how) in aggs.items():
+        if column not in df:
+            out[name] = float("nan")
+            continue
+        values = df[column][pos >= 0]
+        out[name] = values.groupby(pos[pos >= 0]).agg(how).reindex(out.index).astype(float)
+    return out
+
+
+def energy_kwh(power_w: pd.Series, max_gap_s: float) -> pd.Series:
+    """kWh each sample of a power series (W) stands for; sum it over any selection."""
+    power_w = power_w.dropna()
+    return power_w * step_durations(power_w.index, max_gap_s) / HOUR / 1000
 
 
 def curve_by_outdoor(
@@ -215,15 +270,7 @@ def estimate_defrosts(df: pd.DataFrame, max_gap_s: float, min_samples: int = 2, 
         return pd.DataFrame(columns=["start", "end"])
     d = df[list(need)].dropna()
     flag = (d["supply_temp"] < d["return_temp"] - margin_k) & (d["compressor_hz"] > 0)
-    steps = step_durations(d.index, max_gap_s)
-    # A new run starts where the flag switches on or the data has a gap.
-    gap = pd.Series(d.index, index=d.index).diff().dt.total_seconds().fillna(0) > max_gap_s
-    run_id = ((flag != flag.shift(fill_value=False)) | gap).cumsum()
-    spans = []
-    for _, idx in flag[flag].groupby(run_id[flag]).groups.items():
-        if len(idx) >= min_samples:
-            spans.append((idx[0], idx[-1] + pd.Timedelta(seconds=float(steps[idx[-1]]))))
-    return pd.DataFrame(spans, columns=["start", "end"])
+    return runs(flag, max_gap_s, min_samples)
 
 
 def aux_around_defrosts(defrosts: pd.DataFrame, aux: pd.DataFrame, after_min: float = 15) -> pd.DataFrame:
@@ -255,3 +302,76 @@ def _overlap_minutes(spans: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp
     hi = spans["end"].where(spans["end"] < end, end)
     seconds = (hi - lo).dt.total_seconds()
     return float(seconds[seconds > 0].sum() / 60)
+
+
+STANDBY, TAPPING = "stilstand", "tappen"
+
+
+def boiler_cooling(
+    top: pd.Series,
+    charging: pd.DataFrame,
+    bucket_min: int = 10,
+    tap_k: float = 0.5,
+    settle_min: int = 30,
+    max_gap_s: float = 900,
+) -> pd.DataFrame:
+    """How the boiler cools between charges: standing loss or hot water being drawn off.
+
+    Steps between two samples of the boiler top temperature, at most
+    ``max_gap_s`` apart, are summed per ``bucket_min`` bucket: a drop of more
+    than ``tap_k`` is tapping, anything less standing loss.
+
+    Charges, and ``settle_min`` after each (the temperature settles then), are
+    left out, with two exceptions so taps are not missed: the step into a
+    charge counts when it is a drop (a big tap starts a charge within seconds,
+    often before the next sample), and a sudden drop of more than ``tap_k``
+    in one step during a charge counts as tapping.
+    Returns per bucket (indexed by its start): drop (K, positive = cooler),
+    hours (time covered by steps outside charges) and kind."""
+    top = top.dropna()
+    columns = {"drop": pd.Series(dtype=float), "hours": pd.Series(dtype=float), "kind": pd.Series(dtype=str)}
+    if len(top) < 2:
+        return pd.DataFrame(columns)
+    busy = charging[["start", "end"]] if not charging.empty else charging
+    if not busy.empty:
+        busy = busy.assign(end=busy["end"] + pd.Timedelta(minutes=settle_min))
+        busy = where(busy.assign(value=1.0), lambda v: True)  # merge spans the settle time made overlap
+    in_charge = in_spans(top.index, busy)
+    secs = pd.Series(top.index, index=top.index).diff().dt.total_seconds()
+    drop = -top.diff()
+    near = secs <= max_gap_s
+    prev_free = ~in_charge.shift(fill_value=True)
+    free = near & prev_free & ~in_charge  # wholly outside charges: the net change counts, so noise cancels out
+    entering = near & prev_free & in_charge & (drop > 0)
+    sudden = near & ~prev_free & (drop > tap_k)
+    steps = pd.DataFrame({"drop": drop.where(free | entering | sudden), "hours": (secs / HOUR).where(free)}).dropna(
+        how="all"
+    )
+    if steps.empty:
+        return pd.DataFrame(columns)
+    buckets = steps.resample(f"{bucket_min}min").sum(min_count=1).dropna(subset=["drop"])
+    buckets["hours"] = buckets["hours"].fillna(0.0)
+    buckets["drop"] = buckets["drop"].clip(lower=0)  # a rise outside a charge is noise or mixing, not a loss
+    buckets["kind"] = pd.Series(STANDBY, index=buckets.index).where(buckets["drop"] <= tap_k, TAPPING)
+    return buckets
+
+
+def cooling_per_day(cooling: pd.DataFrame) -> pd.DataFrame:
+    """Per local day: K lost standing, K lost to tapping, standing loss in K per hour, and tapping moments."""
+    if cooling.empty:
+        return pd.DataFrame(columns=["standby_k", "tap_k", "standby_k_per_h", "taps"])
+    day = cooling.index.normalize()
+    standby = cooling["kind"] == STANDBY
+    tap = ~standby
+    # Consecutive tapping buckets are one tapping moment.
+    starts = tap & ~tap.shift(fill_value=False)
+    hours = cooling["hours"].where(standby, 0).groupby(day).sum()
+    out = pd.DataFrame(
+        {
+            "standby_k": cooling["drop"].where(standby, 0).groupby(day).sum(),
+            "tap_k": cooling["drop"].where(tap, 0).groupby(day).sum(),
+            "taps": starts.groupby(day).sum(),
+        }
+    )
+    out["standby_k_per_h"] = (out["standby_k"] / hours).where(hours > 0)
+    return out[["standby_k", "tap_k", "standby_k_per_h", "taps"]]
