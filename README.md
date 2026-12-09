@@ -22,11 +22,13 @@ can be added through register profiles.
 |---|---|
 | Nu | Priority, compressor frequency, supply vs. calculated supply, return, outdoor, hot water, degree minutes, alarms, last 6 hours; a live schematic of outdoor unit, indoor module, three-way valve, heating and boiler with all sensor values |
 | Graadminuten | Degree minutes with the compressor and additional-heat start thresholds, compressor and additional-heat activity |
+| Compressor | Every compressor run: starts today, median run and pause, share of runs under 10 minutes (short cycling), runs per day and run length against outdoor temperature, split into heating and hot water; requested against actual frequency; refrigerant circuit temperatures over time |
 | Stooklijn | The heating curve as the pump applies it: calculated and actual supply temperature against outdoor temperature, per degree, with the curve settings when the profile has them |
-| Boiler | Hot water temperature against start/stop for the current hot water mode, charges per day, immersion heater use during hot water |
+| Aanvoer en retour | Supply minus return (ΔT) while the compressor heats, with the circulation pump speed, for heating and hot water apart and per compressor frequency band |
+| Boiler | Hot water temperature against start/stop for the current hot water mode, charges per day, immersion heater use during hot water; a table of every charge (temperature before and after, duration, kWh, ELK, stop reached); standing loss in K per hour told apart from tapping, and when hot water is drawn off |
 | Ontdooien | Defrosts of the outdoor unit: per day against outdoor temperature, duration, time to next defrost, and the last 24 hours of supply/return with defrosts shaded. How often the additional heater (ELK) was on during a defrost or in the 15 minutes after it. Exact with a defrost register, otherwise estimated (and labelled so) from supply dropping below return while the compressor runs |
 | SG Ready | Current mode and input contacts, timeline, hours per mode per day |
-| Energie | kWh per day (from the pump's own power register for now), running time of compressor and additional heat, kWh vs. outdoor temperature |
+| Energie | kWh per day (from the pump's own power register for now) split into hot water and heating, running time of compressor (heating and hot water) and additional heat, kWh vs. outdoor temperature |
 | Registers | Probe results (found / no sensor / not found), raw words, which register serves each role, re-probe button, register export import, CSV export |
 | Instellingen | Connection to the heat pump (address, port, unit id, poll interval, profiles) or the simulator, with the live connection status |
 
