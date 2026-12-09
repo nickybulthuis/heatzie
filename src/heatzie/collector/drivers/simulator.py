@@ -29,6 +29,7 @@ import math
 import os
 import random
 import time
+import zlib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, tzinfo
@@ -356,7 +357,10 @@ class SimulatorDriver:
 
     def set_profile(self, profile: MergedProfile) -> None:
         self.profile = profile
-        self._by_address: dict[tuple[Function, int], Register] = {(r.function, r.address): r for r in profile.registers}
+        self._by_address: dict[tuple[Function, int], Register] = {
+            (r.function, r.address): r
+            for r in profile.modbus_registers  # type: ignore[misc]
+        }
 
     def connect(self) -> None:
         pass
@@ -376,3 +380,61 @@ class SimulatorDriver:
         if value is None:
             raise DriverError(f"{function.value} {address}: illegal address (simulated)", permanent=True)
         return encode(reg, value, self.profile.driver_options.word_order)
+
+
+class SimulatedRooms:
+    """Room sensors for the simulator, in the shape of the Zigbee2MQTT source.
+
+    Answers every MQTT register in the profile from the simulated house: rooms
+    follow the supply temperature a little and the time of day, bedrooms are
+    cooler, and a bathroom gets warm and humid after the morning and evening
+    showers. Indoor air is drier when it is cold outside."""
+
+    name = "simulator"
+    FIELDS = ("battery", "humidity", "linkquality", "temperature")
+
+    def __init__(self, driver: SimulatorDriver):
+        self.driver = driver
+
+    def connect(self) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+
+    def status(self) -> str:
+        return "simulator"
+
+    def devices(self) -> dict[str, dict[str, object]]:
+        now = int(self.driver.sim_time())
+        names = sorted({r.device for r in self.driver.profile.mqtt_registers if r.device})
+        return {name: {"keys": list(self.FIELDS), "seen": now} for name in names}
+
+    def value(self, reg: Register) -> float | None:
+        if not reg.device or not reg.key:
+            return None
+        sim = self.driver.sim
+        sim.advance_to(self.driver.sim_time())
+        s = sim.state
+        room = (reg.room or reg.device).lower()
+        offset = (zlib.crc32(room.encode()) % 100) / 100 - 0.5  # each room a little different, always the same
+        if "slaap" in room or "bed" in room:
+            offset -= 2.0
+        hour = s.hour
+        shower = 0.0
+        if "bad" in room or "bath" in room:
+            for start in (7.0, 20.0):
+                since = (hour - start) % 24
+                if since < 1.5:
+                    shower = max(shower, math.exp(-since / 0.4))
+        temp = (
+            20.3
+            + offset
+            + 0.5 * math.sin(2 * math.pi * (hour - 10) / 24)
+            + 0.08 * (s.supply - s.supply_target)
+            + 1.5 * shower
+        )
+        humidity = max(30.0, min(75.0, 52.0 + 4 * offset - 0.7 * max(0.0, 10.0 - s.outdoor) + 30 * shower))
+        values = {"temperature": round(temp, 2), "humidity": round(humidity, 1), "battery": 87.0, "linkquality": 120.0}
+        raw = values.get(reg.key)
+        return None if raw is None else raw / reg.factor

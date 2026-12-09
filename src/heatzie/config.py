@@ -30,7 +30,19 @@ def _default_profile_dir() -> Path:
 
 
 # Environment keys the settings page can change.
-UI_KEYS = ("NIBE_HOST", "NIBE_PORT", "NIBE_UNIT_ID", "POLL_INTERVAL", "HEATZIE_SIMULATE", "HEATZIE_PROFILES")
+UI_KEYS = (
+    "NIBE_HOST",
+    "NIBE_PORT",
+    "NIBE_UNIT_ID",
+    "POLL_INTERVAL",
+    "HEATZIE_SIMULATE",
+    "HEATZIE_PROFILES",
+    "MQTT_HOST",
+    "MQTT_PORT",
+    "MQTT_USER",
+    "MQTT_PASSWORD",
+    "MQTT_BASE_TOPIC",
+)
 UI_SETTINGS_FILE = "settings.json"
 
 
@@ -58,6 +70,11 @@ def save_ui_settings(data_dir: Path, values: dict[str, str]) -> None:
     tmp.replace(ui_settings_path(data_dir))
 
 
+def update_ui_settings(data_dir: Path, values: dict[str, str]) -> None:
+    """Change some settings and keep the others saved from the UI (the page has more than one form)."""
+    save_ui_settings(data_dir, {**load_ui_settings(data_dir), **values})
+
+
 def clear_ui_settings(data_dir: Path) -> None:
     ui_settings_path(data_dir).unlink(missing_ok=True)
 
@@ -78,6 +95,13 @@ class Settings:
     timezone: str = "Europe/Amsterdam"
     sim_history_days: float = 0  # simulator: fill this many days of history on first start
     from_ui: tuple[str, ...] = ()  # keys whose value comes from the settings page
+    # Room sensors via Zigbee2MQTT (optional)
+    mqtt_host: str | None = None
+    mqtt_port: int = 1883
+    mqtt_user: str | None = None
+    mqtt_password: str | None = None
+    mqtt_base_topic: str = "zigbee2mqtt"
+    mqtt_max_age_s: float = 7200
 
     @property
     def configured(self) -> bool:
@@ -124,6 +148,12 @@ class Settings:
             timezone=(env.get("TZ") or "Europe/Amsterdam").strip(),
             sim_history_days=num("HEATZIE_SIM_HISTORY_DAYS", 0),
             from_ui=tuple(sorted(ui)),
+            mqtt_host=(env.get("MQTT_HOST") or "").strip() or None,
+            mqtt_port=int(num("MQTT_PORT", 1883)),
+            mqtt_user=(env.get("MQTT_USER") or "").strip() or None,
+            mqtt_password=env.get("MQTT_PASSWORD") or None,
+            mqtt_base_topic=(env.get("MQTT_BASE_TOPIC") or "zigbee2mqtt").strip().strip("/") or "zigbee2mqtt",
+            mqtt_max_age_s=num("MQTT_MAX_AGE", 7200),
         )
         if settings.poll_interval < 5:
             raise ConfigError("POLL_INTERVAL below 5 s is too aggressive for a NIBE controller")

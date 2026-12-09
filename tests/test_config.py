@@ -113,3 +113,17 @@ def test_optional_port(tmp_path, raw, expected):
 def test_optional_port_must_be_a_number(tmp_path):
     with pytest.raises(ConfigError, match="NIBE_PORT"):
         Settings.from_env({"HEATZIE_DATA_DIR": str(tmp_path), "NIBE_PORT": "abc"})
+
+
+def test_settings_forms_keep_each_others_values(tmp_path):
+    from heatzie.config import load_ui_settings, update_ui_settings
+
+    update_ui_settings(tmp_path, {"NIBE_HOST": "pump.local"})
+    update_ui_settings(tmp_path, {"MQTT_HOST": "broker.local", "MQTT_BASE_TOPIC": "z2m"})
+    assert load_ui_settings(tmp_path) == {
+        "NIBE_HOST": "pump.local",
+        "MQTT_HOST": "broker.local",
+        "MQTT_BASE_TOPIC": "z2m",
+    }
+    s = Settings.from_env({"HEATZIE_DATA_DIR": str(tmp_path)})
+    assert (s.nibe_host, s.mqtt_host, s.mqtt_base_topic, s.mqtt_port) == ("pump.local", "broker.local", "z2m", 1883)

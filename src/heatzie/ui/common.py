@@ -19,7 +19,7 @@ from heatzie import events as ev
 from heatzie.config import Settings
 from heatzie.db.store import ProbeRow, Store
 from heatzie.profiles.export import sensor_code
-from heatzie.profiles.model import MergedProfile, Register, load_profiles
+from heatzie.profiles.model import MergedProfile, Register
 from heatzie.profiles.roles import ROLES
 from heatzie.ui.schematic import DEFROST
 
@@ -60,8 +60,9 @@ def store() -> Store:
 
 @st.cache_resource
 def profile() -> MergedProfile:
-    s = settings()
-    return load_profiles(s.profiles, s.profile_dir)
+    from heatzie.collector.service import load_profile  # adds example rooms in simulator mode
+
+    return load_profile(settings())
 
 
 def tz() -> ZoneInfo:
@@ -86,6 +87,8 @@ def nl(value: float, digits: int = 1, sign: bool = False) -> str:
 
 
 def decimals(reg: Register) -> int:
+    if reg.is_mqtt:  # sensors send decimals as they are (20.8 °C); show one
+        return 1
     return 0 if reg.factor <= 1 else len(str(int(reg.factor))) - 1
 
 
@@ -120,6 +123,40 @@ class Data:
             r for status in USABLE for r in candidates if r.id in self.probe and self.probe[r.id].status == status
         ]
         return ranked[0] if ranked else None
+
+    def regs(self, role: str) -> list[Register]:
+        """Every usable register with this role, in profile order (for roles several sensors share)."""
+        candidates = self.profile.by_role(role)
+        if not self.probe:
+            return candidates
+        return [r for r in candidates if r.id in self.probe and self.probe[r.id].status in USABLE]
+
+    def rooms(self) -> dict[str, dict[str, Register]]:
+        """Room name -> {"temp": register, "humidity": register}, in profile order (the first is the main room)."""
+        rooms: dict[str, dict[str, Register]] = {}
+        for kind, role in (("temp", "room_temp"), ("humidity", "room_humidity")):
+            for reg in self.regs(role):
+                name = reg.room or reg.device or reg.name
+                rooms.setdefault(name, {}).setdefault(kind, reg)
+        return rooms
+
+    def reg_value(self, reg: Register) -> tuple[int | None, float | None]:
+        """Time and value of the latest sample of one register."""
+        return self.latest_values.get(reg.id, (None, None))
+
+    def reg_series(self, regs: dict[str, Register], since: int) -> pd.DataFrame:
+        """Like ``series``, for registers chosen by the caller; columns are the keys of ``regs``."""
+        if not regs:
+            return pd.DataFrame()
+        rows = self.store.series([r.id for r in regs.values()], since)
+        if not rows:
+            return pd.DataFrame(columns=list(regs), index=pd.DatetimeIndex([], tz=tz()), dtype=float)
+        df = pd.DataFrame(rows, columns=["ts", "id", "value"]).pivot_table(
+            index="ts", columns="id", values="value", aggfunc="mean"
+        )
+        df = df.rename(columns={r.id: name for name, r in regs.items()})
+        df.index = pd.to_datetime(df.index, unit="s", utc=True).tz_convert(tz())
+        return df.sort_index()
 
     def has(self, *roles: str) -> bool:
         return all(self.reg(r) is not None for r in roles)

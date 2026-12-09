@@ -22,7 +22,8 @@ from heatzie import analysis
 from heatzie import events as ev
 from heatzie.collector.drivers.base import Driver, DriverError
 from heatzie.collector.drivers.modbus_tcp import ModbusTcpDriver
-from heatzie.collector.drivers.simulator import SimulatorDriver
+from heatzie.collector.drivers.simulator import SimulatedRooms, SimulatorDriver
+from heatzie.collector.mqtt import MqttSource, RoomSource
 from heatzie.collector.probe import ERROR, FOUND, MISSING, probe, read_register
 from heatzie.config import Settings
 from heatzie.db.store import Store
@@ -41,7 +42,32 @@ def is_state(reg: Register) -> bool:
 
 
 REPROBE_AFTER_FAILED_POLLS = 10
+EXAMPLE_ROOMS = "zigbee2mqtt/example_rooms"  # room sensors for the simulator when none are configured
 NOT_CONFIGURED = "not configured"
+
+
+def load_profile(settings: Settings) -> MergedProfile:
+    """The selected profiles plus user overrides; the simulator adds example room sensors if there are none."""
+    profile = load_profiles(settings.profiles, settings.profile_dir)
+    if settings.simulate and not profile.mqtt_registers and EXAMPLE_ROOMS not in settings.profiles:
+        profile = load_profiles([*settings.profiles, EXAMPLE_ROOMS], settings.profile_dir)
+    return profile
+
+
+def make_rooms(settings: Settings, driver: Driver | None) -> RoomSource | None:
+    """The room sensor source: simulated rooms with the simulator, Zigbee2MQTT when a broker is set."""
+    if settings.simulate and isinstance(driver, SimulatorDriver):
+        return SimulatedRooms(driver)
+    if settings.mqtt_host:
+        return MqttSource(
+            settings.mqtt_host,
+            settings.mqtt_port,
+            settings.mqtt_user,
+            settings.mqtt_password,
+            settings.mqtt_base_topic,
+            settings.mqtt_max_age_s,
+        )
+    return None
 
 
 def make_driver(settings: Settings, profile: MergedProfile) -> Driver:
@@ -70,11 +96,13 @@ class Collector:
         store: Store,
         driver: Driver | None,
         env: dict[str, str] | None = None,
+        rooms: RoomSource | None = None,
     ):
         self.settings = settings
         self.profile = profile
         self.store = store
         self.driver = driver
+        self.rooms = rooms
         self._env = env  # where new settings are read from; None = os.environ
         self.active: list[Register] = []
         self._stop = threading.Event()
@@ -91,7 +119,7 @@ class Collector:
         return self.driver
 
     def run_probe(self) -> None:
-        rows = probe(self._require_driver(), self.profile)
+        rows = probe(self._require_driver(), self.profile, self.rooms)
         self.store.save_probe(rows)
         # Keep "missing" (sensor not connected) and transient errors in the poll list;
         # only registers the device rejects are dropped.
@@ -139,15 +167,20 @@ class Collector:
         self._settings_applied = saved if isinstance(saved, (int, float)) else time.time()
         try:
             settings = Settings.from_env(self._env)
-            profile = load_profiles(settings.profiles, settings.profile_dir)
+            profile = load_profile(settings)
         except Exception as exc:  # keep the old connection; the UI shows the error
             log.exception("new settings not applied: %s", exc)
             self.store.set_meta(settings_error=str(exc))
             return
         if self.driver is not None:
             self.driver.close()
+        if self.rooms is not None:
+            self.rooms.close()
         self.settings, self.profile = settings, profile
         self.driver = make_driver(settings, profile) if settings.configured else None
+        self.rooms = make_rooms(settings, self.driver)
+        if self.rooms is not None:
+            self.rooms.connect()
         self.active = []
         self._failed_polls = 0
         self.store.set_meta(
@@ -171,7 +204,7 @@ class Collector:
 
     def reload_profile(self) -> None:
         try:
-            profile = load_profiles(self.settings.profiles, self.settings.profile_dir)
+            profile = load_profile(self.settings)
         except Exception as exc:  # keep running on the old profile; the UI shows the error
             log.exception("profile reload failed: %s", exc)
             self.store.set_meta(profile_error=str(exc))
@@ -188,7 +221,7 @@ class Collector:
         errors = 0
         for reg in self.active:
             try:
-                _, decoded = read_register(self._require_driver(), self.profile, reg)
+                _, decoded = read_register(self.driver, self.profile, reg, self.rooms)
                 values.append((reg.id, decoded.value))
             except DriverError as exc:
                 errors += 1
@@ -200,6 +233,7 @@ class Collector:
             if changed:
                 self.store.insert_changes(ts, changed)
                 self._last_state.update(changed)
+        self._rooms_meta()
         ok = bool(values) or not self.active
         self._failed_polls = 0 if ok else self._failed_polls + 1
         self.store.set_meta(
@@ -250,6 +284,24 @@ class Collector:
             saved += self.store.save_events(kind, ev.to_rows(found))
         return saved
 
+    def _rooms_meta(self) -> None:
+        """Tell the UI which Zigbee2MQTT devices were seen, so sensors can be picked on the settings page."""
+        if self.rooms is not None:
+            self.store.set_meta(rooms_status=self.rooms.status(), rooms_devices=self.rooms.devices())
+
+    def poll_rooms(self, ts: int | None = None) -> int:
+        """Read only the room sensors: used while the heat pump cannot be read, so rooms keep being measured."""
+        if self.rooms is None or not self.profile.mqtt_registers:
+            return 0
+        ts = int(time.time()) if ts is None else ts
+        values = []
+        for reg in self.profile.mqtt_registers:
+            _, decoded = read_register(None, self.profile, reg, self.rooms)
+            values.append((reg.id, decoded.value))
+        self.store.insert_samples(ts, values)
+        self._rooms_meta()
+        return len(values)
+
     def housekeeping(self, now: float) -> None:
         if now - self._last_downsample >= DOWNSAMPLE_EVERY_S:
             self.record_events()
@@ -261,6 +313,8 @@ class Collector:
                 log.info("downsampled %d raw samples, pruned %d aggregates", folded, pruned)
 
     def run(self) -> None:
+        if self.rooms is not None:
+            self.rooms.connect()
         self.store.set_meta(
             source=self.driver.name if self.driver else None,
             profiles=self.profile.profile_ids,
@@ -276,7 +330,8 @@ class Collector:
                     backoff = 5.0
                 if self.driver is None:
                     self.store.set_meta(status=NOT_CONFIGURED)
-                    self._pause(60)
+                    self.poll_rooms()
+                    self._pause(self.settings.poll_interval)
                     continue
                 if self.reload_requested():
                     self.reload_profile()
@@ -298,11 +353,15 @@ class Collector:
                 backoff = min(backoff * 2, 300.0)
         if self.driver is not None:
             self.driver.close()
+        if self.rooms is not None:
+            self.rooms.close()
 
     def _recover(self, exc: Exception, backoff: float) -> None:
         """Report the error, drop the connection and wait before the next attempt."""
         with contextlib.suppress(sqlite3.Error):  # the database may be the problem
             self.store.set_meta(status=f"error: {exc}")
+        with contextlib.suppress(Exception):  # the heat pump is unreachable: the rooms are still measured
+            self.poll_rooms()
         if self.driver is not None:
             self.driver.close()
         self._pause(backoff)
@@ -313,12 +372,12 @@ class Collector:
 
 def backfill_simulation(settings: Settings, days: float, step_s: float = 60.0, end: float | None = None) -> int:
     """Fill the database with ``days`` of simulated history ending now (or at ``end``), for trying out the UI."""
-    profile = load_profiles(settings.profiles, settings.profile_dir)
+    profile = load_profile(settings)
     store = Store(settings.db_path)
     end = time.time() if end is None else end
     clock_t = [end - days * 86400]
     driver = SimulatorDriver(profile, clock=lambda: clock_t[0])
-    collector = Collector(settings, profile, store, driver)
+    collector = Collector(settings, profile, store, driver, rooms=SimulatedRooms(driver))
     collector.run_probe()
     polls = 0
     while clock_t[0] < end:
@@ -331,7 +390,7 @@ def backfill_simulation(settings: Settings, days: float, step_s: float = 60.0, e
 
 
 def build(settings: Settings) -> Collector:
-    profile = load_profiles(settings.profiles, settings.profile_dir)
+    profile = load_profile(settings)
     store = Store(settings.db_path)
     driver = make_driver(settings, profile) if settings.configured else None
-    return Collector(settings, profile, store, driver)
+    return Collector(settings, profile, store, driver, rooms=make_rooms(settings, driver))

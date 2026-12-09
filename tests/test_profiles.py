@@ -166,3 +166,56 @@ def test_user_dir_is_applied_last(tmp_path):
 def test_unknown_profile_reference(tmp_path):
     with pytest.raises(ProfileError, match="not found"):
         load_profiles(["nibe/does_not_exist"], tmp_path)
+
+
+# --- MQTT registers (room sensors) ---------------------------------------------------
+
+
+def mqtt(id: str, device: str = "Woonkamer", key: str = "temperature", **kw) -> dict:
+    return {"id": id, "name": id, "device": device, "key": key, "unit": "°C", "group": "rooms", **kw}
+
+
+def test_mqtt_register_next_to_modbus(tmp_path):
+    p = write(tmp_path, "a", [reg("x", 1), mqtt("room", role="room_temp", room="Woonkamer")], driver="modbus_tcp")
+    merged = merge_profiles([p])
+    room = merged.by_id()["room"]
+    assert room.is_mqtt and room.span == range(0) and room.where == "Woonkamer · temperature"
+    assert [r.id for r in merged.mqtt_registers] == ["room"]
+    assert [r.id for r in merged.modbus_registers] == ["x"]
+
+
+@pytest.mark.parametrize(
+    ("entry", "message"),
+    [
+        (mqtt("r", key=None), "both device and key"),
+        (mqtt("r", address=5), "either device and key"),
+        (mqtt("r", writable=True), "read-only"),
+    ],
+)
+def test_mqtt_register_validation(tmp_path, entry, message):
+    entry = {k: v for k, v in entry.items() if v is not None}
+    p = write(tmp_path, "a", [entry], driver="modbus_tcp")
+    with pytest.raises(ProfileError, match=message):
+        merge_profiles([p])
+
+
+def test_modbus_register_without_address_names_the_alternative(tmp_path):
+    entry = reg("x", 1)
+    del entry["address"]
+    p = write(tmp_path, "a", [entry], driver="modbus_tcp")
+    with pytest.raises(ProfileError, match="device and key for an MQTT sensor"):
+        merge_profiles([p])
+
+
+def test_two_registers_on_the_same_mqtt_field_conflict(tmp_path):
+    p = write(tmp_path, "a", [mqtt("a"), mqtt("b")], driver="modbus_tcp")
+    with pytest.raises(ProfileError, match="MQTT conflict"):
+        merge_profiles([p])
+
+
+def test_example_rooms_load_but_are_not_a_pump_profile():
+    from heatzie.profiles import available_profiles
+
+    merged = load_profiles([*SHIPPED, "zigbee2mqtt/example_rooms"], PROFILE_DIR, include_user=False)
+    assert len(merged.by_role("room_temp")) == 3 and len(merged.by_role("room_humidity")) == 3
+    assert "zigbee2mqtt/example_rooms" not in dict(available_profiles(PROFILE_DIR))

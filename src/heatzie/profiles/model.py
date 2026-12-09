@@ -5,6 +5,10 @@ Several profiles are merged in order: a later register with an existing ``id``
 updates that register field by field, so a user override only needs the fields
 it changes (for example ``address`` and ``verified``). ``disabled: true`` drops
 a register from the merged result.
+
+A register is read either over Modbus (``address``, ``function``, ``type``) or
+from a Zigbee2MQTT device (``device``: its friendly name, ``key``: the field in
+its JSON message), for example a room sensor. ``room`` groups sensors by room.
 """
 
 from __future__ import annotations
@@ -61,9 +65,15 @@ class Register(BaseModel):
 
     id: str = Field(pattern=r"^[a-z0-9_]+$")
     name: str
-    address: int = Field(ge=0, le=65535)
-    function: Function
-    type: RegType
+    # Modbus
+    address: int | None = Field(default=None, ge=0, le=65535)
+    function: Function | None = None
+    type: RegType | None = None
+    # Zigbee2MQTT
+    device: str | None = None
+    key: str | None = None
+    room: str | None = None
+
     factor: float = Field(default=1, gt=0)
     unit: str = ""
     group: str
@@ -88,9 +98,39 @@ class Register(BaseModel):
             raise ValueError(f"unknown role {v!r}; add it to heatzie.profiles.roles.ROLES first")
         return v
 
+    @model_validator(mode="after")
+    def _one_source(self) -> Register:
+        modbus = {"address": self.address, "function": self.function, "type": self.type}
+        if self.device is not None or self.key is not None:
+            if not (self.device and self.key):
+                raise ValueError("an MQTT register needs both device and key")
+            if any(v is not None for v in modbus.values()):
+                raise ValueError("a register has either device and key (MQTT) or address, function and type (Modbus)")
+            if self.writable:
+                raise ValueError("MQTT registers are read-only")
+        else:
+            missing = [name for name, v in modbus.items() if v is None]
+            if missing:
+                raise ValueError(f"missing {', '.join(missing)} (or device and key for an MQTT sensor)")
+        return self
+
+    @property
+    def is_mqtt(self) -> bool:
+        return self.device is not None
+
     @property
     def span(self) -> range:
+        """Modbus addresses this register occupies; none for an MQTT register."""
+        if self.address is None or self.type is None:
+            return range(0)
         return range(self.address, self.address + self.type.words)
+
+    @property
+    def where(self) -> str:
+        """Where the value comes from, for tables: 'input 1', or 'Woonkamer · temperature'."""
+        if self.is_mqtt:
+            return f"{self.device} · {self.key}"
+        return f"{self.function.value if self.function else '?'} {self.address}"
 
 
 class DriverOptions(BaseModel):
@@ -140,22 +180,36 @@ class MergedProfile(BaseModel):
         """All registers with this role, in profile order (first one that answers wins)."""
         return [r for r in self.registers if r.role == role]
 
+    @property
+    def modbus_registers(self) -> list[Register]:
+        return [r for r in self.registers if not r.is_mqtt]
+
+    @property
+    def mqtt_registers(self) -> list[Register]:
+        return [r for r in self.registers if r.is_mqtt]
+
 
 def check_register_conflicts(registers: list[Register]) -> None:
     seen_ids: set[str] = set()
-    occupied: dict[tuple[Function, int], str] = {}
+    occupied: dict[tuple[Function | None, int], str] = {}
+    fields: dict[tuple[str, str], str] = {}
     errors: list[str] = []
     for reg in registers:
         if reg.id in seen_ids:
             errors.append(f"duplicate id {reg.id!r}")
         seen_ids.add(reg.id)
-        for addr in reg.span:
+        for addr in reg.span:  # empty for MQTT registers
             other = occupied.get((reg.function, addr))
             if other is not None and other != reg.id:
                 errors.append(
                     f"address conflict: {reg.id!r} and {other!r} both use {reg.function.value} register {addr}"
                 )
             occupied[(reg.function, addr)] = reg.id
+        if reg.device and reg.key:
+            other = fields.get((reg.device, reg.key))
+            if other is not None:
+                errors.append(f"MQTT conflict: {reg.id!r} and {other!r} both read {reg.key!r} of {reg.device!r}")
+            fields[(reg.device, reg.key)] = reg.id
     if errors:
         raise ProfileError("; ".join(errors))
 
@@ -193,7 +247,8 @@ def load_profile_file(path: Path) -> tuple[ProfileHeader, list[dict[str, Any]]]:
 def available_profiles(profile_dir: Path) -> list[tuple[str, str]]:
     """Selectable profiles as (reference, name), e.g. ("nibe/smo_s40", "NIBE SMO S40 ...").
 
-    Driver definitions and user overrides are not selectable: overrides are always applied."""
+    Driver definitions and user overrides are not selectable: overrides are always applied.
+    Profiles without a driver (example room sensors) are not either."""
     found = []
     for path in sorted(profile_dir.glob("*/*.yaml")):
         if path.parent.name in ("drivers", "user"):
@@ -201,6 +256,8 @@ def available_profiles(profile_dir: Path) -> list[tuple[str, str]]:
         ref = f"{path.parent.name}/{path.stem}"
         try:
             header, _ = load_profile_file(path)
+            if header.driver is None:  # not a heat pump profile (room sensor examples)
+                continue
             found.append((ref, header.name))
         except ProfileError:
             found.append((ref, f"{ref} (ongeldig)"))

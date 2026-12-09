@@ -68,7 +68,7 @@ def register_table() -> None:
     patterns = [re.compile(re.escape(t) + r"(?!\d)") for t in query.lower().split()]
     rows = []
     for reg in data.profile.registers:
-        haystack = " ".join([reg.name, reg.id, reg.role or "", reg.group, str(reg.address)]).lower()
+        haystack = " ".join([reg.name, reg.id, reg.role or "", reg.group, reg.where, reg.room or ""]).lower()
         if not all(p.search(haystack) for p in patterns):
             continue
         ts, value = data.latest_values.get(reg.id, (None, None))
@@ -80,9 +80,9 @@ def register_table() -> None:
                 "Rol": reg.role or "",
                 "Waarde": c.fmt(value, reg) if ts else "",
                 "Status": STATUS_NL.get(probe.status, probe.status) if probe else "",
-                "Functie": reg.function.value,
-                "Adres": reg.address,
-                "Type": reg.type.value,
+                "Functie": "mqtt" if reg.is_mqtt else reg.function.value,  # type: ignore[union-attr]
+                "Adres": f"{reg.device} · {reg.key}" if reg.is_mqtt else str(reg.address),
+                "Type": "json" if reg.is_mqtt else reg.type.value,  # type: ignore[union-attr]
                 "Ruw": "" if probe is None or probe.raw is None else str(probe.raw),
                 "Geverifieerd": "ja" if reg.verified else "nee",
                 "Tijd": datetime.fromtimestamp(ts, c.tz()).strftime("%H:%M:%S") if ts else "",
