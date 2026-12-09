@@ -1,5 +1,8 @@
 """Kamers: temperature and humidity per room, with the house schematic and the heat pump beside it.
 
+With a picture of your own house (Instellingen → Plaat van het huis), that picture with the sensors placed on
+it replaces the drawn schematic.
+
 Room sensors come from Zigbee2MQTT (role ``room_temp`` and ``room_humidity``,
 grouped by ``room``); they are set up on the Instellingen page.
 """
@@ -15,9 +18,11 @@ import streamlit as st
 from plotly.subplots import make_subplots
 
 from heatzie import analysis as a
+from heatzie.plan import image_uri, load_plan
 from heatzie.profiles import Register
 from heatzie.ui import common as c
 from heatzie.ui.house import DRY, HUMID, RoomView, house_svg
+from heatzie.ui.plan import marker_views, plan_html
 
 # One colour per room, the same in every chart.
 ROOM_COLORS = ["#d9480f", "#1971c2", "#2f9e44", "#ae3ec9", "#e67700", "#0c8599", "#c2255c", "#5c940d", "#495057"]
@@ -27,7 +32,8 @@ HOUSE_MAX_WIDTH = 900
 def render() -> None:
     st.header("Kamers")
     data = c.Data.load()
-    if not data.rooms():
+    has_plan = image_uri(c.settings().data_dir, load_plan(c.settings().data_dir)) is not None
+    if not data.rooms() and not has_plan:
         st.info(
             "Nog geen kamersensoren. Stel op de pagina Instellingen de MQTT-broker van Zigbee2MQTT in en kies "
             "welke sensoren bij welke kamer horen."
@@ -37,6 +43,8 @@ def render() -> None:
         st.page_link(SETTINGS, label="Kamersensoren instellen", icon=":material/arrow_forward:")
         return
     live()
+    if not data.rooms():
+        return
     _, since, _, _ = c.period_picker("rooms_period", ["24 uur", "7 dagen", "30 dagen"], "24 uur")
     history(since)
 
@@ -68,7 +76,20 @@ def room_views(data: c.Data, max_age_s: float) -> list[RoomView]:
 @st.fragment(run_every=c.refresh_s())
 def live() -> None:
     data = c.Data.load()
-    views = room_views(data, max(c.settings().mqtt_max_age_s, 3 * c.settings().poll_interval))
+    s = c.settings()
+    max_age = max(s.mqtt_max_age_s, 3 * s.poll_interval)
+    plan = load_plan(s.data_dir)
+    uri = image_uri(s.data_dir, plan)
+    if uri is not None:
+        markers = marker_views(data, plan, max_age)
+        st.html(plan_html(uri, markers))
+        if not markers:
+            st.caption("Nog geen sensoren op de plaat: zet ze neer op de pagina Instellingen.")
+        stale = [m.label for m in markers if m.stale]
+        if stale:
+            st.caption("Geen recente meting van: " + ", ".join(stale) + ".")
+        return
+    views = room_views(data, max_age)
     svg = base64.b64encode(house_svg(views, data).encode()).decode()
     st.html(
         f'<img src="data:image/svg+xml;base64,{svg}" alt="Huis met kamers en warmtepomp" '

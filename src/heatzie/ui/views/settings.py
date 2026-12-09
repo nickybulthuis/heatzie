@@ -14,10 +14,12 @@ import streamlit as st
 
 from heatzie.collector.service import NOT_CONFIGURED
 from heatzie.config import Settings, clear_ui_settings, update_ui_settings
+from heatzie.plan import Marker, Plan, PlanError, image_uri, load_plan, remove_image, save_image, save_markers
 from heatzie.profiles import ProfileError, available_profiles, load_profiles
 from heatzie.profiles.export import write_override
 from heatzie.profiles.rooms import HUMIDITY, TEMPERATURE, RoomSensor, current_sensors, rooms_path, rooms_yaml
 from heatzie.ui import common as c
+from heatzie.ui.plan import marker_views, plan_html, targets
 
 SOURCES = {"pump": "Warmtepomp (Modbus TCP)", "sim": "Simulator (zonder pomp)"}
 
@@ -39,6 +41,14 @@ def render() -> None:
     )
     mqtt_form(s)
     sensor_picker(s)
+    st.divider()
+    st.subheader("Plaat van het huis")
+    st.caption(
+        "Optioneel: een eigen afbeelding van je huis (plattegrond, doorsnede of foto) met de sensoren erop, op de "
+        "pagina Kamers. Zet elke sensor neer met een positie in procenten van de breedte (X) en hoogte (Y): 0, 0 is "
+        "linksboven. Dat kan een sensor van de warmtepomp zijn of een Zigbee2MQTT-sensor."
+    )
+    plan_editor(s)
     st.divider()
     origin(s)
 
@@ -259,7 +269,7 @@ def sensor_picker(s: Settings) -> None:
         rows.append(
             {
                 "Apparaat": name,
-                "Kamer": chosen.room if chosen else name,
+                "Naam": chosen.room if chosen else name,
                 "Temperatuur": chosen.temperature if chosen else False,
                 "Luchtvochtigheid": chosen.humidity if chosen else False,
                 "Velden": ", ".join(sorted(k for k in keys if k in (TEMPERATURE, HUMIDITY))),
@@ -269,8 +279,8 @@ def sensor_picker(s: Settings) -> None:
             }
         )
     st.caption(
-        "Vink aan wat je wilt bijhouden en geef elke sensor een kamer. De eerste kamer met een temperatuur geldt als "
-        "hoofdkamer (die staat ook op de pagina Stooklijn)."
+        "Vink aan wat je wilt bijhouden en geef elke sensor een naam, bijvoorbeeld de kamer waar hij hangt. De eerste "
+        "sensor met een temperatuur geldt als hoofdkamer (die staat ook op de pagina Stooklijn)."
     )
     edited = st.data_editor(
         pd.DataFrame(rows),
@@ -282,7 +292,7 @@ def sensor_picker(s: Settings) -> None:
     if st.button("Kamersensoren opslaan", type="primary"):
         sensors = [
             RoomSensor(
-                r["Apparaat"], str(r["Kamer"] or r["Apparaat"]), bool(r["Temperatuur"]), bool(r["Luchtvochtigheid"])
+                r["Apparaat"], str(r["Naam"] or r["Apparaat"]), bool(r["Temperatuur"]), bool(r["Luchtvochtigheid"])
             )
             for r in edited.to_dict("records")
             if r["Temperatuur"] or r["Luchtvochtigheid"]
@@ -306,4 +316,72 @@ def save_sensors(s: Settings, sensors: list[RoomSensor]) -> None:
         f"{len(sensors)} sensoren opgeslagen in profiles/user/{target.name}. De collector laadt het profiel opnieuw."
         if sensors
         else "Geen kamersensoren meer: het bestand is verwijderd."
+    )
+
+
+def plan_editor(s: Settings) -> None:
+    plan = load_plan(s.data_dir)
+    upload = st.file_uploader("Afbeelding", type=["png", "jpg", "jpeg", "webp", "svg"], key="plan_upload")
+    if upload is not None and st.button("Deze afbeelding gebruiken", type="primary"):
+        try:
+            plan = save_image(s.data_dir, upload.name, upload.getvalue())
+            st.success("Afbeelding opgeslagen.")
+        except (PlanError, OSError) as exc:
+            st.error(f"Niet opgeslagen: {exc}")
+    if plan.image and upload is None and st.button("Afbeelding verwijderen"):
+        plan = remove_image(s.data_dir)
+        st.success("Afbeelding verwijderd; de posities blijven bewaard.")
+    uri = image_uri(s.data_dir, plan)
+    if uri is None:
+        return
+
+    data = c.Data.load()
+    options = targets(data)
+    for m in plan.markers:  # a sensor that is no longer in the profile stays visible, so it can be removed
+        options.setdefault(m.target, f"{m.key} (niet meer gevonden)")
+    by_label = {label: target for target, label in options.items()}
+    edited = st.data_editor(
+        pd.DataFrame(
+            [{"Sensor": options[m.target], "X (%)": m.x, "Y (%)": m.y, "Label": m.label} for m in plan.markers],
+            columns=["Sensor", "X (%)", "Y (%)", "Label"],
+        ),
+        hide_index=True,
+        num_rows="dynamic",
+        width="stretch",
+        key="plan_markers",
+        column_config={
+            "Sensor": st.column_config.SelectboxColumn(options=list(options.values()), required=True),
+            "X (%)": st.column_config.NumberColumn(min_value=0.0, max_value=100.0, step=0.5, default=50.0),
+            "Y (%)": st.column_config.NumberColumn(min_value=0.0, max_value=100.0, step=0.5, default=50.0),
+            "Label": st.column_config.TextColumn(help="Leeg: de naam van de sensor"),
+        },
+    )
+    markers = edited_markers(edited, by_label)
+    grid = st.toggle("Raster tonen", value=True, help="Lijnen om de 10 %, om een positie te vinden")
+    max_age = max(s.mqtt_max_age_s, 3 * s.poll_interval)
+    preview = Plan(plan.image, markers)
+    st.html(plan_html(uri, marker_views(data, preview, max_age), grid=grid))
+    if st.button("Posities opslaan", type="primary"):
+        try:
+            save_markers(s.data_dir, markers)
+            st.success(f"{len(markers)} sensoren op de plaat opgeslagen.")
+        except (PlanError, OSError) as exc:
+            st.error("Niet opgeslagen:\n\n" + "\n".join(f"- {line}" for line in str(exc).splitlines()))
+
+
+def edited_markers(edited: pd.DataFrame, by_label: dict[str, str]) -> tuple[Marker, ...]:
+    """The rows of the marker table that name a sensor; a missing position is put in the middle."""
+
+    def number(v: object) -> float:
+        return 50.0 if v is None or pd.isna(v) else round(float(v), 2)
+
+    return tuple(
+        Marker(
+            by_label[r["Sensor"]],
+            number(r["X (%)"]),
+            number(r["Y (%)"]),
+            str(r["Label"] or "").strip() if not (isinstance(r["Label"], float) and pd.isna(r["Label"])) else "",
+        )
+        for r in edited.to_dict("records")
+        if r["Sensor"] in by_label
     )
