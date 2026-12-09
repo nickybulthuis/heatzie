@@ -137,7 +137,17 @@ def cmd_run(settings: Settings, args: argparse.Namespace) -> int:
         shutdown()
         for proc in (ui, collector):
             proc.wait(timeout=10)
-    return collector.returncode or ui.returncode or 0
+    return exit_code({"collector": collector.returncode, "ui": ui.returncode})
+
+
+def exit_code(returncodes: dict[str, int | None]) -> int:
+    """The first non-zero child exit code, after reporting every child that did not exit cleanly.
+
+    A negative code means the child was killed by that signal number."""
+    for name, code in returncodes.items():
+        if code:
+            print(f"heatzie: {name} exited with code {code}", file=sys.stderr, flush=True)
+    return next((code for code in returncodes.values() if code), 0)
 
 
 def main(argv: list[str] | None = None) -> int:
