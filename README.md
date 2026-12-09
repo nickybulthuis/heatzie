@@ -21,7 +21,7 @@ can be added through register profiles.
 | Page | Shows |
 |---|---|
 | Nu | Priority, compressor frequency, supply vs. calculated supply, return, outdoor, hot water, degree minutes, alarms, last 6 hours; a live schematic of outdoor unit, indoor module, three-way valve, heating and boiler with all sensor values |
-| Kamers | Temperature and humidity per room from Zigbee2MQTT sensors: a drawing of the house with every room and the heat pump beside it, temperature per room against outdoor temperature, humidity with the 40–60 % band, and a summary per room |
+| Kamers | Temperature and humidity per room from Zigbee2MQTT sensors: a drawing of the house floor by floor with every room and the heat pump beside it, temperature per room against outdoor temperature, humidity with the 40–60 % band, and a summary per room |
 | Graadminuten | Degree minutes with the compressor and additional-heat start thresholds, compressor and additional-heat activity |
 | Compressor | Every compressor run: starts today, median run and pause, share of runs under 10 minutes (short cycling), runs per day and run length against outdoor temperature, split into heating and hot water; requested against actual frequency; refrigerant circuit temperatures over time |
 | Stooklijn | The heating curve as the pump applies it: calculated and actual supply temperature against outdoor temperature, per degree, with the curve settings when the profile has them |
@@ -148,12 +148,19 @@ Temperature and humidity sensors paired with
 
 1. On **Instellingen → Kamersensoren**, fill in the MQTT broker (the one
    Zigbee2MQTT publishes to) and save.
-2. Sensors appear in the table below as soon as they report (they send a
-   message when a value changes, so this can take a few minutes). Give each a
-   room, tick temperature and/or humidity, and save.
-3. The choice is written to `profiles/user/zigbee2mqtt.yaml`, and the
-   **Kamers** page shows the rooms. The first room with a temperature is the
-   main room; its temperature is also used on the Stooklijn page.
+2. Under **Indeling van het huis**, make the floors (level 0 is the ground
+   floor, 1 the first floor, -1 a basement) and the rooms on them: a name
+   (for example "Slaapkamer Jan"), a kind (woonkamer, slaapkamer, badkamer,
+   garage, zolder, ...), the floor and, if it has one, the sensor. Sensors
+   appear in the list as soon as they report (they send a message when a
+   value changes, so this can take a few minutes). Rooms without a sensor are
+   drawn too.
+3. Save. The house is stored as `house.json` in the data directory and the
+   sensors are written to `profiles/user/zigbee2mqtt.yaml`; the **Kamers**
+   page draws the house floor by floor. Each room's tile is blue, green or
+   orange depending on what suits its kind (a bedroom may be cooler than the
+   living room; a garage or attic is not judged). The main room's temperature
+   is also used on the Stooklijn page.
 
 The file is an ordinary profile with MQTT registers (`device` is the friendly
 name in Zigbee2MQTT, `key` the field in its JSON message, `room` the room), so it

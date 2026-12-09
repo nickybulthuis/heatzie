@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import time
+from dataclasses import replace
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -16,65 +17,78 @@ from plotly.subplots import make_subplots
 
 from heatzie import analysis as a
 from heatzie.profiles import Register
+from heatzie.profiles.house import House
 from heatzie.ui import common as c
-from heatzie.ui.house import DRY, HUMID, RoomView, house_svg
+from heatzie.ui.house import DRY, HUMID, FloorView, RoomView, house_svg
 
 # One colour per room, the same in every chart.
 ROOM_COLORS = ["#d9480f", "#1971c2", "#2f9e44", "#ae3ec9", "#e67700", "#0c8599", "#c2255c", "#5c940d", "#495057"]
-HOUSE_MAX_WIDTH = 900
+HOUSE_MAX_WIDTH = 1000
 
 
 def render() -> None:
     st.header("Kamers")
     data = c.Data.load()
-    if not data.rooms():
+    if not data.rooms() and not c.house().rooms:
         st.info(
-            "Nog geen kamersensoren. Stel op de pagina Instellingen de MQTT-broker van Zigbee2MQTT in en kies "
-            "welke sensoren bij welke kamer horen."
+            "Nog geen kamers. Maak op de pagina Instellingen de verdiepingen en kamers van je huis, stel de "
+            "MQTT-broker van Zigbee2MQTT in en kies welke sensor in welke kamer hangt."
         )
         from heatzie.ui.pages import SETTINGS  # late: pages imports the views
 
-        st.page_link(SETTINGS, label="Kamersensoren instellen", icon=":material/arrow_forward:")
+        st.page_link(SETTINGS, label="Huis indelen", icon=":material/arrow_forward:")
         return
     live()
     _, since, _, _ = c.period_picker("rooms_period", ["24 uur", "7 dagen", "30 dagen"], "24 uur")
     history(since)
 
 
-def room_views(data: c.Data, max_age_s: float) -> list[RoomView]:
+def room_view(data: c.Data, room, regs: dict, max_age_s: float, now: float) -> RoomView:
+    texts: dict[str, str] = {}
+    values: dict[str, float | None] = {}
+    for kind in ("temp", "humidity"):
+        reg = regs.get(kind)
+        if reg is None:
+            texts[kind], values[kind] = "", None
+            continue
+        ts, value = data.reg_value(reg)
+        fresh = ts is not None and value is not None and now - ts <= max_age_s
+        values[kind] = value if fresh else None
+        if not fresh or value is None:
+            texts[kind] = "–"
+        else:
+            texts[kind] = c.fmt(value, reg) if kind == "temp" else f"{value:.0f} %"
+    return RoomView(
+        room.name, values["temp"], texts["temp"], values["humidity"], texts["humidity"], room.main, room.comfort
+    )
+
+
+def floor_views(data: c.Data, house: House, max_age_s: float) -> list[FloorView]:
+    """The house's floors with a view per room; the main room is the first room with a temperature."""
     now = time.time()
-    views = []
-    for i, (name, regs) in enumerate(data.rooms().items()):
-        texts: dict[str, str] = {}
-        values: dict[str, float | None] = {}
-        for kind in ("temp", "humidity"):
-            reg = regs.get(kind)
-            if reg is None:
-                texts[kind], values[kind] = "", None
-                continue
-            ts, value = data.reg_value(reg)
-            fresh = ts is not None and value is not None and now - ts <= max_age_s
-            values[kind] = value if fresh else None
-            if not fresh or value is None:
-                texts[kind] = "–"
-            else:
-                texts[kind] = c.fmt(value, reg) if kind == "temp" else f"{value:.0f} %"
-        views.append(
-            RoomView(name, values["temp"], texts["temp"] or "–", values["humidity"], texts["humidity"], i == 0)
-        )
-    return views
+    sensors = data.rooms()
+    main = next(iter(sensors), None)
+    floors = []
+    for floor in house.floors_top_down():
+        views = []
+        for room in house.rooms_on(floor):
+            view = room_view(data, room, sensors.get(room.name, {}), max_age_s, now)
+            views.append(replace(view, main=room.name == main))
+        floors.append(FloorView(floor.name, floor.level, tuple(views)))
+    return floors
 
 
 @st.fragment(run_every=c.refresh_s())
 def live() -> None:
     data = c.Data.load()
-    views = room_views(data, max(c.settings().mqtt_max_age_s, 3 * c.settings().poll_interval))
-    svg = base64.b64encode(house_svg(views, data).encode()).decode()
+    floors = floor_views(data, c.house(), max(c.settings().mqtt_max_age_s, 3 * c.settings().poll_interval))
+    views = [v for f in floors for v in f.rooms]
+    svg = base64.b64encode(house_svg(floors, data).encode()).decode()
     st.html(
-        f'<img src="data:image/svg+xml;base64,{svg}" alt="Huis met kamers en warmtepomp" '
+        f'<img src="data:image/svg+xml;base64,{svg}" alt="Huis met verdiepingen, kamers en warmtepomp" '
         f'style="width:100%;max-width:{HOUSE_MAX_WIDTH}px;height:auto">'
     )
-    stale = [v.name for v in views if v.temp is None and (v.humidity is None)]
+    stale = [v.name for v in views if (v.temp_text or v.humidity_text) and v.temp is None and v.humidity is None]
     if stale:
         st.caption("Geen recente meting van: " + ", ".join(stale) + ". Is de batterij leeg of de sensor buiten bereik?")
     notes = [f"{v.name} ({v.humidity_text})" for v in views if v.humidity is not None and v.humidity > HUMID]
@@ -152,8 +166,10 @@ def summary(temps: dict[str, Register], hums: dict[str, Register], data: c.Data,
     rows = []
     temp_df = data.reg_series(temps, since)
     hum_df = data.reg_series(hums, since)
+    house = c.house()
     for name in dict.fromkeys([*temps, *hums]):
-        row: dict[str, object] = {"Kamer": name}
+        floor = house.floor_of(name)
+        row: dict[str, object] = {"Kamer": name, "Verdieping": floor.name if floor else "–"}
         if name in temp_df:
             t = temp_df[name].dropna()
             if not t.empty:

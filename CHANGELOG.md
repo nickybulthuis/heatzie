@@ -17,6 +17,9 @@ All notable changes to this project are documented here. The format follows
   the Instellingen page (`MQTT_*` settings), and a Kamers page with a drawing
   of the house, its rooms and the heat pump. The simulator simulates three
   rooms.
+- Model your house on the Instellingen page: floors (also a basement), the
+  rooms on them with their kind, and the sensor in each room. The Kamers page
+  draws the house floor by floor and colours each room by what suits its kind.
 
 ## [0.1.0] - 2026-12-09
 

@@ -16,7 +16,8 @@ from heatzie.collector.service import NOT_CONFIGURED
 from heatzie.config import Settings, clear_ui_settings, update_ui_settings
 from heatzie.profiles import ProfileError, available_profiles, load_profiles
 from heatzie.profiles.export import write_override
-from heatzie.profiles.rooms import HUMIDITY, TEMPERATURE, RoomSensor, current_sensors, rooms_path, rooms_yaml
+from heatzie.profiles.house import GROUND, KINDS, Floor, House, Room, guess_kind, save_house
+from heatzie.profiles.rooms import HUMIDITY, TEMPERATURE, RoomSensor, rooms_path, rooms_yaml
 from heatzie.ui import common as c
 
 SOURCES = {"pump": "Warmtepomp (Modbus TCP)", "sim": "Simulator (zonder pomp)"}
@@ -38,7 +39,7 @@ def render() -> None:
         "broker en stuurt niets. De sensoren verschijnen op de pagina Kamers."
     )
     mqtt_form(s)
-    sensor_picker(s)
+    house_editor(s)
     st.divider()
     origin(s)
 
@@ -231,66 +232,141 @@ def mqtt_form(s: Settings) -> None:
         st.success("Opgeslagen. De collector verbindt met de broker; gevonden sensoren verschijnen hieronder.")
 
 
-def sensor_picker(s: Settings) -> None:
-    """Zigbee2MQTT devices the collector has seen: give each a room and choose what to record."""
-    meta = c.store().meta()
-    devices = meta.get("rooms_devices") if isinstance(meta.get("rooms_devices"), dict) else {}
-    if meta.get("rooms_status"):
-        st.caption(f"Broker: {meta['rooms_status']}")
-    useful = {
+NO_SENSOR = "geen sensor"
+
+
+def seen_sensors() -> dict[str, dict]:
+    """Zigbee2MQTT devices the collector has seen that report temperature or humidity."""
+    devices = c.store().meta().get("rooms_devices")
+    if not isinstance(devices, dict):
+        return {}
+    return {
         name: info
-        for name, info in (devices or {}).items()
+        for name, info in devices.items()
         if isinstance(info, dict) and {TEMPERATURE, HUMIDITY} & set(info.get("keys") or [])
     }
-    current = {x.device: x for x in current_sensors(c.profile())}
-    if not useful and not current:
-        if s.mqtt_host or s.simulate:
-            st.info(
-                "Nog geen sensoren met temperatuur of luchtvochtigheid gezien. Sensoren melden zich pas als een "
-                "waarde verandert; dat kan een paar minuten duren."
-            )
-        return
-    order = [*current, *(n for n in useful if n not in current)]
-    rows = []
-    for name in order:
-        keys = set((useful.get(name) or {}).get("keys") or [TEMPERATURE, HUMIDITY])
-        chosen = current.get(name)
-        seen = (useful.get(name) or {}).get("seen")
-        rows.append(
-            {
-                "Apparaat": name,
-                "Kamer": chosen.room if chosen else name,
-                "Temperatuur": chosen.temperature if chosen else False,
-                "Luchtvochtigheid": chosen.humidity if chosen else False,
-                "Velden": ", ".join(sorted(k for k in keys if k in (TEMPERATURE, HUMIDITY))),
-                "Laatst gezien": pd.Timestamp(seen, unit="s", tz="UTC").tz_convert(c.tz()).strftime("%d-%m %H:%M")
-                if isinstance(seen, (int, float))
-                else "",
-            }
-        )
+
+
+def house_editor(s: Settings) -> None:
+    """Floors, the rooms on them and the sensor in each room."""
+    meta = c.store().meta()
+    if meta.get("rooms_status"):
+        st.caption(f"Broker: {meta['rooms_status']}")
+    house = c.house()
+    seen = seen_sensors()
+    st.markdown("**Indeling van het huis**")
     st.caption(
-        "Vink aan wat je wilt bijhouden en geef elke sensor een kamer. De eerste kamer met een temperatuur geldt als "
-        "hoofdkamer (die staat ook op de pagina Stooklijn)."
+        "Maak de verdiepingen en zet de kamers erop. Niveau 0 is de begane grond, 1 de eerste verdieping, -1 een "
+        "kelder. Een kamer mag zonder sensor; met een sensor verschijnen temperatuur en luchtvochtigheid op de "
+        "pagina Kamers. Rijen toevoegen of verwijderen kan in de tabel zelf."
     )
-    edited = st.data_editor(
-        pd.DataFrame(rows),
+    floors = st.data_editor(
+        pd.DataFrame(
+            [{"Verdieping": f.name, "Niveau": f.level} for f in house.floors_top_down()]
+            or [{"Verdieping": GROUND, "Niveau": 0}]
+        ),
         hide_index=True,
-        width="stretch",
-        disabled=["Apparaat", "Velden", "Laatst gezien"],
-        key="room_sensors",
+        num_rows="dynamic",
+        key="house_floors",
+        column_config={
+            "Verdieping": st.column_config.TextColumn(required=True),
+            "Niveau": st.column_config.NumberColumn(min_value=-3, max_value=10, step=1, required=True, default=0),
+        },
     )
-    if st.button("Kamersensoren opslaan", type="primary"):
-        sensors = [
-            RoomSensor(
-                r["Apparaat"], str(r["Kamer"] or r["Apparaat"]), bool(r["Temperatuur"]), bool(r["Luchtvochtigheid"])
+    floor_names = [str(n).strip() for n in floors["Verdieping"].dropna() if str(n).strip()]
+    used = [r.device for r in house.rooms if r.device]
+    devices = [NO_SENSOR, *used, *(d for d in seen if d not in used)]
+    rooms = st.data_editor(
+        pd.DataFrame(
+            [
+                {
+                    "Kamer": r.name,
+                    "Soort": r.room_kind,
+                    "Verdieping": r.floor,
+                    "Sensor": r.device or NO_SENSOR,
+                    "Temperatuur": r.temperature,
+                    "Luchtvochtigheid": r.humidity,
+                    "Hoofdkamer": r.main,
+                }
+                for r in house.rooms
+            ],
+            columns=["Kamer", "Soort", "Verdieping", "Sensor", "Temperatuur", "Luchtvochtigheid", "Hoofdkamer"],
+        ),
+        hide_index=True,
+        num_rows="dynamic",
+        width="stretch",
+        key="house_rooms",
+        column_config={
+            "Kamer": st.column_config.TextColumn(required=True, help="Vrij, bijv. Slaapkamer Jan"),
+            "Soort": st.column_config.SelectboxColumn(
+                options=list(KINDS), default="overig", help="Bepaalt welke temperatuur als prettig geldt"
+            ),
+            "Verdieping": st.column_config.SelectboxColumn(
+                options=floor_names, default=floor_names[0] if floor_names else None, required=True
+            ),
+            "Sensor": st.column_config.SelectboxColumn(
+                options=devices, default=NO_SENSOR, help="Naam van de sensor in Zigbee2MQTT"
+            ),
+            "Temperatuur": st.column_config.CheckboxColumn(default=True),
+            "Luchtvochtigheid": st.column_config.CheckboxColumn(default=True),
+            "Hoofdkamer": st.column_config.CheckboxColumn(
+                default=False, help="Haar temperatuur staat ook op de pagina Stooklijn"
+            ),
+        },
+    )
+    free = [d for d in seen if d not in set(rooms["Sensor"].dropna())]
+    if free:
+        st.caption("Gezien maar nog niet in een kamer: " + ", ".join(free))
+    elif not seen and not used and (s.mqtt_host or s.simulate):
+        st.caption("Nog geen sensoren gezien. Sensoren melden zich pas als een waarde verandert; dat kan even duren.")
+    if st.button("Indeling opslaan", type="primary"):
+        save_house_and_sensors(s, edited_house(floors, rooms))
+
+
+def edited_house(floors: pd.DataFrame, rooms: pd.DataFrame) -> House:
+    def text(v: object) -> str:
+        return "" if v is None or (isinstance(v, float) and pd.isna(v)) else str(v).strip()
+
+    def flag(v: object, default: bool) -> bool:
+        return default if v is None or (isinstance(v, float) and pd.isna(v)) else bool(v)
+
+    return House(
+        tuple(
+            Floor(text(f["Verdieping"]), int(f["Niveau"]) if pd.notna(f["Niveau"]) else 0)
+            for f in floors.to_dict("records")
+            if text(f["Verdieping"])
+        ),
+        tuple(
+            Room(
+                text(r["Kamer"]),
+                text(r["Verdieping"]),
+                None if text(r["Sensor"]) in ("", NO_SENSOR) else text(r["Sensor"]),
+                flag(r["Temperatuur"], True),
+                flag(r["Luchtvochtigheid"], True),
+                flag(r["Hoofdkamer"], False),
+                text(r["Soort"]) or guess_kind(text(r["Kamer"])),
             )
-            for r in edited.to_dict("records")
-            if r["Temperatuur"] or r["Luchtvochtigheid"]
-        ]
-        save_sensors(s, sensors)
+            for r in rooms.to_dict("records")
+            if text(r["Kamer"]) or text(r["Sensor"]) not in ("", NO_SENSOR)
+        ),
+    )
 
 
-def save_sensors(s: Settings, sensors: list[RoomSensor]) -> None:
+def save_house_and_sensors(s: Settings, house: House) -> None:
+    problems = house.problems()
+    if problems:
+        st.error("Niet opgeslagen:\n\n" + "\n".join(f"- {p}" for p in problems))
+        return
+    if save_sensors(s, house.sensors()):
+        save_house(s.data_dir, house)
+        st.success(
+            f"Opgeslagen: {len(house.floors)} verdiepingen, {len(house.rooms)} kamers, "
+            f"{len(house.sensors())} met een sensor. De collector laadt het profiel opnieuw."
+        )
+
+
+def save_sensors(s: Settings, sensors: list[RoomSensor]) -> bool:
+    """Write the sensor profile for these sensors (or remove it when there are none); False when it failed."""
     target = rooms_path(s.profile_dir)
     try:
         if sensors:
@@ -299,11 +375,7 @@ def save_sensors(s: Settings, sensors: list[RoomSensor]) -> None:
             target.unlink(missing_ok=True)
     except (OSError, ProfileError) as exc:
         st.error(f"Opslaan mislukt: {exc}")
-        return
+        return False
     c.profile.clear()
     c.store().set_meta(profile_reload_requested=time.time())
-    st.success(
-        f"{len(sensors)} sensoren opgeslagen in profiles/user/{target.name}. De collector laadt het profiel opnieuw."
-        if sensors
-        else "Geen kamersensoren meer: het bestand is verwijderd."
-    )
+    return True
