@@ -64,7 +64,10 @@ jobs:
           done
           curl -fsS http://localhost:8501/_stcore/health
           sleep 5
-          docker logs heatzie
           docker exec heatzie heatzie probe | tail -1
           docker stop -t 10 heatzie
-          test "$(docker inspect -f '{{.State.ExitCode}}' heatzie)" = "0"
+          # Logs after the stop, so a failed shutdown shows up in them.
+          docker logs heatzie
+          code="$(docker inspect -f '{{.State.ExitCode}}' heatzie)"
+          echo "exit code: $code"
+          test "$code" = "0"
