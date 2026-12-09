@@ -17,6 +17,9 @@ All notable changes to this project are documented here. The format follows
   the Instellingen page (`MQTT_*` settings), and a Kamers page with a drawing
   of the house, its rooms and the heat pump. The simulator simulates three
   rooms.
+- Your own picture of the house on the Kamers page, with any heat pump
+  register or Zigbee2MQTT sensor placed on it by position (percent), set up
+  on the Instellingen page with a live preview.
 
 ## [0.1.0] - 2026-12-09
 
