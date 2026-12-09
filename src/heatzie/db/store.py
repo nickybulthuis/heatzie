@@ -168,11 +168,22 @@ class Store:
         return [ProbeRow(*r[:8], json.loads(r[8]) if r[8] else None, *r[9:]) for r in rows]
 
     def latest(self) -> dict[str, tuple[int, float | None]]:
-        """Most recent raw sample per register id."""
+        """Most recent raw sample per register id.
+
+        Runs on every UI refresh, so it seeks in the (id, ts) index instead of
+        scanning it: the CTE walks the distinct ids one index seek at a time,
+        then takes the newest row of each."""
         with self._connect() as con:
             rows = con.execute(
-                "SELECT s.id, s.ts, s.value FROM samples s "
-                "JOIN (SELECT id, MAX(ts) AS ts FROM samples GROUP BY id) m ON m.id = s.id AND m.ts = s.ts"
+                """
+                WITH RECURSIVE ids(id) AS (
+                    SELECT MIN(id) FROM samples
+                    UNION ALL
+                    SELECT (SELECT MIN(id) FROM samples WHERE id > ids.id) FROM ids WHERE ids.id IS NOT NULL
+                )
+                SELECT s.id, s.ts, s.value FROM ids
+                JOIN samples s ON s.rowid = (SELECT rowid FROM samples WHERE id = ids.id ORDER BY ts DESC LIMIT 1)
+                """
             ).fetchall()
         return {rid: (ts, value) for rid, ts, value in rows}
 
