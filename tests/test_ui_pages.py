@@ -162,7 +162,10 @@ def test_hot_water_page_lists_charges(filled, monkeypatch):
     assert metrics["Stilstandsverlies"].endswith("K/uur")
     table = at.dataframe[0].value
     assert len(table) > 0
-    assert (table["Boiler na (°C)"] > table["Boiler voor (°C)"]).all()
+    # A charge at the edge of the simulated history can lack readings; the page shows those cells empty.
+    measured = table.dropna(subset=["Boiler voor (°C)", "Boiler na (°C)"])
+    assert len(measured) > 0
+    assert (measured["Boiler na (°C)"] > measured["Boiler voor (°C)"]).all()
 
 
 def test_energy_splits_heating_and_hot_water(filled, monkeypatch):
