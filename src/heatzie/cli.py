@@ -10,6 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from heatzie import version
 from heatzie.config import ConfigError, Settings
 from heatzie.profiles.model import ProfileError, load_profiles
 
@@ -114,6 +115,12 @@ def cmd_ui(_settings: Settings, args: argparse.Namespace) -> int:
 def cmd_run(settings: Settings, args: argparse.Namespace) -> int:
     """Collector in a child process, Streamlit in the foreground; stop both together."""
     load_profiles(settings.profiles, settings.profile_dir)  # fail fast on a broken profile
+    if settings.simulate and settings.sim_history_days > 0 and not settings.db_path.exists():
+        # Demo mode: start with graphs already filled (only into a new, empty database).
+        from heatzie.collector.service import backfill_simulation
+
+        print(f"heatzie: filling {settings.sim_history_days:g} days of simulated history...", flush=True)
+        backfill_simulation(settings, settings.sim_history_days)
     collector = subprocess.Popen([sys.executable, "-m", "heatzie", "collect"])
     ui = subprocess.Popen(_streamlit_cmd(args.port))
 
@@ -138,6 +145,7 @@ def cmd_run(settings: Settings, args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="heatzie", description="Local heat pump dashboard")
     parser.add_argument("-v", "--verbose", action="store_true")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {version()}")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("check-profiles", help="validate the selected profiles").set_defaults(fn=cmd_check_profiles)
     sub.add_parser("probe", help="read every profile register once and print the result").set_defaults(fn=cmd_probe)

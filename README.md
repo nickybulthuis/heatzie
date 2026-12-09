@@ -1,7 +1,7 @@
 # HeatZIE
 
 [![CI](https://github.com/nickybulthuis/heatzie/actions/workflows/ci.yml/badge.svg)](https://github.com/nickybulthuis/heatzie/actions/workflows/ci.yml)
-[![Docker image](https://github.com/nickybulthuis/heatzie/actions/workflows/docker.yml/badge.svg)](https://github.com/nickybulthuis/heatzie/pkgs/container/heatzie)
+[![Release](https://github.com/nickybulthuis/heatzie/actions/workflows/release.yml/badge.svg)](https://github.com/nickybulthuis/heatzie/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 A local dashboard that shows what your heat pump is doing: compressor, priority,
@@ -52,6 +52,18 @@ collector (pymodbus) ──> SQLite (./data) ──> Streamlit UI
   which are kept for 2 years. Averages make no sense for states (priority,
   SG Ready mode, additional heat steps), so every change of a state is also
   logged exactly.
+
+## Try it in one command
+
+No heat pump needed: this starts HeatZIE with the built-in simulator and a
+week of simulated history, so every page has something to show.
+
+```bash
+docker run --rm -p 8501:8501 -e HEATZIE_SIMULATE=true -e HEATZIE_SIM_HISTORY_DAYS=7 ghcr.io/nickybulthuis/heatzie:latest
+```
+
+Open http://localhost:8501 after about half a minute (filling the history
+comes first). Nothing is kept: stop it with Ctrl+C and it is gone.
 
 ## Quick start
 
@@ -109,6 +121,7 @@ example in a `.env` file next to `docker-compose.yml` (see `.env.example`):
 | `POLL_INTERVAL` | 30 | Seconds between polls (minimum 5; 15–30 recommended). |
 | `HEATZIE_SIMULATE` | false | Use the built-in simulator. |
 | `HEATZIE_SIM_SPEED` | 1 | Simulator time multiplier. |
+| `HEATZIE_SIM_HISTORY_DAYS` | 0 | Simulator only: fill this many days of history into a new, empty database at startup. |
 | `HEATZIE_PROFILES` | `nibe/smo_s40,nibe/s2060_6` | Profiles to combine, in order. |
 | `HEATZIE_DATA_DIR` | `data` (`/data` in Docker) | Where the database and `settings.json` live. |
 | `HEATZIE_RAW_RETENTION_DAYS` | 7 | Days of raw samples to keep. |
@@ -172,7 +185,10 @@ heatzie ui               run only the UI
 heatzie run              collector + UI (what the container runs)
 heatzie compare-export   compare the pump's register export with the profiles
 heatzie simulate-history fill an empty database with simulated history
+heatzie --version        show the version
 ```
+
+The version is also shown at the bottom of the sidebar in the app.
 
 ## Development and contributing
 

@@ -76,6 +76,7 @@ class Settings:
     raw_retention_days: float
     agg_retention_days: float
     timezone: str = "Europe/Amsterdam"
+    sim_history_days: float = 0  # simulator: fill this many days of history on first start
     from_ui: tuple[str, ...] = ()  # keys whose value comes from the settings page
 
     @property
@@ -118,6 +119,7 @@ class Settings:
             raw_retention_days=num("HEATZIE_RAW_RETENTION_DAYS", 7),
             agg_retention_days=num("HEATZIE_AGG_RETENTION_DAYS", 730),
             timezone=(env.get("TZ") or "Europe/Amsterdam").strip(),
+            sim_history_days=num("HEATZIE_SIM_HISTORY_DAYS", 0),
             from_ui=tuple(sorted(ui)),
         )
         if settings.poll_interval < 5:

@@ -76,3 +76,15 @@ def test_bad_profile_in_new_settings_keeps_running(tmp_path):
     collector.apply_settings()
     assert collector.store.meta().get("settings_error")
     assert collector.driver is not None and collector.settings.profiles != ["nibe/does_not_exist"]
+
+
+def test_version_from_build(monkeypatch):
+    from heatzie import version
+
+    monkeypatch.setenv("HEATZIE_VERSION", "1.2.3")
+    monkeypatch.setenv("HEATZIE_REVISION", "abcdef0123")
+    assert version() == "1.2.3"
+    monkeypatch.setenv("HEATZIE_VERSION", "edge")
+    assert version() == "edge (abcdef0)"
+    monkeypatch.setenv("HEATZIE_VERSION", "dev")
+    assert version()[0].isdigit()  # falls back to the installed package version

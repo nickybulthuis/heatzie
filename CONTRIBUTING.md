@@ -73,3 +73,16 @@ Use the issue templates. Include the HeatZIE version, how you run it (Docker or
 uv), your profile combination and, if relevant, the output of
 `heatzie probe`. **Remove IP addresses and anything else private** before
 posting logs.
+
+## Releases (maintainers)
+
+1. Update `CHANGELOG.md` and merge to `main`.
+2. On GitHub: **Releases → Draft a new release → Choose a tag**, type a new tag
+   `vX.Y.Z` (semantic versioning, e.g. `v0.2.0`) on `main`, and publish.
+3. The *Release* workflow builds the Docker image for amd64 and arm64 and pushes
+   `ghcr.io/nickybulthuis/heatzie:X.Y.Z`, `X.Y` and `latest`, and attaches the
+   wheel and sdist to the release. The app shows the version from the tag.
+
+A tag that is not `vX.Y.Z` fails the workflow. A release marked as a
+pre-release (e.g. `v0.2.0-rc.1`) gets only its own version tag, not `latest`.
+Every push to `main` publishes `edge`.

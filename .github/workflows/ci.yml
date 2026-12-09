@@ -57,8 +57,8 @@ jobs:
           cache-to: type=gha,mode=max
       - name: Smoke test with the simulator
         run: |
-          docker run -d --name heatzie -p 8501:8501 -e HEATZIE_SIMULATE=true heatzie:ci
-          for i in $(seq 1 30); do
+          docker run -d --name heatzie -p 8501:8501 -e HEATZIE_SIMULATE=true -e HEATZIE_SIM_HISTORY_DAYS=1 heatzie:ci
+          for i in $(seq 1 60); do
             if curl -fsS http://localhost:8501/_stcore/health; then echo; break; fi
             sleep 2
           done

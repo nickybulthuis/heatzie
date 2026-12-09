@@ -6,6 +6,7 @@ from pathlib import Path
 
 import streamlit as st
 
+from heatzie import version
 from heatzie.ui.pages import PAGES
 
 ASSETS = Path(__file__).parent / "assets"
@@ -15,4 +16,6 @@ st.set_page_config(
 )
 st.logo(str(ASSETS / "logo.svg"), size="large", icon_image=str(ASSETS / "icon.svg"))
 
-st.navigation(PAGES, position="sidebar").run()
+page = st.navigation(PAGES, position="sidebar")
+st.sidebar.caption(f"HeatZIE {version()}")
+page.run()
