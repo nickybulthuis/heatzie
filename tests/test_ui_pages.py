@@ -21,6 +21,7 @@ VIEWS = [
     "sg_ready",
     "energy",
     "registers",
+    "rooms",
     "settings",
 ]
 
@@ -175,3 +176,19 @@ def test_energy_splits_heating_and_hot_water(filled, monkeypatch):
     assert (daily[energy.KWH_DHW] > 0).any()
     assert (daily[energy.KWH_HEAT] + daily[energy.KWH_DHW]).round(6).equals(daily["kWh"].round(6))
     assert (daily[energy.HOURS_DHW] <= daily["Compressor (uur)"] + 1e-9).all()
+
+
+def test_settings_page_offers_seen_room_sensors(filled, monkeypatch):
+    at = run_view("settings", filled, monkeypatch)
+    assert "Kamersensoren (Zigbee2MQTT)" in [h.value for h in at.subheader]
+    # The simulator's rooms are listed (saving is not clicked here: it would write into profiles/user).
+    assert any(b.label == "Kamersensoren opslaan" for b in at.button)
+
+
+def test_rooms_page_shows_the_house_and_each_room(filled, monkeypatch):
+    at = run_view("rooms", filled, monkeypatch)
+    html = "".join(h.proto.body for h in at.get("html"))
+    assert "data:image/svg+xml;base64," in html
+    summary = at.dataframe[0].value
+    assert list(summary["Kamer"]) == ["Woonkamer", "Slaapkamer", "Badkamer"]
+    assert summary["Gem. (°C)"].between(15, 25).all()

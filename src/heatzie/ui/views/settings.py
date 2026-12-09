@@ -1,4 +1,4 @@
-"""Instellingen: the connection to the heat pump.
+"""Instellingen: the connection to the heat pump, and room sensors from Zigbee2MQTT.
 
 Saved to <data dir>/settings.json, which takes precedence over the environment
 (.env). The collector notices the change (meta 'settings_saved_at'), reconnects
@@ -13,8 +13,10 @@ import pandas as pd
 import streamlit as st
 
 from heatzie.collector.service import NOT_CONFIGURED
-from heatzie.config import Settings, clear_ui_settings, save_ui_settings
+from heatzie.config import Settings, clear_ui_settings, update_ui_settings
 from heatzie.profiles import ProfileError, available_profiles, load_profiles
+from heatzie.profiles.export import write_override
+from heatzie.profiles.rooms import HUMIDITY, TEMPERATURE, RoomSensor, current_sensors, rooms_path, rooms_yaml
 from heatzie.ui import common as c
 
 SOURCES = {"pump": "Warmtepomp (Modbus TCP)", "sim": "Simulator (zonder pomp)"}
@@ -29,6 +31,15 @@ def render() -> None:
     s = c.settings()
     status()
     form(s)
+    st.divider()
+    st.subheader("Kamersensoren (Zigbee2MQTT)")
+    st.caption(
+        "Optioneel: temperatuur en luchtvochtigheid per kamer uit Zigbee2MQTT. HeatZIE luistert alleen mee op de "
+        "broker en stuurt niets. De sensoren verschijnen op de pagina Kamers."
+    )
+    mqtt_form(s)
+    sensor_picker(s)
+    st.divider()
     origin(s)
 
 
@@ -139,7 +150,7 @@ def save(s: Settings, simulate: bool, host: str, port: int, unit: int, poll: int
     except ProfileError as exc:
         st.error(f"Deze profielen passen niet samen: {exc}")
         return
-    save_ui_settings(
+    update_ui_settings(
         s.data_dir,
         {
             "NIBE_HOST": host,
@@ -177,3 +188,122 @@ def origin(s: Settings) -> None:
             clear_ui_settings(s.data_dir)
             applied()
             st.rerun()
+
+
+def mqtt_form(s: Settings) -> None:
+    with st.form("mqtt"):
+        col = st.columns([3, 1, 2])
+        host = col[0].text_input(
+            "Adres van de MQTT-broker",
+            value=s.mqtt_host or "",
+            placeholder="bijv. 192.168.1.20 (leeg: geen kamersensoren)",
+            help="De broker waar Zigbee2MQTT naartoe publiceert, bijvoorbeeld Mosquitto.",
+        )
+        port = col[1].number_input("Poort", min_value=1, max_value=65535, value=s.mqtt_port, step=1, key="mqtt_port")
+        base = col[2].text_input(
+            "Basistopic", value=s.mqtt_base_topic, help="mqtt.base_topic in Zigbee2MQTT; standaard zigbee2mqtt"
+        )
+        col = st.columns(2)
+        user = col[0].text_input("Gebruiker", value=s.mqtt_user or "", help="Leeg als de broker geen login vraagt")
+        password = col[1].text_input(
+            "Wachtwoord",
+            value=s.mqtt_password or "",
+            type="password",
+            help="Wordt opgeslagen in settings.json in de datamap, niet in git.",
+        )
+        submitted = st.form_submit_button("Opslaan en verbinden", key="mqtt_save")
+    if submitted:
+        host = clean_host(host)
+        if " " in host or host.count(":") == 1:
+            st.error("Vul alleen het IP-adres of de hostnaam van de broker in; de poort heeft een eigen veld.")
+            return
+        update_ui_settings(
+            s.data_dir,
+            {
+                "MQTT_HOST": host,
+                "MQTT_PORT": str(int(port)),
+                "MQTT_BASE_TOPIC": base.strip().strip("/") or "zigbee2mqtt",
+                "MQTT_USER": user.strip(),
+                "MQTT_PASSWORD": password,
+            },
+        )
+        applied()
+        st.success("Opgeslagen. De collector verbindt met de broker; gevonden sensoren verschijnen hieronder.")
+
+
+def sensor_picker(s: Settings) -> None:
+    """Zigbee2MQTT devices the collector has seen: give each a room and choose what to record."""
+    meta = c.store().meta()
+    devices = meta.get("rooms_devices") if isinstance(meta.get("rooms_devices"), dict) else {}
+    if meta.get("rooms_status"):
+        st.caption(f"Broker: {meta['rooms_status']}")
+    useful = {
+        name: info
+        for name, info in (devices or {}).items()
+        if isinstance(info, dict) and {TEMPERATURE, HUMIDITY} & set(info.get("keys") or [])
+    }
+    current = {x.device: x for x in current_sensors(c.profile())}
+    if not useful and not current:
+        if s.mqtt_host or s.simulate:
+            st.info(
+                "Nog geen sensoren met temperatuur of luchtvochtigheid gezien. Sensoren melden zich pas als een "
+                "waarde verandert; dat kan een paar minuten duren."
+            )
+        return
+    order = [*current, *(n for n in useful if n not in current)]
+    rows = []
+    for name in order:
+        keys = set((useful.get(name) or {}).get("keys") or [TEMPERATURE, HUMIDITY])
+        chosen = current.get(name)
+        seen = (useful.get(name) or {}).get("seen")
+        rows.append(
+            {
+                "Apparaat": name,
+                "Kamer": chosen.room if chosen else name,
+                "Temperatuur": chosen.temperature if chosen else False,
+                "Luchtvochtigheid": chosen.humidity if chosen else False,
+                "Velden": ", ".join(sorted(k for k in keys if k in (TEMPERATURE, HUMIDITY))),
+                "Laatst gezien": pd.Timestamp(seen, unit="s", tz="UTC").tz_convert(c.tz()).strftime("%d-%m %H:%M")
+                if isinstance(seen, (int, float))
+                else "",
+            }
+        )
+    st.caption(
+        "Vink aan wat je wilt bijhouden en geef elke sensor een kamer. De eerste kamer met een temperatuur geldt als "
+        "hoofdkamer (die staat ook op de pagina Stooklijn)."
+    )
+    edited = st.data_editor(
+        pd.DataFrame(rows),
+        hide_index=True,
+        width="stretch",
+        disabled=["Apparaat", "Velden", "Laatst gezien"],
+        key="room_sensors",
+    )
+    if st.button("Kamersensoren opslaan", type="primary"):
+        sensors = [
+            RoomSensor(
+                r["Apparaat"], str(r["Kamer"] or r["Apparaat"]), bool(r["Temperatuur"]), bool(r["Luchtvochtigheid"])
+            )
+            for r in edited.to_dict("records")
+            if r["Temperatuur"] or r["Luchtvochtigheid"]
+        ]
+        save_sensors(s, sensors)
+
+
+def save_sensors(s: Settings, sensors: list[RoomSensor]) -> None:
+    target = rooms_path(s.profile_dir)
+    try:
+        if sensors:
+            write_override(target, rooms_yaml(sensors), s.profiles, s.profile_dir)
+        else:
+            target.unlink(missing_ok=True)
+    except (OSError, ProfileError) as exc:
+        st.error(f"Opslaan mislukt: {exc}")
+        return
+    c.profile.clear()
+    c.store().set_meta(profile_reload_requested=time.time())
+    st.success(
+        f"{len(sensors)} sensoren opgeslagen in profiles/user/{target.name}. De collector laadt het profiel opnieuw."
+        if sensors
+        else "Geen kamersensoren meer: het bestand is verwijderd."
+    )

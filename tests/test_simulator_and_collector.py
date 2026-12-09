@@ -305,10 +305,77 @@ def test_backfill_records_events_that_outlive_the_raw_samples(tmp_path):
             "HEATZIE_RAW_RETENTION_DAYS": "0.5",
         }
     )
-    backfill_simulation(settings, days=1.5, step_s=60)
+    # A fixed, mild stretch of the simulated weather (which swings over nine days): the compressor cycles
+    # there. In cold weather it may run for days on end, and no run would end before the raw window.
+    mild_end = (2300 * 9 + 3.0) * 86400
+    backfill_simulation(settings, days=1.5, step_s=60, end=mild_end)
     store = Store(settings.db_path)
     oldest = store.oldest_raw()
     runs = store.events(ev.COMPRESSOR_RUN, 0)
     charges = store.events(ev.DHW_CHARGE, 0)
     assert any(start < oldest for start, _, _ in runs), "runs from before the raw window are kept"
     assert charges and all(d["top_end"] > d["top_start"] for _, _, d in charges)
+
+
+def test_simulator_adds_example_rooms_and_records_them(tmp_path):
+    from heatzie.collector.service import backfill_simulation, load_profile
+
+    settings = Settings.from_env(
+        {"HEATZIE_SIMULATE": "true", "HEATZIE_DATA_DIR": str(tmp_path), "HEATZIE_PROFILE_DIR": str(PROFILE_DIR)}
+    )
+    profile = load_profile(settings)
+    assert {r.room for r in profile.mqtt_registers} == {"Woonkamer", "Slaapkamer", "Badkamer"}
+    backfill_simulation(settings, days=0.5, step_s=300)
+    store = Store(settings.db_path)
+    latest = store.latest()
+    temp = latest["room_woonkamer_temp"][1]
+    humidity = latest["room_badkamer_humidity"][1]
+    assert 15 < temp < 25 and 30 <= humidity <= 75
+    assert latest["room_slaapkamer_temp"][1] < temp
+    assert {r.id: r.status for r in store.probe_results()}["room_woonkamer_temp"] == "found"
+    assert set(store.meta()["rooms_devices"]) == {"Woonkamer", "Slaapkamer", "Badkamer"}
+
+
+def test_rooms_are_measured_while_the_pump_is_unreachable(tmp_path):
+    from heatzie.collector.drivers.base import DriverError
+    from heatzie.collector.mqtt import DeviceCache
+    from heatzie.collector.service import EXAMPLE_ROOMS
+
+    class Down:
+        name = "modbus_tcp"
+
+        def connect(self):
+            raise DriverError("cannot connect")
+
+        def close(self):
+            pass
+
+        def read(self, *args):
+            raise DriverError("cannot connect")
+
+    class Rooms(DeviceCache):
+        name = "zigbee2mqtt"
+
+        def connect(self):
+            pass
+
+        def close(self):
+            pass
+
+        def status(self):
+            return "verbonden"
+
+    rooms = Rooms(max_age_s=600)
+    rooms.handle("zigbee2mqtt", "zigbee2mqtt/Woonkamer", b'{"temperature": 21.5, "humidity": 50}')
+    settings = Settings.from_env(
+        {"NIBE_HOST": "pump.invalid", "HEATZIE_DATA_DIR": str(tmp_path), "HEATZIE_PROFILE_DIR": str(PROFILE_DIR)}
+    )
+    profile = load_profiles(["nibe/smo_s40", EXAMPLE_ROOMS], PROFILE_DIR)
+    store = Store(settings.db_path)
+    collector = Collector(settings, profile, store, Down(), rooms=rooms)
+    collector._pause = lambda seconds: collector.stop()  # one loop iteration
+    collector.run()
+    latest = store.latest()
+    assert latest["room_woonkamer_temp"][1] == 21.5
+    assert latest["room_slaapkamer_temp"][1] is None  # no message from that sensor
+    assert store.meta()["status"].startswith("error")

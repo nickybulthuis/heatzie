@@ -1,0 +1,67 @@
+# Example: room temperature and humidity sensors from Zigbee2MQTT.
+#
+# The simulator uses this profile when no room sensors are configured. For your
+# own sensors, pick them on the Instellingen page (it writes
+# profiles/user/zigbee2mqtt.yaml), or copy this file to profiles/user/ and change
+# `device` to the friendly name each sensor has in Zigbee2MQTT. `key` is the
+# field in the sensor's JSON message. The first room with a temperature is the
+# main room, used on the Stooklijn page.
+profile:
+  id: zigbee2mqtt/example_rooms
+  name: "Voorbeeld: kamersensoren via Zigbee2MQTT"
+  vendor: Zigbee2MQTT
+
+registers:
+  - id: room_woonkamer_temp
+    name: Woonkamer temperatuur
+    device: Woonkamer
+    key: temperature
+    room: Woonkamer
+    unit: "°C"
+    group: rooms
+    role: room_temp
+
+  - id: room_woonkamer_humidity
+    name: Woonkamer luchtvochtigheid
+    device: Woonkamer
+    key: humidity
+    room: Woonkamer
+    unit: "%"
+    group: rooms
+    role: room_humidity
+
+  - id: room_slaapkamer_temp
+    name: Slaapkamer temperatuur
+    device: Slaapkamer
+    key: temperature
+    room: Slaapkamer
+    unit: "°C"
+    group: rooms
+    role: room_temp
+
+  - id: room_slaapkamer_humidity
+    name: Slaapkamer luchtvochtigheid
+    device: Slaapkamer
+    key: humidity
+    room: Slaapkamer
+    unit: "%"
+    group: rooms
+    role: room_humidity
+
+  - id: room_badkamer_temp
+    name: Badkamer temperatuur
+    device: Badkamer
+    key: temperature
+    room: Badkamer
+    unit: "°C"
+    group: rooms
+    role: room_temp
+
+  - id: room_badkamer_humidity
+    name: Badkamer luchtvochtigheid
+    device: Badkamer
+    key: humidity
+    room: Badkamer
+    unit: "%"
+    group: rooms
+    role: room_humidity

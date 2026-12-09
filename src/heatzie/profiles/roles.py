@@ -14,6 +14,7 @@ ROLES: dict[str, str] = {
     "dhw_top": "Boiler boven",
     "dhw_charge": "Boiler laadtemperatuur",
     "room_temp": "Kamertemperatuur",
+    "room_humidity": "Luchtvochtigheid kamer",
     # Heating curve settings (climate system 1)
     "heating_curve": "Stooklijn",
     "heating_offset": "Stooklijnverschuiving",

@@ -219,10 +219,12 @@ def compare(profile: MergedProfile, rows: list[ExportRow]) -> list[Comparison]:
         codes = sensor_codes(r.name)
         return bool(codes & row.codes) if codes else not _same_shape(r, row)
 
-    used = {(r.function, a): r.id for r in profile.registers if looks_right(r) for a in r.span}
+    # The export lists Modbus registers only; MQTT sensors have nothing to compare with.
+    registers = profile.modbus_registers
+    used = {(r.function, a): r.id for r in registers if looks_right(r) for a in r.span}
 
     results: list[Comparison] = []
-    for reg in profile.registers:
+    for reg in registers:
         codes = sensor_codes(reg.name)
         taken = {key for key, rid in used.items() if rid != reg.id}
         here = by_address.get((reg.function, reg.address))
