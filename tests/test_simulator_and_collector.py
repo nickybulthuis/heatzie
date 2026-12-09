@@ -232,3 +232,17 @@ def test_collector_keeps_running_after_an_unexpected_error(tmp_path, profile):
     collector.run()
     assert store.meta()["status"] == "ok"
     assert store.latest()
+
+
+@pytest.mark.parametrize("key", ["settings_saved_at", "probe_requested", "profile_reload_requested"])
+def test_pending_wakes_up_for_each_ui_request(tmp_path, profile, key):
+    settings = Settings.from_env({"HEATZIE_SIMULATE": "true", "HEATZIE_DATA_DIR": str(tmp_path)})
+    store = Store(settings.db_path)
+    collector = Collector(settings, profile, store, SimulatorDriver(profile, clock=FakeClock()))
+    collector.run_probe()
+    assert not collector.pending()
+    store.set_meta(**{key: collector._last_probe - 1})  # older than the last probe: nothing to do
+    assert collector.pending() is (key == "settings_saved_at")
+    store.set_meta(**{key: collector._last_probe + 1})
+    assert collector.pending()
+    assert not collector.settings_changed() or key == "settings_saved_at"

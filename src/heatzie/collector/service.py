@@ -52,6 +52,12 @@ def make_driver(settings: Settings, profile: MergedProfile) -> Driver:
     return ModbusTcpDriver(settings.nibe_host, options)  # type: ignore[arg-type]
 
 
+def _newer(meta: dict[str, object], key: str, since: float) -> bool:
+    """Whether the UI set meta ``key`` to a timestamp after ``since``."""
+    value = meta.get(key)
+    return isinstance(value, (int, float)) and value > since
+
+
 class Collector:
     def __init__(
         self,
@@ -92,26 +98,21 @@ class Collector:
 
         'profile_reload_requested' (after the UI saved a user profile) reloads the profiles first."""
         meta = self.store.meta()
-        reload = meta.get("profile_reload_requested")
-        if isinstance(reload, (int, float)) and reload > self._last_probe:
+        if _newer(meta, "profile_reload_requested", self._last_probe):
             self.reload_profile()
             return True
-        requested = meta.get("probe_requested")
-        return isinstance(requested, (int, float)) and requested > self._last_probe
-
-    def _requested(self, key: str, since: float) -> bool:
-        value = self.store.meta().get(key)
-        return isinstance(value, (int, float)) and value > since
+        return _newer(meta, "probe_requested", self._last_probe)
 
     def settings_changed(self) -> bool:
-        return self._requested("settings_saved_at", self._settings_applied)
+        return _newer(self.store.meta(), "settings_saved_at", self._settings_applied)
 
     def pending(self) -> bool:
-        """Something the UI asked for, so a wait should end early."""
+        """Something the UI asked for, so a wait should end early. Called every second while waiting."""
+        meta = self.store.meta()
         return (
-            self.settings_changed()
-            or self._requested("probe_requested", self._last_probe)
-            or self._requested("profile_reload_requested", self._last_probe)
+            _newer(meta, "settings_saved_at", self._settings_applied)
+            or _newer(meta, "probe_requested", self._last_probe)
+            or _newer(meta, "profile_reload_requested", self._last_probe)
         )
 
     def apply_settings(self) -> None:
