@@ -81,8 +81,13 @@ class Collector:
         saved = store.meta().get("settings_saved_at")
         self._settings_applied = saved if isinstance(saved, (int, float)) else 0.0
 
+    def _require_driver(self) -> Driver:
+        if self.driver is None:
+            raise RuntimeError("no driver: nothing configured to read from")
+        return self.driver
+
     def run_probe(self) -> None:
-        rows = probe(self.driver, self.profile)
+        rows = probe(self._require_driver(), self.profile)
         self.store.save_probe(rows)
         # Keep "missing" (sensor not connected) and transient errors in the poll list;
         # only registers the device rejects are dropped.
@@ -171,7 +176,7 @@ class Collector:
         errors = 0
         for reg in self.active:
             try:
-                _, decoded = read_register(self.driver, self.profile, reg)
+                _, decoded = read_register(self._require_driver(), self.profile, reg)
                 values.append((reg.id, decoded.value))
             except DriverError as exc:
                 errors += 1

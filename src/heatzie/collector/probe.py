@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 
-from heatzie.collector.decode import decode
+from heatzie.collector.decode import Decoded, decode
 from heatzie.collector.drivers.base import Driver, DriverError
 from heatzie.db.store import ProbeRow
 from heatzie.profiles.model import MergedProfile, Register
@@ -12,7 +12,8 @@ from heatzie.profiles.model import MergedProfile, Register
 FOUND, MISSING, NOT_FOUND, ERROR = "found", "missing", "not_found", "error"
 
 
-def read_register(driver: Driver, profile: MergedProfile, reg: Register):
+def read_register(driver: Driver, profile: MergedProfile, reg: Register) -> tuple[list[int], Decoded]:
+    """Read one register; returns the raw words and the decoded value. Raises DriverError."""
     words = driver.read(reg.function, reg.address, reg.type.words)
     opts = profile.driver_options
     return words, decode(reg, words, opts.word_order, opts.missing_value)

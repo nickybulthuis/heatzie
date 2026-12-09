@@ -165,7 +165,23 @@ class Store:
                 "SELECT id, name, role, function, address, type, unit, status, raw, value, error, probed_at "
                 "FROM registers ORDER BY function, address"
             ).fetchall()
-        return [ProbeRow(*r[:8], json.loads(r[8]) if r[8] else None, *r[9:]) for r in rows]
+        return [
+            ProbeRow(
+                id=rid,
+                name=name,
+                role=role,
+                function=function,
+                address=address,
+                type=type_,
+                unit=unit,
+                status=status,
+                raw=json.loads(raw) if raw else None,
+                value=value,
+                error=error,
+                probed_at=probed_at,
+            )
+            for rid, name, role, function, address, type_, unit, status, raw, value, error, probed_at in rows
+        ]
 
     def latest(self) -> dict[str, tuple[int, float | None]]:
         """Most recent raw sample per register id.
