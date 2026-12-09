@@ -131,6 +131,12 @@ class Data:
             return candidates
         return [r for r in candidates if r.id in self.probe and self.probe[r.id].status in USABLE]
 
+    def regs_usable(self) -> list[Register]:
+        """Every register that answered the probe (all of them before the first probe), in profile order."""
+        if not self.probe:
+            return list(self.profile.registers)
+        return [r for r in self.profile.registers if r.id in self.probe and self.probe[r.id].status in USABLE]
+
     def rooms(self) -> dict[str, dict[str, Register]]:
         """Room name -> {"temp": register, "humidity": register}, in profile order (the first is the main room)."""
         rooms: dict[str, dict[str, Register]] = {}

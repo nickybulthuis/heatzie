@@ -162,7 +162,10 @@ def test_hot_water_page_lists_charges(filled, monkeypatch):
     assert metrics["Stilstandsverlies"].endswith("K/uur")
     table = at.dataframe[0].value
     assert len(table) > 0
-    assert (table["Boiler na (°C)"] > table["Boiler voor (°C)"]).all()
+    # A charge at the edge of the simulated history can lack readings; the page shows those cells empty.
+    measured = table.dropna(subset=["Boiler voor (°C)", "Boiler na (°C)"])
+    assert len(measured) > 0
+    assert (measured["Boiler na (°C)"] > measured["Boiler voor (°C)"]).all()
 
 
 def test_energy_splits_heating_and_hot_water(filled, monkeypatch):
@@ -192,3 +195,25 @@ def test_rooms_page_shows_the_house_and_each_room(filled, monkeypatch):
     summary = at.dataframe[0].value
     assert list(summary["Kamer"]) == ["Woonkamer", "Slaapkamer", "Badkamer"]
     assert summary["Gem. (°C)"].between(15, 25).all()
+
+
+def test_rooms_page_shows_your_own_picture_with_sensors(tmp_path, monkeypatch):
+    import io
+
+    from PIL import Image
+
+    from heatzie.plan import Marker, save_image, save_markers
+
+    backfill_simulation(Settings.from_env(env(tmp_path)), days=1, step_s=300)
+    out = io.BytesIO()
+    Image.new("RGB", (30, 20), "white").save(out, "PNG")
+    save_image(tmp_path, "huis.png", out.getvalue())
+    save_markers(tmp_path, (Marker("mqtt:Woonkamer", 25, 60), Marker("reg:gone", 5, 5)))
+    at = run_view("rooms", tmp_path, monkeypatch)
+    assert not at.exception, at.exception
+    html = "".join(h.proto.body for h in at.get("html"))
+    assert "data:image/png;base64," in html and "left:25%;top:60%" in html and "Woonkamer" in html
+    assert "data:image/svg+xml" not in html  # the picture replaces the drawn house
+    settings = run_view("settings", tmp_path, monkeypatch)
+    assert not settings.exception, settings.exception
+    assert any(b.label == "Posities opslaan" for b in settings.button)

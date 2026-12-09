@@ -14,9 +14,15 @@ All notable changes to this project are documented here. The format follows
 - Boiler: a table of every charge, and standing loss told apart from tapping.
 - Energie: kWh and compressor runtime split into heating and hot water.
 - Room sensors from Zigbee2MQTT: temperature and humidity per room, set up on
-  the Instellingen page (`MQTT_*` settings), and a Kamers page with a drawing
+  the Instellingen page (`MQTT_*` settings), and a Kamers page (now Huis) with a drawing
   of the house, its rooms and the heat pump. The simulator simulates three
   rooms.
+- Huis page (replaces Kamers): the house in 3D with the heat pump and its
+  sensors, frosted-glass labels, light running along the pipes while the pump
+  heats or makes hot water, and the pump's state. A built-in isometric house
+  places the sensors by itself; or upload your own picture and place any heat
+  pump register or Zigbee2MQTT sensor and the pipes on it, with a live
+  preview, on the Instellingen page.
 
 ## [0.1.0] - 2026-12-09
 

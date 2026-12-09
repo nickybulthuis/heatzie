@@ -1,13 +1,12 @@
-"""Kamers: temperature and humidity per room, with the house schematic and the heat pump beside it.
+"""Huis: the house with the heat pump and every sensor on it, and temperature and humidity per room.
 
-Room sensors come from Zigbee2MQTT (role ``room_temp`` and ``room_humidity``,
-grouped by ``room``); they are set up on the Instellingen page.
+The picture is the built-in isometric house or your own (Instellingen → Plaat
+van het huis), with live values, flowing pipes and the pump's state on it
+(``heatzie.ui.plan``). Room sensors come from Zigbee2MQTT (role ``room_temp``
+and ``room_humidity``, grouped by ``room``); with them, their history follows.
 """
 
 from __future__ import annotations
-
-import base64
-import time
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -15,74 +14,61 @@ import streamlit as st
 from plotly.subplots import make_subplots
 
 from heatzie import analysis as a
+from heatzie.plan import Plan, load_plan
 from heatzie.profiles import Register
 from heatzie.ui import common as c
-from heatzie.ui.house import DRY, HUMID, RoomView, house_svg
+from heatzie.ui.plan import DRY, HUMID, effective, house_html, marker_views
 
 # One colour per room, the same in every chart.
 ROOM_COLORS = ["#d9480f", "#1971c2", "#2f9e44", "#ae3ec9", "#e67700", "#0c8599", "#c2255c", "#5c940d", "#495057"]
-HOUSE_MAX_WIDTH = 900
 
 
 def render() -> None:
-    st.header("Kamers")
-    data = c.Data.load()
-    if not data.rooms():
-        st.info(
-            "Nog geen kamersensoren. Stel op de pagina Instellingen de MQTT-broker van Zigbee2MQTT in en kies "
-            "welke sensoren bij welke kamer horen."
-        )
+    st.header("Huis")
+    live()
+    if not c.Data.load().rooms():
         from heatzie.ui.pages import SETTINGS  # late: pages imports the views
 
-        st.page_link(SETTINGS, label="Kamersensoren instellen", icon=":material/arrow_forward:")
+        st.caption(
+            "Nog geen kamersensoren. Stel op de pagina Instellingen de MQTT-broker van Zigbee2MQTT in en kies welke "
+            "sensoren je wilt bijhouden; daar kun je ook een eigen plaat van je huis uploaden."
+        )
+        st.page_link(SETTINGS, label="Naar Instellingen", icon=":material/arrow_forward:")
         return
-    live()
     _, since, _, _ = c.period_picker("rooms_period", ["24 uur", "7 dagen", "30 dagen"], "24 uur")
     history(since)
-
-
-def room_views(data: c.Data, max_age_s: float) -> list[RoomView]:
-    now = time.time()
-    views = []
-    for i, (name, regs) in enumerate(data.rooms().items()):
-        texts: dict[str, str] = {}
-        values: dict[str, float | None] = {}
-        for kind in ("temp", "humidity"):
-            reg = regs.get(kind)
-            if reg is None:
-                texts[kind], values[kind] = "", None
-                continue
-            ts, value = data.reg_value(reg)
-            fresh = ts is not None and value is not None and now - ts <= max_age_s
-            values[kind] = value if fresh else None
-            if not fresh or value is None:
-                texts[kind] = "–"
-            else:
-                texts[kind] = c.fmt(value, reg) if kind == "temp" else f"{value:.0f} %"
-        views.append(
-            RoomView(name, values["temp"], texts["temp"] or "–", values["humidity"], texts["humidity"], i == 0)
-        )
-    return views
 
 
 @st.fragment(run_every=c.refresh_s())
 def live() -> None:
     data = c.Data.load()
-    views = room_views(data, max(c.settings().mqtt_max_age_s, 3 * c.settings().poll_interval))
-    svg = base64.b64encode(house_svg(views, data).encode()).decode()
-    st.html(
-        f'<img src="data:image/svg+xml;base64,{svg}" alt="Huis met kamers en warmtepomp" '
-        f'style="width:100%;max-width:{HOUSE_MAX_WIDTH}px;height:auto">'
-    )
-    stale = [v.name for v in views if v.temp is None and (v.humidity is None)]
+    s = c.settings()
+    max_age = max(s.mqtt_max_age_s, 3 * s.poll_interval)
+    plan = load_plan(s.data_dir)
+    page = house_html(plan, data, s.data_dir, max_age)
+    if page is None:
+        st.warning("De eigen plaat van het huis is niet meer te vinden. Upload hem opnieuw op de pagina Instellingen.")
+        page = house_html(Plan(), data, s.data_dir, max_age)
+    st.html(page)
+    shown = effective(plan, data)
+    views = marker_views(data, shown, max_age)
+    stale = [v.label for v in views if v.stale]
     if stale:
         st.caption("Geen recente meting van: " + ", ".join(stale) + ". Is de batterij leeg of de sensor buiten bereik?")
-    notes = [f"{v.name} ({v.humidity_text})" for v in views if v.humidity is not None and v.humidity > HUMID]
-    if notes:
+    humid = [f"{v.label} ({v.values[-1]})" for v in views if v.note == "vochtig"]
+    if humid:
         st.caption(
-            f"Boven {HUMID:.0f} % luchtvochtigheid: {', '.join(notes)}. Na douchen of koken is dat normaal; blijft het "
+            f"Boven {HUMID:.0f} % luchtvochtigheid: {', '.join(humid)}. Na douchen of koken is dat normaal; blijft het "
             "zo, dan is ventileren nodig tegen schimmel."
         )
+    if plan.image is None and not plan.configured:
+        placed = {m.target for m in shown.markers}
+        missing = [d for d in dict.fromkeys(r.device for r in data.profile.mqtt_registers) if f"mqtt:{d}" not in placed]
+        if missing:
+            st.caption(
+                "Niet alle sensoren passen op de standaardplaat: " + ", ".join(missing) + ". Zet ze zelf neer op de "
+                "pagina Instellingen."
+            )
 
 
 def history(since: int) -> None:
