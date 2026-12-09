@@ -175,3 +175,10 @@ def test_energy_splits_heating_and_hot_water(filled, monkeypatch):
     assert (daily[energy.KWH_DHW] > 0).any()
     assert (daily[energy.KWH_HEAT] + daily[energy.KWH_DHW]).round(6).equals(daily["kWh"].round(6))
     assert (daily[energy.HOURS_DHW] <= daily["Compressor (uur)"] + 1e-9).all()
+
+
+def test_settings_page_offers_seen_room_sensors(filled, monkeypatch):
+    at = run_view("settings", filled, monkeypatch)
+    assert "Kamersensoren (Zigbee2MQTT)" in [h.value for h in at.subheader]
+    # The simulator's rooms are listed (saving is not clicked here: it would write into profiles/user).
+    assert any(b.label == "Kamersensoren opslaan" for b in at.button)
