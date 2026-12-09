@@ -76,7 +76,8 @@ def split_at_midnight(intervals: pd.DataFrame) -> pd.DataFrame:
     rows = []
     for start, end, value in intervals[["start", "end", "value"]].itertuples(index=False):
         while start.normalize() < end.normalize():
-            midnight = start.normalize() + pd.Timedelta(days=1)
+            # A calendar day, not 24 hours: DST days last 23 or 25 hours.
+            midnight = start.normalize() + pd.DateOffset(days=1)
             rows.append((start, midnight, value))
             start = midnight
         if end > start:

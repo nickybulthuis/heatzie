@@ -162,3 +162,20 @@ def test_aux_around_defrosts():
     assert list(r["aux_after"]) == [10, 2, 0]  # the second's recovery stops at the third defrost
     assert aux_around_defrosts(defrosts, aux.iloc[0:0])["aux_during"].sum() == 0
     assert aux_around_defrosts(defrosts.iloc[0:0], aux).empty
+
+
+@pytest.mark.parametrize(
+    ("day", "next_day", "hours_in_day"),
+    [
+        ("2026-03-29", "2026-03-30", 23),  # clocks go forward: a 23-hour day
+        ("2026-10-25", "2026-10-26", 25),  # clocks go back: a 25-hour day
+        ("2026-12-01", "2026-12-02", 24),
+    ],
+)
+def test_split_at_midnight_uses_calendar_days_around_dst(day, next_day, hours_in_day):
+    spans = pd.DataFrame({"start": [ts(f"{day} 00:00")], "end": [ts(f"{next_day} 12:00")]})
+    pieces = a.split_at_midnight(spans.assign(value=1.0))
+    assert list(pieces["end"].iloc[:1]) == [ts(f"{next_day} 00:00")]
+    hours = a.hours_per_day(spans)
+    assert hours.loc[ts(day)] == pytest.approx(hours_in_day)
+    assert hours.loc[ts(next_day)] == pytest.approx(12)
