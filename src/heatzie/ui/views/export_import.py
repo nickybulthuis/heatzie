@@ -22,6 +22,7 @@ from heatzie.profiles.export import (
     compare,
     override_yaml,
     parse_export,
+    write_override,
 )
 from heatzie.profiles.model import ProfileError, load_profiles
 from heatzie.profiles.roles import ROLES
@@ -262,25 +263,10 @@ def save(chosen: list[Comparison], extra: list[ExportRow], roles: dict[tuple[str
     target = override_path()
     if right.button(f"Opslaan in profiles/user/{OVERRIDE_NAME}", type="primary"):
         try:
-            write_override(target, text)
+            write_override(target, text, c.settings().profiles, c.settings().profile_dir)
         except (OSError, ProfileError) as exc:
             st.error(f"Opslaan mislukt: {exc}")
             return
         c.profile.clear()
         c.store().set_meta(profile_reload_requested=time.time())
         st.success("Opgeslagen. De collector laadt het profiel opnieuw en doet een nieuwe probe.")
-
-
-def write_override(target: Path, text: str) -> None:
-    """Write the override, but only keep it if the merged profile still loads."""
-    previous = target.read_text(encoding="utf-8") if target.exists() else None
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(text, encoding="utf-8")
-    try:
-        load_profiles(c.settings().profiles, c.settings().profile_dir)
-    except ProfileError:
-        if previous is None:
-            target.unlink()
-        else:
-            target.write_text(previous, encoding="utf-8")
-        raise

@@ -18,11 +18,12 @@ import io
 import re
 from dataclasses import dataclass, field
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 import yaml
 
-from heatzie.profiles.model import Function, MergedProfile, Register, RegType
+from heatzie.profiles.model import Function, MergedProfile, ProfileError, Register, RegType, load_profiles
 
 _FUNCTIONS = {
     "MODBUS_INPUT_REGISTER": Function.INPUT,
@@ -324,3 +325,21 @@ def _unique_id(row: ExportRow, existing: set[str]) -> str:
     while candidate in existing:
         candidate, n = f"{rid}_{n}", n + 1
     return candidate
+
+
+def write_override(target: Path, text: str, refs: list[str], profile_dir: Path) -> None:
+    """Write a user override, but only keep it if the merged profile still loads.
+
+    Raises ProfileError (after restoring the previous file, or removing the new
+    one) when the profiles ``refs`` no longer load with it."""
+    previous = target.read_text(encoding="utf-8") if target.exists() else None
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text, encoding="utf-8")
+    try:
+        load_profiles(refs, profile_dir)
+    except ProfileError:
+        if previous is None:
+            target.unlink()
+        else:
+            target.write_text(previous, encoding="utf-8")
+        raise
