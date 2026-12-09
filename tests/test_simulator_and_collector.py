@@ -305,7 +305,10 @@ def test_backfill_records_events_that_outlive_the_raw_samples(tmp_path):
             "HEATZIE_RAW_RETENTION_DAYS": "0.5",
         }
     )
-    backfill_simulation(settings, days=1.5, step_s=60)
+    # A fixed, mild stretch of the simulated weather (which swings over nine days): the compressor cycles
+    # there. In cold weather it may run for days on end, and no run would end before the raw window.
+    mild_end = (2300 * 9 + 3.0) * 86400
+    backfill_simulation(settings, days=1.5, step_s=60, end=mild_end)
     store = Store(settings.db_path)
     oldest = store.oldest_raw()
     runs = store.events(ev.COMPRESSOR_RUN, 0)
