@@ -88,3 +88,14 @@ def test_version_from_build(monkeypatch):
     assert version() == "edge (abcdef0)"
     monkeypatch.setenv("HEATZIE_VERSION", "dev")
     assert version()[0].isdigit()  # falls back to the installed package version
+
+
+def test_rejected_settings_are_logged_with_traceback(tmp_path, caplog):
+    base = env(tmp_path, HEATZIE_SIMULATE="true")
+    collector = build(Settings.from_env(base))
+    collector._env = base
+    save_ui_settings(tmp_path, {"HEATZIE_PROFILES": "nibe/does_not_exist"})
+    collector.apply_settings()
+    (record,) = [r for r in caplog.records if r.message.startswith("new settings not applied")]
+    assert record.levelname == "ERROR"
+    assert record.exc_info is not None

@@ -124,7 +124,7 @@ class Collector:
             settings = Settings.from_env(self._env)
             profile = load_profiles(settings.profiles, settings.profile_dir)
         except Exception as exc:  # keep the old connection; the UI shows the error
-            log.error("new settings not applied: %s", exc)
+            log.exception("new settings not applied: %s", exc)
             self.store.set_meta(settings_error=str(exc))
             return
         if self.driver is not None:
@@ -156,7 +156,7 @@ class Collector:
         try:
             profile = load_profiles(self.settings.profiles, self.settings.profile_dir)
         except Exception as exc:  # keep running on the old profile; the UI shows the error
-            log.error("profile reload failed: %s", exc)
+            log.exception("profile reload failed: %s", exc)
             self.store.set_meta(profile_error=str(exc))
             return
         self.profile = profile
