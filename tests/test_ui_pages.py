@@ -162,3 +162,16 @@ def test_hot_water_page_lists_charges(filled, monkeypatch):
     table = at.dataframe[0].value
     assert len(table) > 0
     assert (table["Boiler na (°C)"] > table["Boiler voor (°C)"]).all()
+
+
+def test_energy_splits_heating_and_hot_water(filled, monkeypatch):
+    from heatzie.ui import common as c
+    from heatzie.ui.views import energy
+
+    for key, value in env(filled).items():
+        monkeypatch.setenv(key, value)
+    st.cache_resource.clear()
+    daily = energy.per_day.__wrapped__(c.Data.load(), 0)
+    assert (daily[energy.KWH_DHW] > 0).any()
+    assert (daily[energy.KWH_HEAT] + daily[energy.KWH_DHW]).round(6).equals(daily["kWh"].round(6))
+    assert (daily[energy.HOURS_DHW] <= daily["Compressor (uur)"] + 1e-9).all()
