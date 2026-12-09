@@ -156,7 +156,9 @@ def test_flow_page_shows_delta_t(filled, monkeypatch):
 
 def test_hot_water_page_lists_charges(filled, monkeypatch):
     at = run_view("hot_water", filled, monkeypatch)
-    assert "Ladingen" in [h.value for h in at.subheader]
+    assert {"Ladingen", "Afkoeling: stilstand en tappen"} <= {h.value for h in at.subheader}
+    metrics = {m.label: m.value for m in at.metric}
+    assert metrics["Stilstandsverlies"].endswith("K/uur")
     table = at.dataframe[0].value
     assert len(table) > 0
     assert (table["Boiler na (°C)"] > table["Boiler voor (°C)"]).all()

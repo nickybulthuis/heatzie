@@ -219,3 +219,52 @@ def test_per_span_and_span_index():
 def test_energy_kwh():
     s = series({"2025-01-01 10:00": 1000, "2025-01-01 10:30": 1000, "2025-01-01 11:00": 1000})
     assert a.energy_kwh(s, max_gap_s=3600).sum() == pytest.approx(1.5)
+
+
+def test_boiler_cooling_tells_standing_loss_from_tapping():
+    idx = pd.date_range(ts("2025-01-01 00:00"), ts("2025-01-01 12:00"), freq="1min", inclusive="left")
+    top = pd.Series(50.0 - 0.4 * (idx - idx[0]).total_seconds() / 3600, index=idx)  # 0.4 K/h standing loss
+    top[idx >= ts("2025-01-01 07:00")] -= 8.0  # a shower
+    top[(idx >= ts("2025-01-01 09:00")) & (idx < ts("2025-01-01 10:00"))] += 5.0  # a charge
+    top[idx >= ts("2025-01-01 10:00")] += 5.0
+    charging = pd.DataFrame({"start": [ts("2025-01-01 09:00")], "end": [ts("2025-01-01 10:00")]})
+    cooling = a.boiler_cooling(top, charging)
+    taps = cooling[cooling["kind"] == a.TAPPING]
+    assert len(taps) == 1 and taps["drop"].iloc[0] == pytest.approx(8.0, abs=0.1)
+    # The charge and the half hour after it are left out (the bucket of the step into it may stay).
+    assert not ((cooling.index > ts("2025-01-01 09:00")) & (cooling.index < ts("2025-01-01 10:30"))).any()
+    day = a.cooling_per_day(cooling).iloc[0]
+    assert day["taps"] == 1
+    assert day["standby_k_per_h"] == pytest.approx(0.4, abs=0.02)
+    assert day["tap_k"] == pytest.approx(8.0, abs=0.1)
+
+
+def test_boiler_cooling_counts_a_tap_that_starts_a_charge():
+    idx = pd.date_range(ts("2025-01-01 06:00"), ts("2025-01-01 09:00"), freq="1min", inclusive="left")
+    top = pd.Series(50.0, index=idx)
+    top[idx >= ts("2025-01-01 07:03")] = 41.0  # a shower ...
+    top[idx >= ts("2025-01-01 07:05")] = 42.0  # ... and the charge starts two minutes later
+    charging = pd.DataFrame({"start": [ts("2025-01-01 07:05")], "end": [ts("2025-01-01 07:45")]})
+    cooling = a.boiler_cooling(top, charging)
+    taps = cooling[cooling["kind"] == a.TAPPING]
+    assert len(taps) == 1 and taps["drop"].iloc[0] == pytest.approx(9.0)
+
+
+def test_boiler_cooling_counts_a_tap_between_the_last_sample_and_the_charge():
+    idx = pd.date_range(ts("2025-01-01 06:00"), ts("2025-01-01 09:00"), freq="1min", inclusive="left")
+    top = pd.Series(50.0, index=idx)
+    top[idx >= ts("2025-01-01 07:01")] = 41.0  # shower and charge start between two samples
+    top[idx >= ts("2025-01-01 07:02")] = 41.5
+    charging = pd.DataFrame({"start": [ts("2025-01-01 07:00:30")], "end": [ts("2025-01-01 07:45")]})
+    taps = a.boiler_cooling(top, charging).query("kind == @a.TAPPING")
+    assert len(taps) == 1 and taps["drop"].iloc[0] == pytest.approx(9.0)
+
+
+def test_boiler_cooling_counts_a_sudden_drop_during_a_charge():
+    idx = pd.date_range(ts("2025-01-01 06:00"), ts("2025-01-01 08:00"), freq="1min", inclusive="left")
+    top = pd.Series([45.0 + 0.1 * i for i in range(len(idx))], index=idx)  # charging all along
+    top[idx >= ts("2025-01-01 07:00")] -= 8.0  # a shower during the charge
+    charging = pd.DataFrame({"start": [ts("2025-01-01 05:00")], "end": [ts("2025-01-01 09:00")]})
+    cooling = a.boiler_cooling(top, charging)
+    assert len(cooling) == 1
+    assert cooling["kind"].iloc[0] == a.TAPPING and cooling["drop"].iloc[0] == pytest.approx(7.9)

@@ -122,6 +122,8 @@ def live(since: int) -> None:
                     fig.update_yaxes(title_text="minuten", rangemode="tozero")
                     c.show(c.layout(fig, height=280, title="ELK tijdens warm water per dag"))
     charges(data, since, stop_t)
+    if data.has("priority"):
+        cooling(data, since, hw_spans)
     c.missing_note(data, "dhw_top", "dhw_charge", "dhw_mode", "priority", "aux_heater", "electric_power")
 
 
@@ -175,4 +177,62 @@ def charges(data: c.Data, since: int, stop_t: float | None) -> None:
             else ""
         )
         + "Ladingen met ELK-minuten kosten veel meer elektra per graad."
+    )
+
+
+def cooling(data: c.Data, since: int, hw_spans: pd.DataFrame) -> None:
+    """Between charges the boiler cools: slowly by standing loss, in steps when hot water is drawn off."""
+    if not data.has("dhw_top"):
+        return
+    top = data.series(["dhw_top"], since)
+    if top.empty:
+        return
+    buckets = a.boiler_cooling(top["dhw_top"], hw_spans)
+    days = a.cooling_per_day(buckets)
+    if days.empty:
+        return
+    st.subheader("Afkoeling: stilstand en tappen")
+    today = days.iloc[-1]
+    rate = days["standby_k_per_h"].dropna()
+    total = days[["standby_k", "tap_k"]].sum()
+    col = st.columns(3)
+    col[0].metric(
+        "Stilstandsverlies",
+        "–" if rate.empty else f"{c.nl(rate.median(), 2)} K/uur",
+        help="Mediaan per dag over de gekozen periode: hoe snel de boiler afkoelt als er niet getapt of geladen wordt",
+    )
+    col[1].metric("Tapmomenten vandaag", int(today["taps"]))
+    if total.sum() > 0:
+        col[2].metric(
+            "Afkoeling door stilstand",
+            f"{total['standby_k'] / total.sum() * 100:.0f}%",
+            help="Aandeel van alle afkoeling buiten ladingen in de gekozen periode; de rest is tappen",
+        )
+    if len(days) > 1:
+        labels = c.day_labels(days.index)
+        fig = go.Figure()
+        fig.add_trace(go.Bar(x=labels, y=days["standby_k"], name="stilstand", marker_color=c.COLORS["target"]))
+        fig.add_trace(go.Bar(x=labels, y=days["tap_k"], name="tappen", marker_color=c.COLORS["dhw"]))
+        fig.update_yaxes(title_text="K afkoeling", rangemode="tozero")
+        c.show(c.layout(fig, height=280, title="Afkoeling per dag", barmode="stack"))
+    taps = buckets[buckets["kind"] == a.TAPPING]
+    if not taps.empty:
+        per_hour = taps["drop"].groupby(taps.index.hour).agg(["size", "sum"]).reindex(range(24), fill_value=0)
+        fig = go.Figure(
+            go.Bar(
+                x=[f"{h:02d}" for h in per_hour.index],
+                y=per_hour["sum"],
+                marker_color=c.COLORS["dhw"],
+                customdata=per_hour["size"],
+                hovertemplate="%{x}:00 – %{customdata}× getapt, %{y:.1f} K<extra></extra>",
+            )
+        )
+        fig.update_xaxes(title_text="uur van de dag")
+        fig.update_yaxes(title_text="K afkoeling", rangemode="tozero")
+        c.show(c.layout(fig, height=260, title="Wanneer wordt er getapt?", hovermode="closest"))
+    st.caption(
+        "Buiten ladingen wordt elke 10 minuten gekeken hoeveel boiler boven daalt: meer dan 0,5 K is tappen, minder "
+        "is stilstandsverlies. Kort na een lading telt niet mee, dan zakt de temperatuur nog na. In graden, niet in "
+        "kWh: daarvoor is de inhoud van de boiler nodig. Een hoog stilstandsverlies wijst op slechte isolatie of "
+        "een circulatieleiding."
     )
