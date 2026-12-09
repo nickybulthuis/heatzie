@@ -330,8 +330,10 @@ def legend_html(data: Source) -> str:
         if sensors
         else ""
     )
-    # Two columns when there is room (CSS columns fall back to one on a narrow screen).
+    # Two columns when there is room (CSS columns fall back to one on a narrow screen). The text grows a little
+    # on wide screens, with the drawing beside it, from 12.5 px up to 15 px.
     return (
-        f'<div style="font-family:{SANS};font-size:12.5px;color:{INK};columns:2 185px;column-gap:20px">'
+        f'<div style="font-family:{SANS};font-size:clamp(12.5px, 0.8vw, 15px);color:{INK};'
+        'columns:2 185px;column-gap:20px">'
         f'<div style="font-weight:600;margin-bottom:4px">Legenda</div>{rows}{sensor_block}</div>'
     )
