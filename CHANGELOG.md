@@ -6,14 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-- Ontdooien: additional heat (ELK) during and just after defrosts: count,
-  minutes, per day and in the 24-hour chart; the schematic marks the ELK
-  when it runs during a defrost.
-- Releases from the GitHub UI (tag vX.Y.Z) publish the image as `latest`
-  and `X.Y.Z`; the version is shown in the app and by `heatzie --version`.
-- `HEATZIE_SIM_HISTORY_DAYS` and a one-line `docker run` demo.
-
-## [0.1.0]
+## [0.1.0] - 2026-12-09
 
 First public version.
 
@@ -27,3 +20,12 @@ First public version.
 - Import of the pump's USB register export to correct and extend profiles.
 - Connection settings in the UI, applied without a restart.
 - Docker image for amd64 and arm64.
+- Ontdooien: additional heat (ELK) during and just after defrosts: count,
+  minutes, per day and in the 24-hour chart; the schematic marks the ELK
+  when it runs during a defrost.
+- Releases from the GitHub UI (tag vX.Y.Z) publish the image as `latest`
+  and `X.Y.Z`; the version is shown in the app and by `heatzie --version`.
+- `HEATZIE_SIM_HISTORY_DAYS` and a one-line `docker run` demo.
+
+[Unreleased]: https://github.com/nickybulthuis/heatzie/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/nickybulthuis/heatzie/releases/tag/v0.1.0
