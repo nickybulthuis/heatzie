@@ -14,6 +14,7 @@ from heatzie.ui.views import (
     hot_water,
     now,
     registers,
+    rooms,
     settings,
     sg_ready,
 )
@@ -23,6 +24,7 @@ SETTINGS = st.Page(settings.render, title="Instellingen", icon=":material/settin
 
 PAGES = [
     NOW,
+    st.Page(rooms.render, title="Kamers", icon=":material/home:", url_path="kamers"),
     st.Page(degree_minutes.render, title="Graadminuten", icon=":material/thermostat:", url_path="graadminuten"),
     st.Page(compressor.render, title="Compressor", icon=":material/cycle:", url_path="compressor"),
     st.Page(heating_curve.render, title="Stooklijn", icon=":material/show_chart:", url_path="stooklijn"),

@@ -155,6 +155,7 @@ class Data:
             index="ts", columns="id", values="value", aggfunc="mean"
         )
         df = df.rename(columns={r.id: name for name, r in regs.items()})
+        df = df[[name for name in regs if name in df]]  # in the caller's order, not alphabetical
         df.index = pd.to_datetime(df.index, unit="s", utc=True).tz_convert(tz())
         return df.sort_index()
 

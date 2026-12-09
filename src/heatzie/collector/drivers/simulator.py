@@ -431,7 +431,7 @@ class SimulatedRooms:
             20.3
             + offset
             + 0.5 * math.sin(2 * math.pi * (hour - 10) / 24)
-            + 0.08 * (s.supply - s.supply_target)
+            + 0.03 * (s.supply - s.supply_target)  # rooms react slowly to the heating water
             + 1.5 * shower
         )
         humidity = max(30.0, min(75.0, 52.0 + 4 * offset - 0.7 * max(0.0, 10.0 - s.outdoor) + 30 * shower))
