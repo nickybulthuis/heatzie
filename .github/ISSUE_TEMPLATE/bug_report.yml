@@ -1,0 +1,43 @@
+name: Bug report
+description: Something does not work or shows wrong values
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please remove IP addresses and other private details from anything you paste.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you see, and what did you expect?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: HeatZIE version
+      placeholder: e.g. 0.1.0 or the image tag
+    validations:
+      required: true
+  - type: dropdown
+    id: run
+    attributes:
+      label: How do you run HeatZIE?
+      options: [Docker, uv / Python, Other]
+    validations:
+      required: true
+  - type: input
+    id: pump
+    attributes:
+      label: Heat pump, controller and firmware
+      placeholder: e.g. NIBE SMO S40 (firmware 4.x) + S2060-6
+  - type: input
+    id: profiles
+    attributes:
+      label: HEATZIE_PROFILES
+      placeholder: nibe/smo_s40,nibe/s2060_6
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or `heatzie probe` output
+      render: text

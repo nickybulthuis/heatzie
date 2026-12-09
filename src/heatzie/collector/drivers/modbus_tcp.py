@@ -1,0 +1,59 @@
+"""Read-only Modbus TCP driver. One client, sequential reads."""
+
+from __future__ import annotations
+
+import logging
+import time
+
+from pymodbus.client import ModbusTcpClient
+from pymodbus.exceptions import ModbusException
+
+from heatzie.collector.drivers.base import DriverError
+from heatzie.profiles.model import DriverOptions, Function
+
+log = logging.getLogger(__name__)
+
+# Modbus exception codes that mean "this register does not exist here".
+_ILLEGAL_ADDRESS_CODES = {2, 3}
+
+
+class ModbusTcpDriver:
+    name = "modbus_tcp"
+
+    def __init__(self, host: str, options: DriverOptions):
+        self.host = host
+        self.options = options
+        self._client = ModbusTcpClient(
+            host,
+            port=options.port,
+            timeout=options.timeout,
+            retries=options.retries,
+        )
+
+    def connect(self) -> None:
+        if not self._client.connect():
+            raise DriverError(f"cannot connect to {self.host}:{self.options.port}")
+
+    def close(self) -> None:
+        self._client.close()
+
+    def read(self, function: Function, address: int, count: int) -> list[int]:
+        if not self._client.connected:
+            self.connect()
+        reader = (
+            self._client.read_input_registers if function is Function.INPUT else self._client.read_holding_registers
+        )
+        try:
+            result = reader(address, count=count, device_id=self.options.unit_id)
+        except ModbusException as exc:
+            raise DriverError(f"{function.value} {address}: {exc}") from exc
+        finally:
+            if self.options.pause_between_reads:
+                time.sleep(self.options.pause_between_reads)
+        if result.isError():
+            code = getattr(result, "exception_code", None)
+            raise DriverError(
+                f"{function.value} {address}: modbus exception {code}",
+                permanent=code in _ILLEGAL_ADDRESS_CODES,
+            )
+        return list(result.registers)

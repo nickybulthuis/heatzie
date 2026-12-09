@@ -1,0 +1,75 @@
+# Contributing to HeatZIE
+
+Thanks for helping! The most valuable contributions are **profiles for more heat
+pumps** and **corrections to existing profiles** from people who checked them on
+a real installation. Code, bug reports and ideas are welcome too.
+
+## Development setup
+
+HeatZIE uses [uv](https://docs.astral.sh/uv/) and Python 3.12+.
+
+```bash
+git clone https://github.com/nickybulthuis/heatzie.git
+cd heatzie
+uv sync
+uv run pre-commit install
+```
+
+Run the app against the built-in simulator, no heat pump needed:
+
+```bash
+uv run heatzie simulate-history --days 14   # optional: fill the database with history
+HEATZIE_SIMULATE=true uv run heatzie run     # http://localhost:8501
+```
+
+Checks (the same ones CI runs):
+
+```bash
+uv run ruff check src tests
+uv run ruff format src tests
+uv run pytest
+uv run heatzie check-profiles
+```
+
+`pre-commit` runs ruff, the profile validation and a few file checks on every
+commit. Run everything at once with `uv run pre-commit run --all-files`.
+
+## Adding or fixing a profile
+
+Profiles live in `profiles/<vendor>/<model>.yaml`; start from
+[`docs/profile-template.yaml`](docs/profile-template.yaml).
+
+- **Never invent a register address.** Take it from the manufacturer's Modbus
+  documentation or from the pump's own register export, and say where it came
+  from in `source`.
+- Keep `verified: false` until the register was read on a real installation and
+  the value made sense. When you verified registers, mention the pump,
+  accessories and firmware version in the pull request.
+- Registers differ per combination of controller, outdoor unit, accessories and
+  firmware. If a profile only holds for one combination, say so in its header.
+- The UI asks for **roles**, not addresses. Reuse a role from
+  `src/heatzie/profiles/roles.py` where possible; a new role needs a Dutch label
+  there and usually a place in the UI.
+- HeatZIE is read-only towards the heat pump. Pull requests that write to a
+  pump need a discussion in an issue first.
+
+For your own installation you don't need a pull request: put overrides in
+`profiles/user/` (see its README), or use the register export import on the
+Registers page.
+
+## Code
+
+- UI texts are Dutch; code, comments, docs and commit messages are English.
+- Keep the collector and the UI separate: the collector writes to SQLite, the
+  Streamlit UI only reads (and asks the collector for actions through the
+  `meta` table).
+- Add tests for analysis and profile logic; UI pages have smoke tests in
+  `tests/test_ui_pages.py`.
+- Small, focused pull requests are easiest to review.
+
+## Reporting bugs
+
+Use the issue templates. Include the HeatZIE version, how you run it (Docker or
+uv), your profile combination and, if relevant, the output of
+`heatzie probe`. **Remove IP addresses and anything else private** before
+posting logs.

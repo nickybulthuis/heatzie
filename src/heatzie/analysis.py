@@ -1,0 +1,225 @@
+"""Pure pandas helpers behind the dashboard pages (no Streamlit here, so they are testable).
+
+Conventions:
+- a *series* is a pandas Series with a tz-aware DatetimeIndex, sorted;
+- *intervals* is a DataFrame with columns start, end, value (tz-aware), built
+  from the state change log: each state lasts until the next change.
+"""
+
+from __future__ import annotations
+
+import pandas as pd
+
+HOUR = 3600.0
+
+
+def step_durations(index: pd.DatetimeIndex, max_gap_s: float) -> pd.Series:
+    """Seconds each sample stands for (until the next one), capped so gaps in the data do not count."""
+    if len(index) == 0:
+        return pd.Series(dtype=float, index=index)
+    secs = pd.Series(index, index=index).diff().shift(-1).dt.total_seconds()
+    typical = secs.median() if secs.notna().any() else 0.0
+    return secs.fillna(min(typical, max_gap_s)).clip(upper=max_gap_s)
+
+
+def kwh_per_day(power_w: pd.Series, max_gap_s: float) -> pd.Series:
+    """Integrate a power series (W) to kWh per local calendar day."""
+    power_w = power_w.dropna()
+    if power_w.empty:
+        return pd.Series(dtype=float)
+    wh = power_w * step_durations(power_w.index, max_gap_s) / HOUR
+    return (wh.groupby(power_w.index.normalize()).sum() / 1000).rename("kWh")
+
+
+def counter_per_day(counter: pd.Series) -> pd.Series:
+    """Daily increase of a running total (compressor starts, operating hours)."""
+    counter = counter.dropna()
+    if counter.empty:
+        return pd.Series(dtype=float)
+    day = counter.index.normalize()
+    last = counter.groupby(day).last()
+    first = counter.groupby(day).first()
+    # Increase within a day plus the step from the previous day's last value.
+    increase = last - last.shift(1)
+    increase.iloc[0] = last.iloc[0] - first.iloc[0]
+    return increase.clip(lower=0)
+
+
+def daily_mean(series: pd.Series) -> pd.Series:
+    series = series.dropna()
+    return series.groupby(series.index.normalize()).mean()
+
+
+def intervals_from_changes(changes: pd.Series, start: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame:
+    """Turn a change log (value at each change) into intervals clipped to [start, end)."""
+    empty = pd.DataFrame(
+        {
+            "start": pd.Series(dtype=f"datetime64[ns, {start.tz}]"),
+            "end": pd.Series(dtype=f"datetime64[ns, {start.tz}]"),
+            "value": pd.Series(dtype=float),
+        }
+    )
+    changes = changes.sort_index()
+    if changes.empty:
+        return empty
+    starts = changes.index.to_series()
+    ends = pd.Series([*starts.iloc[1:], end], index=starts.index)
+    df = pd.DataFrame(
+        {"start": starts.clip(lower=start).array, "end": ends.clip(upper=end).array, "value": changes.to_numpy()}
+    )
+    df = df[df["end"] > df["start"]].reset_index(drop=True)
+    return df if not df.empty else empty
+
+
+def split_at_midnight(intervals: pd.DataFrame) -> pd.DataFrame:
+    """Split intervals that cross local midnight so each piece belongs to one day."""
+    rows = []
+    for start, end, value in intervals[["start", "end", "value"]].itertuples(index=False):
+        while start.normalize() < end.normalize():
+            midnight = start.normalize() + pd.Timedelta(days=1)
+            rows.append((start, midnight, value))
+            start = midnight
+        if end > start:
+            rows.append((start, end, value))
+    return pd.DataFrame(rows, columns=["start", "end", "value"])
+
+
+def hours_per_state_per_day(intervals: pd.DataFrame) -> pd.DataFrame:
+    """Rows: local day; columns: state value; cells: hours."""
+    if intervals.empty:
+        return pd.DataFrame()
+    pieces = split_at_midnight(intervals)
+    pieces["day"] = pieces["start"].dt.normalize()
+    pieces["hours"] = (pieces["end"] - pieces["start"]).dt.total_seconds() / HOUR
+    return pieces.pivot_table(index="day", columns="value", values="hours", aggfunc="sum", fill_value=0.0)
+
+
+def entries_per_day(intervals: pd.DataFrame, value: float) -> pd.Series:
+    """How often the state became ``value`` per day (for example: hot water charges)."""
+    if intervals.empty:
+        return pd.Series(dtype=int)
+    hits = intervals[intervals["value"] == value]
+    # An interval that starts exactly at the window start may be a continuation, still count it once.
+    return hits.groupby(hits["start"].dt.normalize()).size().rename("count")
+
+
+def where(intervals: pd.DataFrame, predicate) -> pd.DataFrame:
+    """Merge consecutive intervals for which ``predicate(value)`` holds."""
+    if intervals.empty:
+        return intervals[["start", "end"]]
+    keep = intervals[intervals["value"].map(predicate)]
+    merged: list[list[pd.Timestamp]] = []
+    for start, end in keep[["start", "end"]].itertuples(index=False):
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    return pd.DataFrame(merged, columns=["start", "end"])
+
+
+def intersect(a: pd.DataFrame, b: pd.DataFrame) -> pd.DataFrame:
+    """Overlap of two sets of [start, end) intervals (each sorted and non-overlapping)."""
+    out: list[tuple[pd.Timestamp, pd.Timestamp]] = []
+    i = j = 0
+    a_rows = list(a[["start", "end"]].itertuples(index=False))
+    b_rows = list(b[["start", "end"]].itertuples(index=False))
+    while i < len(a_rows) and j < len(b_rows):
+        start = max(a_rows[i].start, b_rows[j].start)
+        end = min(a_rows[i].end, b_rows[j].end)
+        if start < end:
+            out.append((start, end))
+        if a_rows[i].end < b_rows[j].end:
+            i += 1
+        else:
+            j += 1
+    return pd.DataFrame(out, columns=["start", "end"])
+
+
+def hours_per_day(spans: pd.DataFrame) -> pd.Series:
+    if spans.empty:
+        return pd.Series(dtype=float)
+    pieces = split_at_midnight(spans.assign(value=1.0))
+    hours = (pieces["end"] - pieces["start"]).dt.total_seconds() / HOUR
+    return hours.groupby(pieces["start"].dt.normalize()).sum().rename("hours")
+
+
+def time_below(series: pd.Series, threshold: float, max_gap_s: float) -> float:
+    """Hours the series spent at or below ``threshold``."""
+    series = series.dropna()
+    if series.empty:
+        return 0.0
+    secs = step_durations(series.index, max_gap_s)
+    return float(secs[series <= threshold].sum() / HOUR)
+
+
+def thin(df: pd.DataFrame, max_points: int = 2000) -> pd.DataFrame:
+    """Average down to at most ``max_points`` rows so long periods stay fast to plot."""
+    if len(df) <= max_points or df.empty:
+        return df
+    span = (df.index[-1] - df.index[0]).total_seconds()
+    bucket = max(60, int(span / max_points))
+    return df.resample(f"{bucket}s").mean().dropna(how="all")
+
+
+def in_spans(index: pd.DatetimeIndex, spans: pd.DataFrame) -> pd.Series:
+    """True for timestamps that fall inside one of the [start, end) spans (sorted, non-overlapping)."""
+    if spans.empty or len(index) == 0:
+        return pd.Series(False, index=index)
+    starts = pd.DatetimeIndex(spans["start"]).as_unit(index.unit)
+    ends = pd.DatetimeIndex(spans["end"]).as_unit(index.unit)
+    pos = starts.searchsorted(index, side="right") - 1
+    inside = (pos >= 0) & (index < ends[pos.clip(min=0)])
+    return pd.Series(inside, index=index)
+
+
+def curve_by_outdoor(
+    df: pd.DataFrame, x: str, columns: list[str], bin_width: float = 1.0, min_samples: int = 3
+) -> pd.DataFrame:
+    """Median of ``columns`` per outdoor temperature bin (bin centre as index), plus sample count.
+
+    Used to show the heating curve the pump actually applies: calculated and
+    actual supply temperature against outdoor temperature."""
+    columns = [c for c in columns if c in df]
+    data = df.dropna(subset=[x])
+    if data.empty or not columns:
+        return pd.DataFrame(columns=[*columns, "n"])
+    bins = (data[x] / bin_width).round() * bin_width
+    grouped = data[columns].groupby(bins)
+    out = grouped.median()
+    out["n"] = grouped.size()
+    out = out[out["n"] >= min_samples]
+    out.index.name = x
+    return out.sort_index()
+
+
+def span_minutes(spans: pd.DataFrame) -> pd.Series:
+    """Duration of each [start, end) span in minutes, indexed by start."""
+    if spans.empty:
+        return pd.Series(dtype=float)
+    return pd.Series(
+        ((spans["end"] - spans["start"]).dt.total_seconds() / 60).to_numpy(),
+        index=pd.DatetimeIndex(spans["start"]),
+        name="minutes",
+    )
+
+
+def estimate_defrosts(df: pd.DataFrame, max_gap_s: float, min_samples: int = 2, margin_k: float = 0.5) -> pd.DataFrame:
+    """Estimate defrosts for pumps without a defrost register.
+
+    A reverse-cycle defrost takes heat from the heating water, so the supply
+    drops below the return while the compressor keeps running. Runs of at least
+    ``min_samples`` such samples count as one defrost. This is an estimate."""
+    need = {"supply_temp", "return_temp", "compressor_hz"}
+    if df.empty or not need <= set(df.columns):
+        return pd.DataFrame(columns=["start", "end"])
+    d = df[list(need)].dropna()
+    flag = (d["supply_temp"] < d["return_temp"] - margin_k) & (d["compressor_hz"] > 0)
+    steps = step_durations(d.index, max_gap_s)
+    # A new run starts where the flag switches on or the data has a gap.
+    gap = pd.Series(d.index, index=d.index).diff().dt.total_seconds().fillna(0) > max_gap_s
+    run_id = ((flag != flag.shift(fill_value=False)) | gap).cumsum()
+    spans = []
+    for _, idx in flag[flag].groupby(run_id[flag]).groups.items():
+        if len(idx) >= min_samples:
+            spans.append((idx[0], idx[-1] + pd.Timedelta(seconds=float(steps[idx[-1]]))))
+    return pd.DataFrame(spans, columns=["start", "end"])

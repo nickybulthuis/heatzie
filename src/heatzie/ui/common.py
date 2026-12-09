@@ -1,0 +1,276 @@
+"""Shared UI plumbing: cached resources, role lookup, formatting and chart defaults.
+
+Pages ask for roles, never addresses. ``Data.reg(role)`` picks the first
+register with that role that answered the probe.
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+
+from heatzie.config import Settings
+from heatzie.db.store import ProbeRow, Store
+from heatzie.profiles.export import sensor_code
+from heatzie.profiles.model import MergedProfile, Register, load_profiles
+from heatzie.profiles.roles import ROLES
+from heatzie.ui.schematic import DEFROST
+
+USABLE = ("found", "missing", "error")  # "not_found" means the device rejected the register
+
+COLORS = {
+    "supply": "#d9480f",
+    "target": "#868e96",
+    "return": "#1971c2",
+    "outdoor": "#2f9e44",
+    "dhw": "#c2255c",
+    "dhw2": "#f783ac",
+    "dm": "#5f3dc4",
+    "hz": "#e67700",
+    "aux": "#e03131",
+    "power": "#0c8599",
+    "defrost": DEFROST,
+}
+
+PERIODS = {
+    "6 uur": 6 * 3600,
+    "24 uur": 24 * 3600,
+    "7 dagen": 7 * 86400,
+    "30 dagen": 30 * 86400,
+    "1 jaar": 365 * 86400,
+}
+
+
+@st.cache_resource
+def settings() -> Settings:
+    return Settings.from_env()
+
+
+@st.cache_resource
+def store() -> Store:
+    return Store(settings().db_path)
+
+
+@st.cache_resource
+def profile() -> MergedProfile:
+    s = settings()
+    return load_profiles(s.profiles, s.profile_dir)
+
+
+def tz() -> ZoneInfo:
+    try:
+        return ZoneInfo(settings().timezone)
+    except (ZoneInfoNotFoundError, ValueError):
+        return ZoneInfo("Europe/Amsterdam")
+
+
+def refresh_s() -> float:
+    return max(10.0, min(settings().poll_interval, 60.0))
+
+
+def max_gap_s() -> float:
+    """Longest step between samples that still counts as continuous (aggregates are 5 min)."""
+    return max(3 * settings().poll_interval, 600.0)
+
+
+def nl(value: float, digits: int = 1, sign: bool = False) -> str:
+    """A number with a Dutch decimal comma; only the number, so surrounding text keeps its dots."""
+    return f"{value:{'+' if sign else ''}.{digits}f}".replace(".", ",")
+
+
+def decimals(reg: Register) -> int:
+    return 0 if reg.factor <= 1 else len(str(int(reg.factor))) - 1
+
+
+def fmt(value: float | None, reg: Register | None, unit: bool = True) -> str:
+    if value is None or reg is None or pd.isna(value):
+        return "–"
+    if reg.enum is not None:
+        return reg.enum.get(int(value), f"onbekend ({value:g})")
+    text = f"{value:.{decimals(reg)}f}".replace(".", ",")
+    return f"{text} {reg.unit}".strip() if unit else text
+
+
+@dataclass
+class Data:
+    store: Store
+    profile: MergedProfile
+    probe: dict[str, ProbeRow]
+    latest_values: dict[str, tuple[int, float | None]]
+
+    @classmethod
+    def load(cls) -> Data:
+        s = store()
+        return cls(s, profile(), {r.id: r for r in s.probe_results()}, s.latest())
+
+    # --- lookup -------------------------------------------------------------
+
+    def reg(self, role: str) -> Register | None:
+        candidates = self.profile.by_role(role)
+        if not self.probe:
+            return candidates[0] if candidates else None
+        ranked = [
+            r for status in USABLE for r in candidates if r.id in self.probe and self.probe[r.id].status == status
+        ]
+        return ranked[0] if ranked else None
+
+    def has(self, *roles: str) -> bool:
+        return all(self.reg(r) is not None for r in roles)
+
+    def missing(self, *roles: str) -> list[str]:
+        return [ROLES.get(r, r) for r in roles if self.reg(r) is None]
+
+    def code(self, role: str) -> str | None:
+        """Sensor code as used on the pump and in forums (BT1, BT6, EB101-BT3), if the register has one."""
+        reg = self.reg(role)
+        return sensor_code(reg.name) if reg is not None else None
+
+    def label(self, role: str, text: str | None = None) -> str:
+        """'Boiler boven (BT7)': a label with the sensor code of the register that provides the role."""
+        text = text or ROLES.get(role, role)
+        code = self.code(role)
+        return f"{text} ({code})" if code else text
+
+    def value(self, role: str) -> float | None:
+        reg = self.reg(role)
+        if reg is None:
+            return None
+        return self.latest_values.get(reg.id, (None, None))[1]
+
+    def text(self, role: str, unit: bool = True) -> str:
+        return fmt(self.value(role), self.reg(role), unit)
+
+    # --- history --------------------------------------------------------------
+
+    def series(self, roles: list[str], since: int, until: int | None = None) -> pd.DataFrame:
+        """Columns per role (only roles that are available), local-time index."""
+        regs = {role: r for role in roles if (r := self.reg(role)) is not None}
+        if not regs:
+            return pd.DataFrame()
+        rows = self.store.series([r.id for r in regs.values()], since, until)
+        if not rows:
+            return pd.DataFrame(columns=list(regs), index=pd.DatetimeIndex([], tz=tz()), dtype=float)
+        df = pd.DataFrame(rows, columns=["ts", "id", "value"])
+        df = df.pivot_table(index="ts", columns="id", values="value", aggfunc="mean")
+        df = df.rename(columns={r.id: role for role, r in regs.items()})
+        df.index = pd.to_datetime(df.index, unit="s", utc=True).tz_convert(tz())
+        return df.sort_index()
+
+    def changes(self, role: str, since: int, until: int | None = None) -> pd.Series:
+        reg = self.reg(role)
+        if reg is None:
+            return pd.Series(dtype=float, index=pd.DatetimeIndex([], tz=tz()))
+        rows = self.store.changes([reg.id], since, until)
+        idx = pd.to_datetime([r[0] for r in rows], unit="s", utc=True).tz_convert(tz())
+        return pd.Series([r[2] for r in rows], index=idx, dtype=float)
+
+
+# --- widgets ----------------------------------------------------------------------
+
+
+def period_picker(key: str, options: list[str], default: str) -> tuple[str, int, pd.Timestamp, pd.Timestamp]:
+    choice = st.segmented_control("Periode", options, default=default, key=key, label_visibility="collapsed")
+    choice = choice or default
+    now = time.time()
+    since = int(now - PERIODS[choice])
+    return (
+        choice,
+        since,
+        pd.Timestamp(since, unit="s", tz="UTC").tz_convert(tz()),
+        pd.Timestamp(now, unit="s", tz="UTC").tz_convert(tz()),
+    )
+
+
+def collector_status() -> bool:
+    """One line about the data source; a warning when the collector seems to have stopped.
+
+    Returns False when no heat pump is configured yet (the page then has nothing to show)."""
+    meta = store().meta()
+    if meta.get("status") == "not configured" or not settings().configured:
+        st.warning("Er is nog geen warmtepomp ingesteld.", icon=":material/settings:")
+        from heatzie.ui.pages import SETTINGS  # late: pages imports the views, which import this module
+
+        st.page_link(SETTINGS, label="Verbinding instellen", icon=":material/arrow_forward:")
+        return False
+    last = meta.get("last_poll")
+    if not isinstance(last, (int, float)):
+        st.warning("Nog geen metingen. Draait de collector?")
+        return True
+    age = time.time() - last
+    source = "simulator" if meta.get("source") == "simulator" else "warmtepomp"
+    when = pd.Timestamp(last, unit="s", tz="UTC").tz_convert(tz()).strftime("%H:%M:%S")
+    if age > 5 * settings().poll_interval:
+        st.warning(f"Laatste meting om {when} ({int(age // 60)} min geleden). Status: {meta.get('status', '?')}")
+    else:
+        st.caption(f"Bron: {source} · laatste meting {when}")
+    return True
+
+
+def missing_note(data: Data, *roles: str) -> None:
+    missing = data.missing(*roles)
+    if missing:
+        st.caption("Niet beschikbaar bij deze pomp: " + ", ".join(missing))
+
+
+def layout(fig: go.Figure, height: int = 380, **kw) -> go.Figure:
+    title = kw.pop("title", None)
+    settings_ = dict(
+        height=height,
+        # Title on top, legend centred below the chart (below the x axis labels).
+        margin=dict(l=10, r=10, t=45 if title else 15, b=10),
+        legend=dict(orientation="h", yanchor="top", y=-0.18, x=0.5, xanchor="center"),
+        hovermode="x unified",
+    )
+    if title:
+        settings_["title"] = dict(text=title, x=0, xanchor="left", y=0.98, yref="container", yanchor="top")
+    fig.update_layout(**{**settings_, **kw})
+    return fig
+
+
+def hline(fig: go.Figure, y: float | None, text: str, color: str = "#868e96", **kw) -> None:
+    if y is None or pd.isna(y):
+        return
+    fig.add_hline(
+        y=y,
+        line=dict(color=color, dash="dot", width=1),
+        annotation_text=text,
+        annotation_position="top left",
+        annotation_font_color=color,
+        **kw,
+    )
+
+
+def shade(fig: go.Figure, spans: pd.DataFrame, color: str, label: str, opacity: float = 0.12, **kw) -> None:
+    """Shade time spans (start/end columns) in the background of a chart, with a legend entry."""
+    if spans.empty:
+        return
+    for start, end in spans[["start", "end"]].itertuples(index=False):
+        fig.add_vrect(x0=start, x1=end, fillcolor=color, opacity=opacity, line_width=0, layer="below", **kw)
+    # Invisible trace so the shading shows up in the legend.
+    fig.add_trace(
+        go.Scatter(
+            x=[spans["start"].iloc[0]],
+            y=[None],
+            mode="markers",
+            name=label,
+            hoverinfo="skip",
+            marker=dict(symbol="square", size=12, color=color, opacity=min(1.0, opacity * 4)),
+        )
+    )
+
+
+def show(fig: go.Figure) -> None:
+    st.plotly_chart(fig, width="stretch", config={"displaylogo": False})
+
+
+DAYS_NL = ["ma", "di", "wo", "do", "vr", "za", "zo"]
+
+
+def day_labels(index: pd.DatetimeIndex) -> list[str]:
+    """Dutch day labels like 'ma 07-12', independent of the system locale."""
+    return [f"{DAYS_NL[d.weekday()]} {d:%d-%m}" for d in index]

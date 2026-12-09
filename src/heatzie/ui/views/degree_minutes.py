@@ -1,0 +1,110 @@
+"""Graadminuten: degree minutes against the start thresholds, with compressor and additional heat."""
+
+from __future__ import annotations
+
+import plotly.graph_objects as go
+import streamlit as st
+from plotly.subplots import make_subplots
+
+from heatzie import analysis as a
+from heatzie.ui import common as c
+
+
+def render() -> None:
+    st.header("Graadminuten")
+    st.caption(
+        "Graadminuten tellen op hoeveel warmte het huis tekortkomt: (aanvoer − berekende aanvoer) per minuut. "
+        "Zakken ze tot de startwaarde, dan start de compressor; zakken ze verder, dan springt de bijverwarming bij."
+    )
+    data = c.Data.load()
+    if not data.has("degree_minutes"):
+        st.info("Deze pomp levert geen graadminuten (geen register met rol degree_minutes gevonden).")
+        return
+    _, since, _, _ = c.period_picker("dm_period", ["6 uur", "24 uur", "7 dagen", "30 dagen"], "24 uur")
+    live(since)
+
+
+@st.fragment(run_every=c.refresh_s())
+def live(since: int) -> None:
+    data = c.Data.load()
+    start = data.value("dm_start_compressor")
+    diff = data.value("dm_diff_start_aux")
+    aux_start = start - diff if start is not None and diff is not None else None
+
+    df = data.series(["degree_minutes", "compressor_hz", "aux_heater"], since)
+    dm = df.get("degree_minutes")
+
+    col = st.columns(4)
+    col[0].metric("Nu", data.text("degree_minutes"))
+    col[1].metric("Laagste in periode", "–" if dm is None or dm.dropna().empty else f"{dm.min():.0f} DM")
+    if start is not None and dm is not None:
+        col[2].metric(
+            "Uren onder start compressor",
+            f"{a.time_below(dm, start, c.max_gap_s()):.1f}".replace(".", ","),
+            help=f"Tijd met graadminuten ≤ {start:.0f}",
+        )
+    if aux_start is not None and dm is not None:
+        col[3].metric(
+            "Uren onder start bijverwarming",
+            f"{a.time_below(dm, aux_start, c.max_gap_s()):.1f}".replace(".", ","),
+            help=f"Tijd met graadminuten ≤ {aux_start:.0f}",
+        )
+
+    if df.empty or dm is None:
+        st.info("Nog geen gegevens in deze periode.")
+        return
+    df = a.thin(df)
+    fig = make_subplots(
+        rows=2,
+        cols=1,
+        shared_xaxes=True,
+        row_heights=[0.7, 0.3],
+        vertical_spacing=0.04,
+        specs=[[{}], [{"secondary_y": True}]],
+    )
+    fig.add_trace(
+        go.Scatter(x=df.index, y=df["degree_minutes"], name="Graadminuten", line=dict(color=c.COLORS["dm"], width=2)),
+        1,
+        1,
+    )
+    c.hline(fig, 0, "0", row=1, col=1)
+    c.hline(fig, start, f"start compressor ({start:.0f})" if start is not None else "", c.COLORS["hz"], row=1, col=1)
+    c.hline(
+        fig,
+        aux_start,
+        f"start bijverwarming ({aux_start:.0f})" if aux_start is not None else "",
+        c.COLORS["aux"],
+        row=1,
+        col=1,
+    )
+    if "compressor_hz" in df:
+        fig.add_trace(
+            go.Scatter(
+                x=df.index,
+                y=df["compressor_hz"],
+                name="Compressor (Hz)",
+                fill="tozeroy",
+                line=dict(color=c.COLORS["hz"], shape="hv"),
+            ),
+            2,
+            1,
+        )
+    if "aux_heater" in df:
+        fig.add_trace(
+            go.Scatter(
+                x=df.index,
+                y=df["aux_heater"],
+                name="Bijverwarming (trappen)",
+                line=dict(color=c.COLORS["aux"], shape="hv"),
+            ),
+            2,
+            1,
+            secondary_y=True,
+        )
+        fig.update_yaxes(
+            title_text="trappen", row=2, col=1, secondary_y=True, rangemode="tozero", showgrid=False, dtick=1
+        )
+    fig.update_yaxes(title_text="DM", row=1, col=1)
+    fig.update_yaxes(title_text="Hz", row=2, col=1, rangemode="tozero")
+    c.show(c.layout(fig, height=520))
+    c.missing_note(data, "dm_start_compressor", "dm_diff_start_aux", "compressor_hz", "aux_heater")

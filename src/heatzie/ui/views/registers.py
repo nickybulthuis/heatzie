@@ -1,0 +1,160 @@
+"""Registers / diagnose: probe results, raw values, role coverage and CSV export."""
+
+from __future__ import annotations
+
+import re
+import time
+from datetime import datetime
+
+import pandas as pd
+import streamlit as st
+
+from heatzie.profiles.roles import ROLES
+from heatzie.ui import common as c
+from heatzie.ui.views import export_import
+
+STATUS_NL = {"found": "gevonden", "missing": "geen sensor", "not_found": "niet gevonden", "error": "fout"}
+
+
+def render() -> None:
+    st.header("Registers")
+    data = c.Data.load()
+    meta = c.store().meta()
+
+    counts = pd.Series([r.status for r in data.probe.values()]).value_counts()
+    col = st.columns(5)
+    for i, status in enumerate(("found", "missing", "not_found", "error")):
+        col[i].metric(STATUS_NL[status].capitalize(), int(counts.get(status, 0)))
+    probe_at = meta.get("probe_at")
+    requested = meta.get("probe_requested")
+    with col[4]:
+        if isinstance(probe_at, (int, float)):
+            st.caption(f"Probe: {datetime.fromtimestamp(probe_at, c.tz()):%d-%m %H:%M}")
+        if isinstance(requested, (int, float)) and (not isinstance(probe_at, (int, float)) or requested > probe_at):
+            st.caption("Nieuwe probe aangevraagd…")
+        elif st.button("Opnieuw proben", help="De collector leest bij de volgende ronde alle registers opnieuw"):
+            c.store().set_meta(probe_requested=time.time())
+            st.rerun()
+
+    if meta.get("profile_error"):
+        st.error(f"Profiel herladen mislukt: {meta['profile_error']}")
+    st.caption(
+        f"Profielen: {' + '.join(data.profile.profile_ids)} · "
+        f"{sum(not r.verified for r in data.profile.registers)} van {len(data.profile.registers)} registers "
+        "nog niet geverifieerd tegen een registerexport."
+    )
+
+    tab_regs, tab_roles, tab_import, tab_export = st.tabs(["Registers", "Rollen", "Registerexport pomp", "CSV-export"])
+    with tab_regs:
+        register_table()
+    with tab_roles:
+        roles_table(data)
+    with tab_import:
+        export_import.render()
+    with tab_export:
+        export(data)
+
+
+@st.fragment(run_every=c.refresh_s())
+def register_table() -> None:
+    data = c.Data.load()
+    query = st.text_input(
+        "Filter",
+        key="register_filter",
+        label_visibility="collapsed",
+        placeholder="Zoek op naam, id, rol, groep of adres, bijv. BT6",
+    )
+    # "bt6" should find BT6 but not BT63: a term ending in a digit may not be followed by another digit.
+    patterns = [re.compile(re.escape(t) + r"(?!\d)") for t in query.lower().split()]
+    rows = []
+    for reg in data.profile.registers:
+        haystack = " ".join([reg.name, reg.id, reg.role or "", reg.group, str(reg.address)]).lower()
+        if not all(p.search(haystack) for p in patterns):
+            continue
+        ts, value = data.latest_values.get(reg.id, (None, None))
+        probe = data.probe.get(reg.id)
+        rows.append(
+            {
+                "Naam": reg.name,
+                "Id": reg.id,
+                "Rol": reg.role or "",
+                "Waarde": c.fmt(value, reg) if ts else "",
+                "Status": STATUS_NL.get(probe.status, probe.status) if probe else "",
+                "Functie": reg.function.value,
+                "Adres": reg.address,
+                "Type": reg.type.value,
+                "Ruw": "" if probe is None or probe.raw is None else str(probe.raw),
+                "Geverifieerd": "ja" if reg.verified else "nee",
+                "Tijd": datetime.fromtimestamp(ts, c.tz()).strftime("%H:%M:%S") if ts else "",
+                "Fout": (probe.error or "") if probe else "",
+            }
+        )
+    if patterns:
+        st.caption(f"{len(rows)} van {len(data.profile.registers)} registers")
+    if rows:
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", height=min(38 + 35 * len(rows), 700))
+    else:
+        st.info("Geen registers gevonden voor dit filter.")
+
+
+def roles_table(data: c.Data) -> None:
+    st.caption("Pagina's vragen om een rol, niet om een adres. Per rol telt het eerste register dat antwoordt.")
+    rows = []
+    for role, label in ROLES.items():
+        candidates = data.profile.by_role(role)
+        used = data.reg(role)
+        rows.append(
+            {
+                "Rol": role,
+                "Omschrijving": label,
+                "Code": data.code(role) or "",
+                "Register": used.id if used else "",
+                "Status": "beschikbaar" if used else ("niet gevonden" if candidates else "niet in profiel"),
+                "Kandidaten": ", ".join(r.id for r in candidates),
+            }
+        )
+    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", height=600)
+
+
+def export(data: c.Data) -> None:
+    probe_rows = [
+        {
+            "id": r.id,
+            "name": r.name,
+            "role": r.role,
+            "function": r.function,
+            "address": r.address,
+            "type": r.type,
+            "unit": r.unit,
+            "status": r.status,
+            "raw": r.raw,
+            "value": r.value,
+            "error": r.error,
+        }
+        for r in data.probe.values()
+    ]
+    st.download_button(
+        "Proberesultaten (CSV)",
+        pd.DataFrame(probe_rows).to_csv(index=False).encode(),
+        file_name="heatzie-probe.csv",
+        mime="text/csv",
+    )
+
+    st.divider()
+    period = st.segmented_control("Metingen", ["24 uur", "7 dagen", "30 dagen"], default="24 uur", key="export_period")
+    if st.button("CSV met metingen maken"):
+        since = int(time.time() - c.PERIODS[period or "24 uur"])
+        rows = c.store().series([r.id for r in data.profile.registers], since)
+        df = pd.DataFrame(rows, columns=["ts", "id", "value"])
+        df.insert(
+            0,
+            "time",
+            pd.to_datetime(df["ts"], unit="s", utc=True).dt.tz_convert(c.tz()).dt.strftime("%Y-%m-%d %H:%M:%S"),
+        )
+        st.session_state["export_csv"] = (period, df.to_csv(index=False).encode(), len(df))
+    if "export_csv" in st.session_state:
+        period, payload, n = st.session_state["export_csv"]
+        st.download_button(
+            f"Download {n} metingen ({period})", payload, file_name="heatzie-samples.csv", mime="text/csv"
+        )
+        st.caption("Lang geleden metingen zijn 5-minutengemiddelden.")

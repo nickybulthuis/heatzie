@@ -1,0 +1,50 @@
+import xml.etree.ElementTree as ET
+
+from heatzie.ui.schematic import PRIO_HW, schematic_svg
+
+
+class Fake:
+    def __init__(self, values, codes=None):
+        self.values, self.codes = values, codes or {}
+
+    def has(self, *roles):
+        return all(r in self.values for r in roles)
+
+    def value(self, role):
+        return self.values.get(role)
+
+    def text(self, role, unit=True):
+        v = self.values.get(role)
+        return "–" if v is None else f"{v}"
+
+    def code(self, role):
+        return self.codes.get(role)
+
+
+def test_svg_is_valid_and_shows_values_and_codes():
+    svg = schematic_svg(
+        Fake({"compressor_hz": 54, "supply_temp": 39.4, "priority": PRIO_HW, "defrosting": 1}, {"supply_temp": "BT25"})
+    )
+    ET.fromstring(svg)
+    assert "BT25 aanvoer" in svg and "39.4" in svg and "54 Hz" in svg and "ONTDOOIEN" in svg
+    assert 'class="flow"' in svg
+
+
+def test_svg_without_any_data():
+    svg = schematic_svg(Fake({}))
+    ET.fromstring(svg)
+    assert 'class="flow"' not in svg and "ONTDOOIEN" not in svg
+
+
+def test_legend_lists_only_present_sensors():
+    from heatzie.ui.schematic import legend_html
+
+    html = legend_html(
+        Fake(
+            {"discharge_temp": 80, "supply_temp": 40},
+            {"discharge_temp": "EB101-BT14", "supply_temp": "BT25", "return_temp": "BT71"},
+        )
+    )
+    assert "EB101-BT14" in html and "Persgas" in html and "BT25" in html
+    assert "BT71" not in html  # no value, so not listed
+    assert "Legenda" in html and "Koudemiddel" in html

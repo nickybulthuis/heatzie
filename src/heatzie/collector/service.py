@@ -1,0 +1,265 @@
+"""The collector loop: probe once, then poll the registers that answered.
+
+Runs separately from Streamlit (which only renders) and writes to the database.
+One driver instance, reads strictly one after another.
+
+The UI asks for actions through the meta table: a new probe, a profile reload,
+or new connection settings (``settings_saved_at``). Without a configured source
+the collector waits for settings instead of exiting.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+
+from heatzie.collector.drivers.base import Driver, DriverError
+from heatzie.collector.drivers.modbus_tcp import ModbusTcpDriver
+from heatzie.collector.drivers.simulator import SimulatorDriver
+from heatzie.collector.probe import ERROR, FOUND, MISSING, probe, read_register
+from heatzie.config import Settings
+from heatzie.db.store import Store
+from heatzie.profiles.model import MergedProfile, Register, load_profiles
+
+log = logging.getLogger(__name__)
+
+DOWNSAMPLE_EVERY_S = 3600
+
+# Registers without an enum whose value is still a state, not a measurement.
+STATE_ROLES = frozenset({"aux_heater"})
+
+
+def is_state(reg: Register) -> bool:
+    return reg.enum is not None or reg.role in STATE_ROLES
+
+
+REPROBE_AFTER_FAILED_POLLS = 10
+NOT_CONFIGURED = "not configured"
+
+
+def make_driver(settings: Settings, profile: MergedProfile) -> Driver:
+    if settings.simulate:
+        return SimulatorDriver(profile, speed=settings.sim_speed)
+    settings.require_source()
+    options = profile.driver_options
+    if settings.nibe_port:
+        options = options.model_copy(update={"port": settings.nibe_port})
+    if settings.nibe_unit_id:
+        options = options.model_copy(update={"unit_id": settings.nibe_unit_id})
+    return ModbusTcpDriver(settings.nibe_host, options)  # type: ignore[arg-type]
+
+
+class Collector:
+    def __init__(
+        self,
+        settings: Settings,
+        profile: MergedProfile,
+        store: Store,
+        driver: Driver | None,
+        env: dict[str, str] | None = None,
+    ):
+        self.settings = settings
+        self.profile = profile
+        self.store = store
+        self.driver = driver
+        self._env = env  # where new settings are read from; None = os.environ
+        self.active: list[Register] = []
+        self._stop = threading.Event()
+        self._last_downsample = 0.0
+        self._failed_polls = 0
+        self._last_state: dict[str, float | None] = store.last_changes()
+        self._last_probe = 0.0
+        saved = store.meta().get("settings_saved_at")
+        self._settings_applied = saved if isinstance(saved, (int, float)) else 0.0
+
+    def run_probe(self) -> None:
+        rows = probe(self.driver, self.profile)
+        self.store.save_probe(rows)
+        # Keep "missing" (sensor not connected) and transient errors in the poll list;
+        # only registers the device rejects are dropped.
+        keep = {r.id for r in rows if r.status in (FOUND, MISSING, ERROR)}
+        self.active = [r for r in self.profile.registers if r.id in keep]
+        found = sum(r.status == FOUND for r in rows)
+        log.info("probe: %d of %d registers found", found, len(rows))
+        self._last_probe = time.time()
+        self.store.set_meta(probe_at=int(self._last_probe), probe_found=found, probe_total=len(rows))
+
+    def probe_requested(self) -> bool:
+        """The UI asks for a new probe by setting meta 'probe_requested' to a timestamp.
+
+        'profile_reload_requested' (after the UI saved a user profile) reloads the profiles first."""
+        meta = self.store.meta()
+        reload = meta.get("profile_reload_requested")
+        if isinstance(reload, (int, float)) and reload > self._last_probe:
+            self.reload_profile()
+            return True
+        requested = meta.get("probe_requested")
+        return isinstance(requested, (int, float)) and requested > self._last_probe
+
+    def _requested(self, key: str, since: float) -> bool:
+        value = self.store.meta().get(key)
+        return isinstance(value, (int, float)) and value > since
+
+    def settings_changed(self) -> bool:
+        return self._requested("settings_saved_at", self._settings_applied)
+
+    def pending(self) -> bool:
+        """Something the UI asked for, so a wait should end early."""
+        return (
+            self.settings_changed()
+            or self._requested("probe_requested", self._last_probe)
+            or self._requested("profile_reload_requested", self._last_probe)
+        )
+
+    def apply_settings(self) -> None:
+        """Re-read settings (the UI saved new ones) and reconnect with them."""
+        meta = self.store.meta()
+        saved = meta.get("settings_saved_at")
+        self._settings_applied = saved if isinstance(saved, (int, float)) else time.time()
+        try:
+            settings = Settings.from_env(self._env)
+            profile = load_profiles(settings.profiles, settings.profile_dir)
+        except Exception as exc:  # keep the old connection; the UI shows the error
+            log.error("new settings not applied: %s", exc)
+            self.store.set_meta(settings_error=str(exc))
+            return
+        if self.driver is not None:
+            self.driver.close()
+        self.settings, self.profile = settings, profile
+        self.driver = make_driver(settings, profile) if settings.configured else None
+        self.active = []
+        self._failed_polls = 0
+        self.store.set_meta(
+            settings_error=None,
+            profile_error=None,
+            source=self.driver.name if self.driver else None,
+            profiles=profile.profile_ids,
+            poll_interval=settings.poll_interval,
+            status=NOT_CONFIGURED if self.driver is None else "connecting",
+        )
+        log.info("settings applied: %s", self.driver.name if self.driver else NOT_CONFIGURED)
+
+    def _pause(self, seconds: float) -> None:
+        """Wait, but wake up early when stopped or when the UI asks for something."""
+        end = time.monotonic() + seconds
+        while not self._stop.is_set():
+            left = end - time.monotonic()
+            if left <= 0 or self.pending():
+                return
+            self._stop.wait(min(1.0, left))
+
+    def reload_profile(self) -> None:
+        try:
+            profile = load_profiles(self.settings.profiles, self.settings.profile_dir)
+        except Exception as exc:  # keep running on the old profile; the UI shows the error
+            log.error("profile reload failed: %s", exc)
+            self.store.set_meta(profile_error=str(exc))
+            return
+        self.profile = profile
+        if self.driver is not None and hasattr(self.driver, "set_profile"):
+            self.driver.set_profile(profile)
+        self.store.set_meta(profile_error=None, profiles=profile.profile_ids)
+        log.info("profiles reloaded: %d registers", len(profile.registers))
+
+    def poll_once(self, ts: int | None = None) -> int:
+        ts = int(time.time()) if ts is None else ts
+        values: list[tuple[str, float | None]] = []
+        errors = 0
+        for reg in self.active:
+            try:
+                _, decoded = read_register(self.driver, self.profile, reg)
+                values.append((reg.id, decoded.value))
+            except DriverError as exc:
+                errors += 1
+                log.debug("read %s failed: %s", reg.id, exc)
+        if values:
+            self.store.insert_samples(ts, values)
+            states = {r.id for r in self.active if is_state(r)}
+            changed = [(rid, v) for rid, v in values if rid in states and self._last_state.get(rid, object()) != v]
+            if changed:
+                self.store.insert_changes(ts, changed)
+                self._last_state.update(changed)
+        ok = bool(values) or not self.active
+        self._failed_polls = 0 if ok else self._failed_polls + 1
+        self.store.set_meta(
+            last_poll=ts,
+            last_poll_values=len(values),
+            last_poll_errors=errors,
+            source=self.driver.name if self.driver else None,
+            status="ok" if ok else "no data",
+        )
+        return len(values)
+
+    def housekeeping(self, now: float) -> None:
+        if now - self._last_downsample >= DOWNSAMPLE_EVERY_S:
+            folded, pruned = self.store.downsample(
+                int(now), self.settings.raw_retention_days, self.settings.agg_retention_days
+            )
+            self._last_downsample = now
+            if folded or pruned:
+                log.info("downsampled %d raw samples, pruned %d aggregates", folded, pruned)
+
+    def run(self) -> None:
+        self.store.set_meta(
+            source=self.driver.name if self.driver else None,
+            profiles=self.profile.profile_ids,
+            poll_interval=self.settings.poll_interval,
+            started_at=int(time.time()),
+            settings_error=None,
+        )
+        backoff = 5.0
+        while not self._stop.is_set():
+            if self.settings_changed():
+                self.apply_settings()
+                backoff = 5.0
+            if self.driver is None:
+                self.store.set_meta(status=NOT_CONFIGURED)
+                self._pause(60)
+                continue
+            try:
+                if not self.active or self._failed_polls >= REPROBE_AFTER_FAILED_POLLS or self.probe_requested():
+                    self.driver.connect()
+                    self.run_probe()
+                    self._failed_polls = 0
+                started = time.monotonic()
+                self.poll_once()
+                self.housekeeping(time.time())
+                backoff = 5.0
+                self._pause(max(0.0, self.settings.poll_interval - (time.monotonic() - started)))
+            except DriverError as exc:
+                log.warning("%s; retrying in %.0f s", exc, backoff)
+                self.store.set_meta(status=f"error: {exc}")
+                self.driver.close()
+                self._pause(backoff)
+                backoff = min(backoff * 2, 300.0)
+        if self.driver is not None:
+            self.driver.close()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+
+def backfill_simulation(settings: Settings, days: float, step_s: float = 60.0, end: float | None = None) -> int:
+    """Fill the database with ``days`` of simulated history ending now (or at ``end``), for trying out the UI."""
+    profile = load_profiles(settings.profiles, settings.profile_dir)
+    store = Store(settings.db_path)
+    end = time.time() if end is None else end
+    clock_t = [end - days * 86400]
+    driver = SimulatorDriver(profile, clock=lambda: clock_t[0])
+    collector = Collector(settings, profile, store, driver)
+    collector.run_probe()
+    polls = 0
+    while clock_t[0] < end:
+        collector.poll_once(ts=int(clock_t[0]))
+        clock_t[0] += step_s
+        polls += 1
+    store.downsample(int(end), settings.raw_retention_days, settings.agg_retention_days)
+    return polls
+
+
+def build(settings: Settings) -> Collector:
+    profile = load_profiles(settings.profiles, settings.profile_dir)
+    store = Store(settings.db_path)
+    driver = make_driver(settings, profile) if settings.configured else None
+    return Collector(settings, profile, store, driver)

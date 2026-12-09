@@ -1,0 +1,16 @@
+# Protocol defaults for Modbus TCP. Vendor profiles may override these
+# under profile.driver_options.
+driver: modbus_tcp
+options:
+  port: 502
+  unit_id: 1
+  timeout: 3.0
+  retries: 1
+  # Order of the two 16-bit words in 32-bit registers.
+  # NOT VERIFIED for NIBE S-series: check a known 32-bit value (degree minutes,
+  # compressor starts) on the register page and flip this if it looks wrong.
+  word_order: low_first
+  # Short pause between reads; NIBE controllers time out when polled too hard.
+  pause_between_reads: 0.05
+  # Raw value NIBE returns for a sensor that is not connected.
+  missing_value: -32768

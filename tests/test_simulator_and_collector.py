@@ -1,0 +1,203 @@
+import itertools
+from pathlib import Path
+
+import pytest
+
+from heatzie.collector.drivers.base import DriverError
+from heatzie.collector.drivers.simulator import PRIO_HEAT, PRIO_HW, SG_BLOCK, Simulation, SimulatorDriver
+from heatzie.collector.probe import FOUND, NOT_FOUND, probe
+from heatzie.collector.service import Collector
+from heatzie.config import Settings
+from heatzie.db.store import Store
+from heatzie.profiles import Function, load_profiles
+
+PROFILE_DIR = Path(__file__).resolve().parents[1] / "profiles"
+START = 1_765_000_000  # fixed epoch for reproducible runs
+
+
+@pytest.fixture(scope="module")
+def profile():
+    return load_profiles(["nibe/smo_s40", "nibe/s2060_6"], PROFILE_DIR, include_user=False)
+
+
+class FakeClock:
+    def __init__(self, t: float = START):
+        self.t = t
+
+    def __call__(self) -> float:
+        return self.t
+
+
+def test_simulation_over_two_days_behaves_like_a_heat_pump():
+    sim = Simulation(start=START)
+    s = sim.state
+    starts0 = s.compressor_starts
+    seen = {"heat": 0, "hw": 0, "aux": 0, "block": 0}
+    dm_min, dm_max, outdoor = 0.0, -1e9, []
+    for _ in range(int(2 * 86400 / 10)):
+        sim.step(10)
+        seen["heat"] += s.priority == PRIO_HEAT
+        seen["hw"] += s.priority == PRIO_HW
+        seen["aux"] += s.aux_steps > 0
+        seen["block"] += s.sg_state == SG_BLOCK
+        dm_min, dm_max = min(dm_min, s.degree_minutes), max(dm_max, s.degree_minutes)
+        outdoor.append(s.outdoor)
+        assert -3000 <= s.degree_minutes <= 100
+        assert 15 < s.supply < 70
+        assert 30 < s.dhw_top < 65
+        if s.sg_state == SG_BLOCK:
+            assert s.compressor_hz == 0
+    assert seen["heat"] and seen["hw"] and seen["block"]
+    assert s.compressor_starts > starts0 + 4  # it cycles
+    assert dm_min <= -60 < dm_max  # reaches the start threshold and recovers
+    assert max(outdoor) - min(outdoor) > 6  # daily curve
+
+
+def test_simulator_driver_answers_at_profile_addresses(profile):
+    clock = FakeClock()
+    driver = SimulatorDriver(profile, clock=clock)
+    outdoor = profile.by_id()["bt1_outdoor"]
+    words = driver.read(Function.INPUT, outdoor.address, 1)
+    assert len(words) == 1
+    with pytest.raises(DriverError) as exc:
+        driver.read(Function.INPUT, 9999, 1)
+    assert exc.value.permanent
+
+
+def test_simulator_time_runs_with_speed(profile):
+    clock = FakeClock()
+    driver = SimulatorDriver(profile, speed=60, clock=clock)
+    t0 = driver.sim.state.sim_time
+    clock.t += 60
+    driver.read(Function.INPUT, profile.by_id()["bt1_outdoor"].address, 1)
+    assert driver.sim.state.sim_time - t0 == pytest.approx(3600, abs=10)
+
+
+def test_probe_with_simulator(profile):
+    rows = {r.id: r for r in probe(SimulatorDriver(profile, clock=FakeClock()), profile)}
+    assert rows["bt1_outdoor"].status == FOUND
+    assert rows["degree_minutes"].status == FOUND
+    assert rows["degree_minutes"].raw is not None and len(rows["degree_minutes"].raw) == 2
+    assert rows["current_be1"].status == NOT_FOUND  # simulated installation has no current sensors
+    assert -50 < rows["bt1_outdoor"].value < 50
+
+
+def test_collector_probe_and_poll(tmp_path, profile):
+    settings = Settings.from_env({"HEATZIE_SIMULATE": "true", "HEATZIE_DATA_DIR": str(tmp_path)})
+    store = Store(settings.db_path)
+    collector = Collector(settings, profile, store, SimulatorDriver(profile, clock=FakeClock()))
+    collector.run_probe()
+    assert "current_be1" not in {r.id for r in collector.active}
+    n = collector.poll_once()
+    assert n == len(collector.active)
+    latest = store.latest()
+    assert set(latest) == {r.id for r in collector.active}
+    meta = store.meta()
+    assert meta["source"] == "simulator" and meta["status"] == "ok"
+    assert {r.status for r in store.probe_results()} == {FOUND, NOT_FOUND}
+
+
+def test_collector_logs_only_state_changes(tmp_path, profile):
+    settings = Settings.from_env({"HEATZIE_SIMULATE": "true", "HEATZIE_DATA_DIR": str(tmp_path)})
+    store = Store(settings.db_path)
+    clock = FakeClock()
+    collector = Collector(settings, profile, store, SimulatorDriver(profile, clock=clock))
+    collector.run_probe()
+    for _ in range(240):  # four simulated hours, one poll per minute
+        clock.t += 60
+        collector.poll_once(ts=int(clock.t))
+    changes = store.changes(["priority", "sg_ready_state", "bt1_outdoor"], 0, int(clock.t) + 1)
+    ids = {rid for _, rid, _ in changes}
+    assert "bt1_outdoor" not in ids  # measurements are not states
+    assert "priority" in ids
+    prio = [v for _, rid, v in changes if rid == "priority"]
+    assert all(a != b for a, b in itertools.pairwise(prio))  # only real changes are stored
+
+
+def test_probe_request_from_ui(tmp_path, profile):
+    settings = Settings.from_env({"HEATZIE_SIMULATE": "true", "HEATZIE_DATA_DIR": str(tmp_path)})
+    store = Store(settings.db_path)
+    collector = Collector(settings, profile, store, SimulatorDriver(profile, clock=FakeClock()))
+    collector.run_probe()
+    assert not collector.probe_requested()
+    store.set_meta(probe_requested=collector._last_probe + 1)
+    assert collector.probe_requested()
+
+
+def test_backfill_simulation(tmp_path):
+    from heatzie.collector.service import backfill_simulation
+
+    settings = Settings.from_env(
+        {"HEATZIE_SIMULATE": "true", "HEATZIE_DATA_DIR": str(tmp_path), "HEATZIE_PROFILE_DIR": str(PROFILE_DIR)}
+    )
+    polls = backfill_simulation(settings, days=0.25, step_s=300)
+    assert polls == 72
+    store = Store(settings.db_path)
+    assert store.latest()
+    assert store.last_changes()
+
+
+def test_profile_reload_request(tmp_path):
+    import shutil
+
+    import yaml
+
+    pdir = tmp_path / "profiles"
+    shutil.copytree(PROFILE_DIR, pdir, ignore=shutil.ignore_patterns("user"))
+    (pdir / "user").mkdir()
+    settings = Settings.from_env(
+        {"HEATZIE_SIMULATE": "true", "HEATZIE_DATA_DIR": str(tmp_path), "HEATZIE_PROFILE_DIR": str(pdir)}
+    )
+    profile = load_profiles(settings.profiles, pdir)
+    store = Store(settings.db_path)
+    collector = Collector(settings, profile, store, SimulatorDriver(profile, clock=FakeClock()))
+    collector.run_probe()
+    (pdir / "user" / "fix.yaml").write_text(
+        yaml.safe_dump(
+            {"profile": {"id": "user/fix", "name": "fix"}, "registers": [{"id": "bt63_add_supply", "disabled": True}]}
+        )
+    )
+    store.set_meta(profile_reload_requested=collector._last_probe + 1)
+    assert collector.probe_requested()
+    assert "bt63_add_supply" not in collector.profile.by_id()
+    collector.run_probe()
+    assert "bt63_add_supply" not in {r.id for r in store.probe_results()}
+
+
+def test_defrost_estimate_agrees_with_register(tmp_path):
+    """The supply-below-return estimate should find roughly the defrosts the simulated register reports."""
+    import pandas as pd
+
+    from heatzie import analysis as a
+    from heatzie.collector.service import backfill_simulation
+
+    settings = Settings.from_env(
+        {"HEATZIE_SIMULATE": "true", "HEATZIE_DATA_DIR": str(tmp_path), "HEATZIE_PROFILE_DIR": str(PROFILE_DIR)}
+    )
+    # The simulated weather swings over nine days; end in its coldest part so there are defrosts.
+    cold_end = (2300 * 9 + 7.5) * 86400
+    backfill_simulation(settings, days=2, step_s=30, end=cold_end)
+    store = Store(settings.db_path)
+    rows = store.changes(["eb101_defrosting"], 0, int(cold_end) + 1)
+    exact = sum(1 for _, _, v in rows if v == 1)
+    samples = pd.DataFrame(
+        store.series(["bt25_supply", "bt71_return", "eb101_compressor_hz"], 0, int(cold_end) + 1),
+        columns=["ts", "id", "value"],
+    ).pivot_table(index="ts", columns="id", values="value")
+    samples.index = pd.to_datetime(samples.index, unit="s", utc=True)
+    samples = samples.rename(
+        columns={"bt25_supply": "supply_temp", "bt71_return": "return_temp", "eb101_compressor_hz": "compressor_hz"}
+    )
+    estimated = len(a.estimate_defrosts(samples, max_gap_s=90))
+    assert exact > 0
+    assert abs(estimated - exact) <= max(2, exact // 5)
+
+
+def test_fresh_simulator_defrosts_soon_in_cold_weather():
+    sim = Simulation(start=(2300 * 9 + 7.5) * 86400)  # cold part of the simulated weather
+    sim.state.degree_minutes = -100  # heating demand, so the compressor runs
+    seen = False
+    for _ in range(int(20 * 60 / 10)):  # 20 minutes
+        sim.step(10)
+        seen = seen or sim.state.defrosting
+    assert sim.state.outdoor < 5 and seen

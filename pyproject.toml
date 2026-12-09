@@ -1,0 +1,81 @@
+[project]
+name = "heatzie"
+version = "0.1.0"
+description = "Local dashboard that shows what your heat pump is doing (NIBE first, profile based)"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["heat pump", "warmtepomp", "nibe", "modbus", "dashboard", "streamlit", "sg ready"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Web Environment",
+    "Intended Audience :: End Users/Desktop",
+    "Natural Language :: Dutch",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Home Automation",
+]
+authors = [
+    { name = "Nicky Bulthuis" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "plotly>=7.2.0",
+    "pydantic>=2.14.4",
+    "pymodbus>=3.7",
+    "pyyaml>=6.0.4",
+    "streamlit>=1.68.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/nickybulthuis/heatzie"
+Issues = "https://github.com/nickybulthuis/heatzie/issues"
+Changelog = "https://github.com/nickybulthuis/heatzie/blob/main/CHANGELOG.md"
+
+[project.scripts]
+heatzie = "heatzie:main"
+
+[build-system]
+requires = ["uv_build>=0.13.5,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.6",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",   # pycodestyle
+    "F",        # pyflakes
+    "I",        # isort
+    "B",        # bugbear
+    "UP",       # pyupgrade
+    "SIM",      # simplify
+    "C4",       # comprehensions
+    "RUF",      # ruff-specific
+]
+ignore = [
+    "RUF001", "RUF002", "RUF003",  # Dutch UI text uses en dashes and ×, on purpose
+    "C408",  # dict(...) reads better for Plotly layout arguments
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B011"]
+
+[tool.coverage.run]
+source = ["heatzie"]
+branch = true

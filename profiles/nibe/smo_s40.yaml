@@ -1,0 +1,339 @@
+# NIBE SMO S40 controller (indoor module, "EB100").
+#
+# Addresses are Modbus wire addresses as listed in the "Register" column of
+# NIBE's own register export (the USB export of your pump), function
+# input = FC04, holding = FC03.
+#
+# Source: register list for the SMO S40 as published in the open source
+# yozik04/nibe project (nibe/data/smos40.csv), which is derived from NIBE's
+# export. NONE of these have been checked against a real SMO S40 yet, so every
+# register is verified: false. Compare with your own USB export and correct
+# them in profiles/user/ (set verified: true once confirmed).
+profile:
+  id: nibe/smo_s40
+  name: NIBE SMO S40
+  vendor: NIBE
+  driver: modbus_tcp
+  source: yozik04/nibe smos40.csv (derived from NIBE register export)
+
+registers:
+  # --- Temperatures ---------------------------------------------------------
+  - id: bt1_outdoor
+    name: Buitentemperatuur (BT1)
+    address: 1
+    function: input
+    type: s16
+    factor: 10
+    unit: "°C"
+    group: temperatures
+    role: outdoor_temp
+
+  - id: bt1_outdoor_avg
+    name: Gemiddelde buitentemperatuur (BT1)
+    address: 37
+    function: input
+    type: s16
+    factor: 10
+    unit: "°C"
+    group: temperatures
+    role: outdoor_temp_avg
+
+  - id: bt25_supply
+    name: Externe aanvoer (BT25)
+    address: 39
+    function: input
+    type: s16
+    factor: 10
+    unit: "°C"
+    group: temperatures
+    role: supply_temp
+
+  - id: bt63_add_supply
+    name: Aanvoer na bijverwarming (BT63)
+    address: 72
+    function: input
+    type: s16
+    factor: 10
+    unit: "°C"
+    group: temperatures
+    role: supply_temp
+    note: Fallback for supply_temp when BT25 is not installed.
+
+  - id: calc_supply_s1
+    name: Berekende aanvoer klimaatsysteem 1
+    address: 1017
+    function: input
+    type: s16
+    factor: 10
+    unit: "°C"
+    group: temperatures
+    role: supply_target
+
+  - id: bt71_return
+    name: Externe retour (BT71)
+    address: 88
+    function: input
+    type: s16
+    factor: 10
+    unit: "°C"
+    group: temperatures
+    role: return_temp
+
+  # --- Hot water ------------------------------------------------------------
+  - id: bt7_hw_top
+    name: Boiler boven (BT7)
+    address: 8
+    function: input
+    type: s16
+    factor: 10
+    unit: "°C"
+    group: hot_water
+    role: dhw_top
+
+  - id: bt6_hw_charge
+    name: Boiler laden (BT6)
+    address: 9
+    function: input
+    type: s16
+    factor: 10
+    unit: "°C"
+    group: hot_water
+    role: dhw_charge
+
+  - id: hw_mode
+    name: Warmwaterstand
+    address: 56
+    function: holding
+    type: s8
+    unit: ""
+    group: hot_water
+    role: dhw_mode
+    enum: {0: Zuinig, 1: Normaal, 2: Luxe, 4: Smart Control}
+
+  - id: hw_start_high
+    name: Starttemperatuur warm water luxe
+    address: 58
+    function: holding
+    type: s16
+    factor: 10
+    unit: "°C"
+    group: hot_water
+    role: dhw_start_high
+
+  - id: hw_start_normal
+    name: Starttemperatuur warm water normaal
+    address: 59
+    function: holding
+    type: s16
+    factor: 10
+    unit: "°C"
+    group: hot_water
+    role: dhw_start_normal
+
+  - id: hw_start_low
+    name: Starttemperatuur warm water zuinig
+    address: 60
+    function: holding
+    type: s16
+    factor: 10
+    unit: "°C"
+    group: hot_water
+    role: dhw_start_low
+
+  - id: hw_stop_high
+    name: Stoptemperatuur warm water luxe
+    address: 62
+    function: holding
+    type: s16
+    factor: 10
+    unit: "°C"
+    group: hot_water
+    role: dhw_stop_high
+
+  - id: hw_stop_normal
+    name: Stoptemperatuur warm water normaal
+    address: 63
+    function: holding
+    type: s16
+    factor: 10
+    unit: "°C"
+    group: hot_water
+    role: dhw_stop_normal
+
+  - id: hw_stop_low
+    name: Stoptemperatuur warm water zuinig
+    address: 64
+    function: holding
+    type: s16
+    factor: 10
+    unit: "°C"
+    group: hot_water
+    role: dhw_stop_low
+
+  # --- Degree minutes -------------------------------------------------------
+  - id: degree_minutes
+    name: Graadminuten
+    address: 11
+    function: holding
+    type: s32
+    factor: 10
+    unit: DM
+    group: degree_minutes
+    role: degree_minutes
+    note: >-
+      S-series holding register 11 (32 bit). Older NIBE controllers (F-series,
+      SMO 40) use 43005 instead. Check against your export and the word order.
+
+  - id: dm_start_heating
+    name: Graadminuten start verwarming
+    address: 97
+    function: holding
+    type: s16
+    unit: DM
+    group: degree_minutes
+    role: dm_start_compressor
+
+  - id: dm_diff_start_add
+    name: Graadminuten verschil start bijverwarming
+    address: 679
+    function: holding
+    type: s16
+    unit: DM
+    group: degree_minutes
+    role: dm_diff_start_aux
+
+  # --- Status ---------------------------------------------------------------
+  - id: priority
+    name: Prioriteit
+    address: 1028
+    function: input
+    type: u8
+    unit: ""
+    group: status
+    role: priority
+    enum: {10: Uit, 20: Warm water, 30: Verwarming, 40: Zwembad, 60: Koeling}
+
+  - id: alarm_number
+    name: Alarmnummer
+    address: 1975
+    function: input
+    type: s16
+    unit: ""
+    group: status
+    role: alarm
+    note: 0 means no alarm.
+
+  - id: gp1_pump_speed
+    name: Circulatiepomp (GP1)
+    address: 1532
+    function: input
+    type: u8
+    unit: "%"
+    group: status
+    role: pump_speed
+
+  # --- Additional heat (ELK) ------------------------------------------------
+  - id: aux_steps_active
+    name: Actieve trappen bijverwarming
+    address: 2454
+    function: input
+    type: u8
+    unit: ""
+    group: aux_heater
+    role: aux_heater
+    note: Titled "External addition steps active" in the source list.
+
+  - id: aux_blocked
+    name: Bijverwarming geblokkeerd
+    address: 1059
+    function: input
+    type: u8
+    unit: ""
+    group: aux_heater
+    role: aux_blocked
+    enum: {0: Nee, 1: Ja}
+
+  - id: aux_hours
+    name: Bedrijfsuren bijverwarming
+    address: 1025
+    function: input
+    type: s32
+    factor: 10
+    unit: h
+    group: aux_heater
+    role: aux_hours
+
+  # --- SG Ready -------------------------------------------------------------
+  - id: sg_ready_state
+    name: SG Ready-stand
+    address: 1911
+    function: input
+    type: u8
+    unit: ""
+    group: sg_ready
+    role: sg_ready_state
+    enum: {10: Normaal, 20: Blokkering, 30: Laag tarief, 40: Overcapaciteit}
+
+  - id: sg_ready_input_a
+    name: SG Ready ingang A
+    address: 1912
+    function: input
+    type: u8
+    unit: ""
+    group: sg_ready
+    role: sg_ready_input_a
+    enum: {0: Open, 1: Dicht}
+    note: Meaning of 0/1 assumed; check against the actual contact.
+
+  - id: sg_ready_input_b
+    name: SG Ready ingang B
+    address: 1913
+    function: input
+    type: u8
+    unit: ""
+    group: sg_ready
+    role: sg_ready_input_b
+    enum: {0: Open, 1: Dicht}
+    note: Meaning of 0/1 assumed; check against the actual contact.
+
+  # --- Electricity ----------------------------------------------------------
+  - id: current_power
+    name: Actueel vermogen
+    address: 2176
+    function: input
+    type: u32
+    unit: W
+    group: energy
+    role: electric_power
+    note: Unclear which consumers this covers; compare with an external meter.
+
+  - id: current_be1
+    name: Stroom (BE1)
+    address: 50
+    function: input
+    type: u32
+    factor: 10
+    unit: A
+    group: energy
+    role: current_l1
+    note: Only present when current sensors BE1-BE3 are installed.
+
+  - id: current_be2
+    name: Stroom (BE2)
+    address: 48
+    function: input
+    type: u32
+    factor: 10
+    unit: A
+    group: energy
+    role: current_l2
+
+  - id: current_be3
+    name: Stroom (BE3)
+    address: 46
+    function: input
+    type: u32
+    factor: 10
+    unit: A
+    group: energy
+    role: current_l3

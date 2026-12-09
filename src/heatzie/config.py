@@ -1,0 +1,131 @@
+"""Settings from environment variables (see .env.example) and the settings page.
+
+The connection settings can also be set in the UI. Those are stored as
+``<data dir>/settings.json`` and take precedence over the environment, which
+then only provides the starting values.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+
+class ConfigError(ValueError):
+    pass
+
+
+def _bool(value: str | None) -> bool:
+    return (value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _default_profile_dir() -> Path:
+    cwd = Path.cwd() / "profiles"
+    if cwd.is_dir():
+        return cwd
+    # Running from a source checkout: <repo>/src/heatzie/config.py -> <repo>/profiles
+    return Path(__file__).resolve().parents[2] / "profiles"
+
+
+# Environment keys the settings page can change.
+UI_KEYS = ("NIBE_HOST", "NIBE_PORT", "NIBE_UNIT_ID", "POLL_INTERVAL", "HEATZIE_SIMULATE", "HEATZIE_PROFILES")
+UI_SETTINGS_FILE = "settings.json"
+
+
+def ui_settings_path(data_dir: Path) -> Path:
+    return data_dir / UI_SETTINGS_FILE
+
+
+def load_ui_settings(data_dir: Path) -> dict[str, str]:
+    """Settings saved from the UI; empty when there are none or the file is unreadable."""
+    try:
+        raw = json.loads(ui_settings_path(data_dir).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    return {k: str(v) for k, v in raw.items() if k in UI_KEYS and v is not None}
+
+
+def save_ui_settings(data_dir: Path, values: dict[str, str]) -> None:
+    """Write atomically, so the collector never reads half a file."""
+    data_dir.mkdir(parents=True, exist_ok=True)
+    clean = {k: str(v) for k, v in values.items() if k in UI_KEYS}
+    tmp = ui_settings_path(data_dir).with_suffix(".tmp")
+    tmp.write_text(json.dumps(clean, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    tmp.replace(ui_settings_path(data_dir))
+
+
+def clear_ui_settings(data_dir: Path) -> None:
+    ui_settings_path(data_dir).unlink(missing_ok=True)
+
+
+@dataclass(frozen=True)
+class Settings:
+    nibe_host: str | None
+    nibe_port: int | None
+    nibe_unit_id: int | None
+    poll_interval: float
+    simulate: bool
+    sim_speed: float
+    profiles: list[str]
+    profile_dir: Path
+    data_dir: Path
+    raw_retention_days: float
+    agg_retention_days: float
+    timezone: str = "Europe/Amsterdam"
+    from_ui: tuple[str, ...] = ()  # keys whose value comes from the settings page
+
+    @property
+    def configured(self) -> bool:
+        """True when there is something to read from: the simulator or a heat pump address."""
+        return self.simulate or bool(self.nibe_host)
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "heatzie.sqlite"
+
+    @classmethod
+    def from_env(cls, env: dict[str, str] | None = None) -> Settings:
+        env = dict(os.environ if env is None else env)
+        data_dir = Path(env.get("HEATZIE_DATA_DIR") or "data")
+        ui = load_ui_settings(data_dir)
+        env.update(ui)
+
+        def num(key: str, default: float) -> float:
+            try:
+                return float(env.get(key) or default)
+            except ValueError as exc:
+                raise ConfigError(f"{key} must be a number, got {env[key]!r}") from exc
+
+        def optional_int(key: str) -> int | None:
+            return int(num(key, 0)) or None if env.get(key) else None
+
+        settings = cls(
+            nibe_host=(env.get("NIBE_HOST") or "").strip() or None,
+            nibe_port=optional_int("NIBE_PORT"),
+            nibe_unit_id=optional_int("NIBE_UNIT_ID"),
+            poll_interval=num("POLL_INTERVAL", 30),
+            simulate=_bool(env.get("HEATZIE_SIMULATE")),
+            sim_speed=num("HEATZIE_SIM_SPEED", 1),
+            profiles=[
+                p.strip() for p in (env.get("HEATZIE_PROFILES") or "nibe/smo_s40,nibe/s2060_6").split(",") if p.strip()
+            ],
+            profile_dir=Path(env["HEATZIE_PROFILE_DIR"]) if env.get("HEATZIE_PROFILE_DIR") else _default_profile_dir(),
+            data_dir=data_dir,
+            raw_retention_days=num("HEATZIE_RAW_RETENTION_DAYS", 7),
+            agg_retention_days=num("HEATZIE_AGG_RETENTION_DAYS", 730),
+            timezone=(env.get("TZ") or "Europe/Amsterdam").strip(),
+            from_ui=tuple(sorted(ui)),
+        )
+        if settings.poll_interval < 5:
+            raise ConfigError("POLL_INTERVAL below 5 s is too aggressive for a NIBE controller")
+        return settings
+
+    def require_source(self) -> None:
+        if not self.configured:
+            raise ConfigError(
+                "No heat pump configured: set NIBE_HOST (or HEATZIE_SIMULATE=true), or use the settings page in the UI."
+            )

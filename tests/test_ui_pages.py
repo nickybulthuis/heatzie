@@ -1,0 +1,136 @@
+"""Smoke test: every page renders without an exception on simulated data, and on an empty database."""
+
+from pathlib import Path
+
+import pytest
+import streamlit as st
+from streamlit.testing.v1 import AppTest
+
+from heatzie.collector.service import backfill_simulation
+from heatzie.config import Settings
+
+PROFILE_DIR = Path(__file__).resolve().parents[1] / "profiles"
+VIEWS = [
+    "now",
+    "degree_minutes",
+    "heating_curve",
+    "hot_water",
+    "defrost",
+    "sg_ready",
+    "energy",
+    "registers",
+    "settings",
+]
+
+
+def env(tmp: Path) -> dict[str, str]:
+    return {
+        "HEATZIE_SIMULATE": "true",
+        "HEATZIE_DATA_DIR": str(tmp),
+        "HEATZIE_PROFILE_DIR": str(PROFILE_DIR),
+        "TZ": "Europe/Amsterdam",
+    }
+
+
+@pytest.fixture(scope="module")
+def filled(tmp_path_factory) -> Path:
+    tmp = tmp_path_factory.mktemp("ui")
+    backfill_simulation(Settings.from_env(env(tmp)), days=3, step_s=120)
+    return tmp
+
+
+def run_view(view: str, data_dir: Path, monkeypatch) -> AppTest:
+    for key, value in env(data_dir).items():
+        monkeypatch.setenv(key, value)
+    st.cache_resource.clear()  # settings/store are cached per process
+    st.cache_data.clear()
+    at = AppTest.from_string(f"from heatzie.ui.views import {view}\n{view}.render()\n", default_timeout=30)
+    at.run()
+    return at
+
+
+@pytest.mark.parametrize("view", VIEWS)
+def test_page_renders_with_history(view, filled, monkeypatch):
+    at = run_view(view, filled, monkeypatch)
+    assert not at.exception, at.exception
+
+
+@pytest.mark.parametrize("view", VIEWS)
+def test_page_renders_without_data(view, tmp_path, monkeypatch):
+    at = run_view(view, tmp_path, monkeypatch)
+    assert not at.exception, at.exception
+
+
+def test_now_page_shows_values(filled, monkeypatch):
+    at = run_view("now", filled, monkeypatch)
+    labels = {m.label for m in at.metric}
+    # Labels carry the sensor code used on the pump and in forums.
+    assert {
+        "Buiten (BT1)",
+        "Aanvoer (BT25)",
+        "Retour (BT71)",
+        "Boiler boven (BT7)",
+        "Graadminuten",
+        "Compressor (EB101)",
+    } <= labels
+    assert all(m.value != "–" for m in at.metric if m.label in {"Buiten (BT1)", "Graadminuten"})
+
+
+def test_registers_page_import_tab(filled, monkeypatch):
+    export = filled / "register_export.txt"
+    export.write_text(
+        "Title\tRegister type\tRegister\tDivision factor\tUnit\tSize of variable\tMin value\tMax value\tDefault value\n"
+        "Current outdoor temperature (BT1)\tMODBUS_INPUT_REGISTER\t1\t10\t°C\ts16\t0\t0\t0\n"
+        "Hot water charging (BT6)\tMODBUS_INPUT_REGISTER\t9\t10\t°C\ts16\t0\t0\t0\n"
+        "Pump speed (GP12)\tMODBUS_INPUT_REGISTER\t3000\t1\t%\tu8\t0\t0\t0\n",
+        encoding="utf-8",
+    )
+    try:
+        at = run_view("registers", filled, monkeypatch)
+        assert not at.exception, at.exception
+        assert any("2 registers" not in t.value and "3 registers" in t.value for t in at.caption)
+    finally:
+        export.unlink()
+
+
+def test_not_configured_points_to_settings(tmp_path, monkeypatch):
+    monkeypatch.setenv("HEATZIE_SIMULATE", "false")
+    monkeypatch.delenv("NIBE_HOST", raising=False)
+    for key, value in env(tmp_path).items():
+        if key != "HEATZIE_SIMULATE":
+            monkeypatch.setenv(key, value)
+    st.cache_resource.clear()
+    at = AppTest.from_string("from heatzie.ui.views import now\nnow.render()\n", default_timeout=30)
+    at.run()
+    assert not at.exception, at.exception
+    assert any("nog geen warmtepomp" in w.value.lower() for w in at.warning)
+
+
+def test_settings_page_saves_and_notifies_collector(tmp_path, monkeypatch):
+    import json
+
+    from heatzie.db.store import Store
+
+    at = run_view("settings", tmp_path, monkeypatch)
+    at.radio[0].set_value("pump")
+    at.text_input[0].set_value("http://192.0.2.10/")  # documentation address; scheme and slash are stripped
+    at.slider[0].set_value(20)
+    at.button[0].click()
+    at.run()
+    assert not at.exception, at.exception
+    assert not at.error, [e.value for e in at.error]
+    saved = json.loads((tmp_path / "settings.json").read_text())
+    assert saved["NIBE_HOST"] == "192.0.2.10"
+    assert saved["HEATZIE_SIMULATE"] == "false"
+    assert saved["POLL_INTERVAL"] == "20"
+    assert saved["HEATZIE_PROFILES"] == "nibe/smo_s40,nibe/s2060_6"
+    assert Store(tmp_path / "heatzie.sqlite").meta().get("settings_saved_at")
+
+
+def test_settings_page_requires_address_for_pump(tmp_path, monkeypatch):
+    at = run_view("settings", tmp_path, monkeypatch)
+    at.radio[0].set_value("pump")
+    at.text_input[0].set_value("")
+    at.button[0].click()
+    at.run()
+    assert at.error and not (tmp_path / "settings.json").exists()

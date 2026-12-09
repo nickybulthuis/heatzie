@@ -1,0 +1,78 @@
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from heatzie.collector.service import NOT_CONFIGURED, build
+from heatzie.config import ConfigError, Settings, clear_ui_settings, load_ui_settings, save_ui_settings
+from heatzie.db.store import Store
+
+PROFILE_DIR = Path(__file__).resolve().parents[1] / "profiles"
+
+
+def env(tmp_path, **extra):
+    return {"HEATZIE_DATA_DIR": str(tmp_path), "HEATZIE_PROFILE_DIR": str(PROFILE_DIR), **extra}
+
+
+def test_ui_settings_override_the_environment(tmp_path):
+    base = env(tmp_path, NIBE_HOST="10.0.0.1", NIBE_PORT="502", POLL_INTERVAL="30")
+    assert Settings.from_env(base).nibe_host == "10.0.0.1"
+    save_ui_settings(tmp_path, {"NIBE_HOST": "10.0.0.2", "POLL_INTERVAL": "20", "TZ": "ignored"})
+    s = Settings.from_env(base)
+    assert (s.nibe_host, s.nibe_port, s.poll_interval) == ("10.0.0.2", 502, 20.0)
+    assert s.from_ui == ("NIBE_HOST", "POLL_INTERVAL")
+    assert "TZ" not in load_ui_settings(tmp_path)
+    clear_ui_settings(tmp_path)
+    assert Settings.from_env(base).nibe_host == "10.0.0.1"
+
+
+def test_broken_settings_file_is_ignored(tmp_path):
+    (tmp_path / "settings.json").write_text("{not json", encoding="utf-8")
+    assert Settings.from_env(env(tmp_path)).from_ui == ()
+
+
+def test_configured(tmp_path):
+    assert not Settings.from_env(env(tmp_path)).configured
+    assert Settings.from_env(env(tmp_path, HEATZIE_SIMULATE="true")).configured
+    with pytest.raises(ConfigError):
+        Settings.from_env(env(tmp_path)).require_source()
+
+
+def test_collector_waits_for_settings_then_connects(tmp_path):
+    """Started without a source, the collector picks up settings saved by the UI."""
+    base = env(tmp_path)
+    collector = build(Settings.from_env(base))
+    collector._env = base
+    store = Store(Settings.from_env(base).db_path)
+    thread = threading.Thread(target=collector.run, daemon=True)
+    thread.start()
+    try:
+        deadline = time.time() + 5
+        while store.meta().get("status") != NOT_CONFIGURED and time.time() < deadline:
+            time.sleep(0.05)
+        assert store.meta().get("status") == NOT_CONFIGURED
+
+        save_ui_settings(tmp_path, {"HEATZIE_SIMULATE": "true"})
+        store.set_meta(settings_saved_at=time.time())
+        deadline = time.time() + 10
+        while store.meta().get("status") != "ok" and time.time() < deadline:
+            time.sleep(0.05)
+        meta = store.meta()
+        assert meta.get("status") == "ok"
+        assert meta.get("source") == "simulator"
+        assert meta.get("probe_found", 0) > 0
+    finally:
+        collector.stop()
+        thread.join(timeout=5)
+    assert not thread.is_alive()
+
+
+def test_bad_profile_in_new_settings_keeps_running(tmp_path):
+    base = env(tmp_path, HEATZIE_SIMULATE="true")
+    collector = build(Settings.from_env(base))
+    collector._env = base
+    save_ui_settings(tmp_path, {"HEATZIE_PROFILES": "nibe/does_not_exist"})
+    collector.apply_settings()
+    assert collector.store.meta().get("settings_error")
+    assert collector.driver is not None and collector.settings.profiles != ["nibe/does_not_exist"]

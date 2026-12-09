@@ -1,0 +1,43 @@
+# Profile template: copy to profiles/<vendor>/<model>.yaml and fill in.
+#
+# Rules (see CONTRIBUTING.md):
+# - Take addresses from the manufacturer's documentation or from the pump's own
+#   register export. Never guess an address.
+# - Leave `verified: false` until the register was read on a real installation
+#   and the value made sense. Say where an address came from in `source`.
+# - The UI asks for roles, never for addresses. Use an existing role from
+#   src/heatzie/profiles/roles.py; add a new role there first if none fits.
+# - Validate with `uv run heatzie check-profiles` (also runs in pre-commit and CI).
+profile:
+  id: vendor/model                 # the name used in HEATZIE_PROFILES
+  name: Vendor Model (how it is connected)
+  vendor: Vendor
+  driver: modbus_tcp               # see profiles/drivers/
+  driver_options: {}               # e.g. word_order: low_first for 32-bit values
+  source: Where the register list comes from (document number, URL, export)
+
+registers:
+  - id: bt1_outdoor                # unique, lowercase, digits and underscores
+    name: Buitentemperatuur (BT1)  # shown in the UI (Dutch), include the sensor code
+    address: 1                     # register number as used on the wire
+    function: input                # input = FC04, holding = FC03
+    type: s16                      # s8, s16, s32, u8, u16, u32
+    factor: 10                     # raw value is divided by this
+    unit: "°C"                     # must be one of the units the validator knows
+    group: temperatures            # free text, used to group the register page
+    role: outdoor_temp             # optional, what the UI uses
+    verified: false
+    source: Manual X, table Y      # optional
+    note: Anything worth knowing    # optional
+
+  - id: priority
+    name: Prioriteit
+    address: 1028
+    function: input
+    type: u8
+    group: status
+    role: priority
+    enum:                          # states: every change is logged exactly
+      10: Uit
+      20: Warm water
+      30: Verwarming

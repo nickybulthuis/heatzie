@@ -1,0 +1,32 @@
+"""Page definitions, separate from app.py so pages can link to each other."""
+
+from __future__ import annotations
+
+import streamlit as st
+
+from heatzie.ui.views import (
+    defrost,
+    degree_minutes,
+    energy,
+    heating_curve,
+    hot_water,
+    now,
+    registers,
+    settings,
+    sg_ready,
+)
+
+NOW = st.Page(now.render, title="Nu", icon=":material/speed:", default=True)
+SETTINGS = st.Page(settings.render, title="Instellingen", icon=":material/settings:", url_path="instellingen")
+
+PAGES = [
+    NOW,
+    st.Page(degree_minutes.render, title="Graadminuten", icon=":material/thermostat:", url_path="graadminuten"),
+    st.Page(heating_curve.render, title="Stooklijn", icon=":material/show_chart:", url_path="stooklijn"),
+    st.Page(hot_water.render, title="Boiler", icon=":material/water_drop:", url_path="boiler"),
+    st.Page(defrost.render, title="Ontdooien", icon=":material/ac_unit:", url_path="ontdooien"),
+    st.Page(sg_ready.render, title="SG Ready", icon=":material/electric_meter:", url_path="sg-ready"),
+    st.Page(energy.render, title="Energie", icon=":material/bolt:", url_path="energie"),
+    st.Page(registers.render, title="Registers", icon=":material/list_alt:", url_path="registers"),
+    SETTINGS,
+]

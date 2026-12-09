@@ -1,0 +1,30 @@
+name: Heat pump profile
+description: Support for a new heat pump, or a correction to a register
+labels: [profile]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Register addresses must come from the manufacturer's documentation or the pump's own register export.
+        A register that was read on a real installation is the most helpful thing you can share.
+  - type: input
+    id: pump
+    attributes:
+      label: Heat pump, controller, accessories and firmware
+    validations:
+      required: true
+  - type: textarea
+    id: registers
+    attributes:
+      label: Registers
+      description: Name, register type (input/holding), address, size, factor, unit, and the value you read.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Source of the addresses
+      placeholder: e.g. NIBE M12676, USB register export from the pump
+    validations:
+      required: true

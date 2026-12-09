@@ -1,0 +1,19 @@
+services:
+  heatzie:
+    # Published image; to build from this checkout instead: docker compose up --build
+    image: ghcr.io/nickybulthuis/heatzie:latest
+    build: .
+    container_name: heatzie
+    restart: unless-stopped
+    # Optional: settings can also be made on the Instellingen page.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: ${TZ:-Europe/Amsterdam}
+    ports:
+      - "8501:8501"
+    volumes:
+      - ./data:/data
+      # Writable: the Registers page saves corrections from the pump's register export here.
+      - ./profiles/user:/app/profiles/user

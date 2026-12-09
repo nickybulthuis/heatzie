@@ -1,0 +1,373 @@
+"""Simulated heat pump, so the collector and UI can be tested without a pump.
+
+The simulator answers reads at the profile's addresses, based on each
+register's ``role``. Registers without a role the simulator knows raise an
+"illegal address" error, just like a real pump that lacks the register, so the
+probe and the register page have something to show.
+
+The model is deliberately simple but behaves like a NIBE system:
+- outdoor temperature follows a daily curve on top of a slow multi-day swing,
+- degree minutes fall while the supply is below the calculated supply and
+  rise while it is above; the compressor starts at the start threshold and
+  stops when degree minutes reach 0,
+- the compressor modulates with the deficit and outdoor temperature,
+- additional heat steps in when degree minutes drop past start + difference,
+- the boiler cools and has two draw-offs a day; it is charged with priority
+  when the charge sensor drops below the start temperature; above about
+  52 °C the compressor gives up and the immersion heater finishes the charge
+  (in practice only in the low-price window, when the stop temperature is raised),
+- ice builds up on the evaporator around freezing; a defrost then runs for
+  four to six minutes, taking heat from the heating water,
+- SG Ready follows a fixed daily schedule (low price at midday, blocked
+  in the evening peak).
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import random
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime, tzinfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from heatzie.collector.decode import encode
+from heatzie.collector.drivers.base import DriverError
+from heatzie.profiles.model import Function, MergedProfile, Register
+
+STEP_S = 10.0  # integration step in simulated seconds
+
+# Roles the simulated installation does not have (no current sensors fitted),
+# so the probe shows some registers as "not found".
+ABSENT_ROLES = frozenset({"current_l1", "current_l2", "current_l3"})
+
+PRIO_OFF, PRIO_HW, PRIO_HEAT = 10, 20, 30
+COMPRESSOR_DHW_MAX = 53.0  # boiler top temperature the compressor alone can reach
+SG_NORMAL, SG_BLOCK, SG_LOW_PRICE, SG_OVERCAPACITY = 10, 20, 30, 40
+
+
+def _default_tz() -> tzinfo:
+    """Daily schedule in the same time zone as the UI (TZ, default Europe/Amsterdam)."""
+    try:
+        return ZoneInfo(os.environ.get("TZ") or "Europe/Amsterdam")
+    except (ZoneInfoNotFoundError, ValueError):
+        return ZoneInfo("Europe/Amsterdam")
+
+
+@dataclass
+class SimState:
+    sim_time: float  # simulated epoch seconds
+    outdoor: float = 5.0
+    supply: float = 30.0
+    ret: float = 27.0
+    degree_minutes: float = -30.0
+    compressor_hz: float = 0.0
+    priority: int = PRIO_OFF
+    aux_steps: int = 0
+    dhw_top: float = 49.0
+    dhw_charge: float = 47.0
+    sg_state: int = SG_NORMAL
+    compressor_starts: int = 1234
+    compressor_seconds: float = 3_500 * 3600.0
+    compressor_dhw_seconds: float = 900 * 3600.0
+    aux_seconds: float = 42 * 3600.0
+    dm_start: int = -60
+    dm_diff_aux: int = 400
+    dhw_mode: int = 1
+    ice: float = 0.0  # 0..1, ice on the evaporator; 1 triggers a defrost
+    defrosting: bool = False
+    defrost_left: float = 0.0  # seconds
+    dhw_start: dict[int, float] = field(default_factory=lambda: {0: 42.0, 1: 46.0, 2: 49.0})
+    dhw_stop: dict[int, float] = field(default_factory=lambda: {0: 48.0, 1: 50.0, 2: 53.0})
+
+    tz: tzinfo = field(default_factory=lambda: _default_tz())
+
+    @property
+    def hour(self) -> float:
+        lt = datetime.fromtimestamp(self.sim_time, self.tz)
+        return lt.hour + lt.minute / 60 + lt.second / 3600
+
+    @property
+    def supply_target(self) -> float:
+        # Simple heating curve: 20 °C supply at 20 °C outside, steeper below.
+        return max(20.0, min(50.0, 20.0 + (20.0 - self.outdoor) * 0.9))
+
+    @property
+    def electric_power_w(self) -> float:
+        compressor = 0.0 if self.compressor_hz <= 0 else 150 + self.compressor_hz / 90 * 1800
+        return 15 + compressor + self.aux_steps * 3000
+
+    @property
+    def sg_inputs(self) -> tuple[int, int]:
+        # Contacts as in NIBE menu 7.4: normal A/B open, block A closed,
+        # low price B closed, overcapacity both closed.
+        return {
+            SG_NORMAL: (0, 0),
+            SG_BLOCK: (1, 0),
+            SG_LOW_PRICE: (0, 1),
+            SG_OVERCAPACITY: (1, 1),
+        }[self.sg_state]
+
+
+class Simulation:
+    def __init__(self, start: float, speed: float = 1.0, seed: int | None = 1):
+        self.state = SimState(sim_time=start)
+        self.speed = speed
+        self._rng = random.Random(seed)
+        self._last_draw_day: dict[str, int] = {}
+        # Start with ice already on the evaporator, so a freshly started simulator
+        # shows a defrost within minutes in cold weather instead of after an hour.
+        self.state.ice = self._rng.uniform(0.85, 0.95)
+
+    def advance_to(self, sim_time: float) -> None:
+        while self.state.sim_time + STEP_S <= sim_time:
+            self.step(STEP_S)
+
+    def step(self, dt: float) -> None:
+        s = self.state
+        s.sim_time += dt
+        hour = s.hour
+
+        # Outdoor: coldest around 05:00, warmest around 15:00, a little noise.
+        # Weather changes from day to day too: a slow swing of about ±6 °C over nine days.
+        days = s.sim_time / 86400
+        s.outdoor = (
+            4.0
+            + 6.0 * math.sin(2 * math.pi * days / 9)
+            + 4.5 * math.sin(2 * math.pi * (hour - 9) / 24)
+            + self._rng.gauss(0, 0.05)
+        )
+
+        # SG Ready schedule.
+        if 12 <= hour < 15:
+            s.sg_state = SG_LOW_PRICE
+        elif 17.5 <= hour < 19:
+            s.sg_state = SG_BLOCK
+        else:
+            s.sg_state = SG_NORMAL
+
+        self._draw_off(hour)
+        s.dhw_top -= 0.4 / 3600 * dt  # standing loss
+        s.dhw_charge = s.dhw_top - 2.0
+
+        start = s.dhw_start[s.dhw_mode if s.dhw_mode in s.dhw_start else 1]
+        stop = s.dhw_stop[s.dhw_mode if s.dhw_mode in s.dhw_stop else 1]
+        if s.sg_state == SG_LOW_PRICE:
+            stop += 5  # use cheap power to heat the boiler a bit further
+
+        blocked = s.sg_state == SG_BLOCK
+        running = s.compressor_hz > 0
+
+        # A defrost runs to completion; the pump keeps its priority meanwhile.
+        if s.defrosting:
+            s.defrost_left -= dt
+            if s.defrost_left <= 0:
+                s.defrosting, s.ice = False, 0.0
+
+        # Priority decision.
+        if s.defrosting:
+            pass
+        elif s.priority == PRIO_HW:
+            if s.dhw_charge >= stop or blocked:
+                s.priority = PRIO_OFF
+        elif (s.dhw_charge < start or (s.sg_state == SG_LOW_PRICE and s.dhw_charge < stop - 4)) and not blocked:
+            s.priority = PRIO_HW
+        elif s.priority == PRIO_HEAT:
+            if s.degree_minutes >= 0 or blocked:
+                s.priority = PRIO_OFF
+        elif s.degree_minutes <= s.dm_start and not blocked:
+            s.priority = PRIO_HEAT
+
+        # Compressor frequency.
+        if s.priority == PRIO_HW:
+            target_hz = 70.0
+        elif s.priority == PRIO_HEAT:
+            target_hz = 20 + max(0.0, -s.degree_minutes) / 8 + max(0.0, 8 - s.outdoor) * 2.5
+            target_hz = max(20.0, min(90.0, target_hz))
+        else:
+            target_hz = 0.0
+        if s.defrosting:
+            target_hz = 60.0
+        if target_hz == 0:
+            s.compressor_hz = 0.0
+        else:
+            if not running:
+                s.compressor_starts += 1
+                s.compressor_hz = 20.0
+            s.compressor_hz += max(-1.0, min(1.0, target_hz - s.compressor_hz)) * dt / 10
+        if s.compressor_hz > 0:
+            s.compressor_seconds += dt
+            if s.priority == PRIO_HW:
+                s.compressor_dhw_seconds += dt
+
+        # Ice builds up on the evaporator while the compressor runs, fastest around
+        # +1..+2 °C (humid air), slower when it is colder and drier, not at all above +7 °C.
+        rate = self.ice_rate()
+        if s.compressor_hz > 0 and not s.defrosting:
+            s.ice += rate * s.compressor_hz / 60 * dt
+            if s.ice >= 1.0:
+                s.defrosting = True
+                s.defrost_left = 240 + self._rng.uniform(0, 150)
+
+        # Additional heat: only while heating, when DM pass start + difference.
+        aux_threshold = s.dm_start - s.dm_diff_aux
+        if s.priority == PRIO_HEAT and s.degree_minutes <= aux_threshold and not blocked:
+            steps = 1 + int((aux_threshold - s.degree_minutes) // 100)
+            s.aux_steps = min(3, steps)
+        elif s.priority == PRIO_HW and s.dhw_top >= COMPRESSOR_DHW_MAX - 1 and not blocked:
+            s.aux_steps = 1  # the compressor cannot get the boiler any hotter: the immersion heater finishes
+        else:
+            s.aux_steps = 0
+        if s.aux_steps:
+            s.aux_seconds += dt
+
+        # Supply temperature moves towards an equilibrium.
+        target = s.supply_target
+        if s.defrosting:
+            # Reverse cycle: heat is taken from the heating water, so the supply drops below the return.
+            eq = min(s.supply, target) - 10.0
+            delta_t = -3.0
+        elif s.priority == PRIO_HEAT:
+            capacity = 6.0 + 0.3 * s.outdoor  # less output when it is colder
+            eq = target - 3.0 + s.compressor_hz / 90 * capacity + s.aux_steps * 3.0
+            delta_t = 2.0 + 4.0 * s.compressor_hz / 90
+        elif s.priority == PRIO_HW:
+            eq = s.dhw_top + 5.0
+            delta_t = 5.0
+            compressor_rate = 0.3 * s.compressor_hz / 70 * max(0.0, (COMPRESSOR_DHW_MAX - s.dhw_top) / 4)
+            s.dhw_top += (compressor_rate + 0.15 * s.aux_steps) / 60 * dt
+        else:
+            eq = 22.0 + (target - 22.0) * 0.4
+            delta_t = 1.0
+        s.supply += (eq - s.supply) * (1 - math.exp(-dt / 300))
+        s.ret = s.supply - delta_t
+
+        # Degree minutes: integral of (supply - calculated supply) per minute,
+        # paused while making hot water.
+        if s.priority != PRIO_HW:
+            supply_for_dm = s.supply if s.priority == PRIO_HEAT else min(s.supply, target)
+            s.degree_minutes += (supply_for_dm - target) * dt / 60
+        s.degree_minutes = max(-3000.0, min(100.0, s.degree_minutes))
+
+    def ice_rate(self) -> float:
+        """Ice per second at 60 Hz; about 45 minutes of running between defrosts at the worst temperature."""
+        t = self.state.outdoor
+        if t >= 7.0:
+            return 0.0
+        severity = max(0.25, 1.0 - abs(t - 1.5) / 6.0)
+        return severity / (45 * 60)
+
+    def minutes_to_defrost(self) -> float:
+        s = self.state
+        if s.defrosting:
+            return 0.0
+        rate = self.ice_rate() * max(s.compressor_hz, 20.0) / 60
+        return min(600.0, (1.0 - s.ice) / rate / 60) if rate > 0 else 600.0
+
+    def _draw_off(self, hour: float) -> None:
+        """Showers in the morning and evening drop the boiler temperature."""
+        day = int(self.state.sim_time // 86400)
+        for name, start, drop in (("morning", 7.0, 9.0), ("evening", 20.0, 6.0)):
+            if start <= hour < start + 0.25 and self._last_draw_day.get(name) != day:
+                self._last_draw_day[name] = day
+                self.state.dhw_top -= drop
+
+    def value_for(self, role: str) -> float | None:
+        s = self.state
+        a, b = s.sg_inputs
+        values: dict[str, Callable[[], float]] = {
+            "outdoor_temp": lambda: s.outdoor,
+            "outdoor_temp_avg": lambda: 4.0,
+            "supply_temp": lambda: s.supply,
+            "supply_target": lambda: s.supply_target,
+            "return_temp": lambda: s.ret,
+            "dhw_top": lambda: s.dhw_top,
+            "dhw_charge": lambda: s.dhw_charge,
+            "degree_minutes": lambda: s.degree_minutes,
+            "dm_start_compressor": lambda: s.dm_start,
+            "dm_diff_start_aux": lambda: s.dm_diff_aux,
+            "dhw_mode": lambda: s.dhw_mode,
+            "dhw_start_low": lambda: s.dhw_start[0],
+            "dhw_start_normal": lambda: s.dhw_start[1],
+            "dhw_start_high": lambda: s.dhw_start[2],
+            "dhw_stop_low": lambda: s.dhw_stop[0],
+            "dhw_stop_normal": lambda: s.dhw_stop[1],
+            "dhw_stop_high": lambda: s.dhw_stop[2],
+            "priority": lambda: s.priority,
+            "alarm": lambda: 0,
+            "alarm_outdoor_unit": lambda: 0,
+            "compressor_hz": lambda: s.compressor_hz,
+            "compressor_hz_requested": lambda: round(s.compressor_hz),
+            "compressor_starts": lambda: s.compressor_starts,
+            "compressor_hours": lambda: int(s.compressor_seconds // 3600),
+            "compressor_hours_dhw": lambda: int(s.compressor_dhw_seconds // 3600),
+            "pump_speed": lambda: 0 if s.priority == PRIO_OFF else 40 + s.compressor_hz / 2,
+            "aux_heater": lambda: s.aux_steps,
+            "aux_blocked": lambda: 1 if s.sg_state == SG_BLOCK else 0,
+            "aux_hours": lambda: s.aux_seconds / 3600,
+            "sg_ready_state": lambda: s.sg_state,
+            "sg_ready_input_a": lambda: a,
+            "sg_ready_input_b": lambda: b,
+            "electric_power": lambda: s.electric_power_w,
+            "current_l1": lambda: s.electric_power_w / 3 / 230,
+            "current_l2": lambda: s.electric_power_w / 3 / 230,
+            "current_l3": lambda: s.electric_power_w / 3 / 230,
+            "outdoor_unit_outdoor_temp": lambda: s.outdoor + 0.3,
+            "outdoor_unit_return_temp": lambda: s.ret - 0.2,
+            "condenser_temp": lambda: s.supply + 1.0,
+            "discharge_temp": lambda: s.supply + 20 + s.compressor_hz / 3 if s.compressor_hz else s.outdoor + 5,
+            "liquid_line_temp": lambda: s.ret + 1.0,
+            "suction_gas_temp": lambda: s.outdoor - (6 if s.compressor_hz else 0),
+            "defrosting": lambda: 1 if s.defrosting else 0,
+            "time_to_defrost": lambda: round(self.minutes_to_defrost()),
+            "evaporator_temp": lambda: s.outdoor - (8 if s.compressor_hz else 0),
+        }
+        fn = values.get(role)
+        return None if fn is None else float(fn())
+
+
+class SimulatorDriver:
+    """Driver with the same interface as ModbusTcpDriver, backed by Simulation."""
+
+    name = "simulator"
+
+    def __init__(
+        self,
+        profile: MergedProfile,
+        speed: float = 1.0,
+        clock: Callable[[], float] = time.time,
+        seed: int | None = 1,
+    ):
+        self.profile = profile
+        self.speed = speed
+        self._clock = clock
+        self._real_start = clock()
+        # Start an hour earlier so values are not all at their defaults on the first read.
+        self.sim = Simulation(start=self._real_start - 3600, speed=speed, seed=seed)
+        self.sim.advance_to(self._real_start)
+        self.set_profile(profile)
+
+    def set_profile(self, profile: MergedProfile) -> None:
+        self.profile = profile
+        self._by_address: dict[tuple[Function, int], Register] = {(r.function, r.address): r for r in profile.registers}
+
+    def connect(self) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+
+    def sim_time(self) -> float:
+        return self._real_start + (self._clock() - self._real_start) * self.speed
+
+    def read(self, function: Function, address: int, count: int) -> list[int]:
+        self.sim.advance_to(self.sim_time())
+        reg = self._by_address.get((function, address))
+        if reg is None or reg.type.words != count:
+            raise DriverError(f"{function.value} {address}: illegal address (simulated)", permanent=True)
+        value = self.sim.value_for(reg.role) if reg.role and reg.role not in ABSENT_ROLES else None
+        if value is None:
+            raise DriverError(f"{function.value} {address}: illegal address (simulated)", permanent=True)
+        return encode(reg, value, self.profile.driver_options.word_order)

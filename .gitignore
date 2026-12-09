@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+*.egg-info/
+build/
+dist/
+
+# Local data and secrets
+data/
+.env
+
+# IDE
+.idea/
+.vscode/
+
+# User profile overrides are installation specific
+profiles/user/*
+!profiles/user/README.md
+
+# Local working notes, not part of the public project
+CLAUDE.md
+PLAN.md

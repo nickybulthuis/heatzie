@@ -1,0 +1,148 @@
+import pandas as pd
+import pytest
+
+from heatzie import analysis as a
+
+TZ = "Europe/Amsterdam"
+
+
+def ts(s: str) -> pd.Timestamp:
+    return pd.Timestamp(s, tz=TZ)
+
+
+def series(points: dict[str, float]) -> pd.Series:
+    return pd.Series(list(points.values()), index=pd.DatetimeIndex([ts(k) for k in points]))
+
+
+def test_step_durations_caps_gaps():
+    idx = pd.DatetimeIndex([ts("2026-01-01 10:00:00"), ts("2026-01-01 10:00:30"), ts("2026-01-01 12:00:00")])
+    d = a.step_durations(idx, max_gap_s=90)
+    assert list(d) == [30, 90, 90]  # 1.5 h gap capped; last sample gets min(typical, cap)
+
+
+def test_kwh_per_day_constant_power():
+    idx = pd.date_range(ts("2026-01-01 00:00"), periods=24 * 60, freq="60s")
+    power = pd.Series(1000.0, index=idx)  # 1 kW for a day
+    kwh = a.kwh_per_day(power, max_gap_s=120)
+    assert kwh.iloc[0] == pytest.approx(24.0)
+
+
+def test_counter_per_day():
+    c = series({"2026-01-01 08:00": 100, "2026-01-01 20:00": 104, "2026-01-02 09:00": 106, "2026-01-02 22:00": 110})
+    per_day = a.counter_per_day(c)
+    assert list(per_day) == [4, 6]
+
+
+def test_intervals_and_hours_per_state_across_midnight():
+    changes = series({"2026-01-01 22:00": 10, "2026-01-02 02:00": 30})
+    iv = a.intervals_from_changes(changes, ts("2026-01-01 00:00"), ts("2026-01-02 06:00"))
+    assert len(iv) == 2
+    hours = a.hours_per_state_per_day(iv)
+    assert hours.loc[ts("2026-01-01"), 10] == pytest.approx(2)
+    assert hours.loc[ts("2026-01-02"), 10] == pytest.approx(2)
+    assert hours.loc[ts("2026-01-02"), 30] == pytest.approx(4)
+
+
+def test_intervals_clip_to_window_start():
+    changes = series({"2025-12-31 12:00": 20, "2026-01-01 03:00": 10})
+    iv = a.intervals_from_changes(changes, ts("2026-01-01 00:00"), ts("2026-01-01 04:00"))
+    assert iv.iloc[0]["start"] == ts("2026-01-01 00:00")
+    assert (iv["end"] - iv["start"]).sum() == pd.Timedelta(hours=4)
+
+
+def test_entries_per_day_counts_hot_water_charges():
+    changes = series({"2026-01-01 06:00": 20, "2026-01-01 06:40": 30, "2026-01-01 19:00": 20, "2026-01-01 19:30": 10})
+    iv = a.intervals_from_changes(changes, ts("2026-01-01 00:00"), ts("2026-01-02 00:00"))
+    assert a.entries_per_day(iv, 20).iloc[0] == 2
+
+
+def test_where_intersect_hours():
+    prio = a.intervals_from_changes(
+        series({"2026-01-01 10:00": 20, "2026-01-01 11:00": 30}), ts("2026-01-01 00:00"), ts("2026-01-01 12:00")
+    )
+    aux = a.intervals_from_changes(
+        series({"2026-01-01 10:30": 1, "2026-01-01 10:45": 2, "2026-01-01 11:30": 0}),
+        ts("2026-01-01 00:00"),
+        ts("2026-01-01 12:00"),
+    )
+    hw = a.where(prio, lambda v: v == 20)
+    aux_on = a.where(aux, lambda v: v > 0)
+    assert len(aux_on) == 1  # 1 and 2 steps merged
+    both = a.intersect(hw, aux_on)
+    assert a.hours_per_day(both).iloc[0] == pytest.approx(0.5)
+
+
+def test_time_below():
+    s = series({"2026-01-01 10:00": -100, "2026-01-01 10:30": -50, "2026-01-01 11:00": -200, "2026-01-01 11:30": 0})
+    assert a.time_below(s, -60, max_gap_s=3600) == pytest.approx(1.0)
+
+
+def test_thin_limits_points():
+    idx = pd.date_range(ts("2026-01-01"), periods=10_000, freq="30s")
+    df = pd.DataFrame({"x": range(10_000)}, index=idx)
+    assert len(a.thin(df, 500)) <= 520
+    assert len(a.thin(df.iloc[:100], 500)) == 100
+
+
+def test_empty_inputs():
+    empty = pd.Series(dtype=float, index=pd.DatetimeIndex([], tz=TZ))
+    assert a.kwh_per_day(empty, 60).empty
+    assert a.counter_per_day(empty).empty
+    assert a.intervals_from_changes(empty, ts("2026-01-01"), ts("2026-01-02")).empty
+    assert a.hours_per_state_per_day(a.intervals_from_changes(empty, ts("2026-01-01"), ts("2026-01-02"))).empty
+
+
+def test_in_spans():
+    idx = pd.DatetimeIndex(
+        [ts("2026-01-01 09:00"), ts("2026-01-01 10:30"), ts("2026-01-01 11:00"), ts("2026-01-01 12:30")]
+    )
+    spans = pd.DataFrame(
+        {
+            "start": [ts("2026-01-01 10:00"), ts("2026-01-01 12:00")],
+            "end": [ts("2026-01-01 11:00"), ts("2026-01-01 13:00")],
+        }
+    )
+    assert list(a.in_spans(idx, spans)) == [False, True, False, True]
+    assert not a.in_spans(idx, spans.iloc[:0]).any()
+
+
+def test_curve_by_outdoor():
+    df = pd.DataFrame(
+        {
+            "outdoor": [-0.2, 0.1, 0.3, 4.9, 5.0, 5.2, 10.0],
+            "target": [38.0, 38.2, 38.4, 33.0, 33.2, 33.4, 29.0],
+            "supply": [37.0, 39.0, 38.0, 33.0, 34.0, 32.0, 29.0],
+        }
+    )
+    curve = a.curve_by_outdoor(df, "outdoor", ["target", "supply", "missing"], min_samples=2)
+    assert list(curve.index) == [0.0, 5.0]  # the single 10 °C sample is dropped
+    assert curve.loc[0.0, "target"] == pytest.approx(38.2)
+    assert curve.loc[5.0, "supply"] == pytest.approx(33.0)
+    assert list(curve["n"]) == [3, 3]
+    assert "missing" not in curve
+
+
+def test_span_minutes():
+    spans = pd.DataFrame({"start": [ts("2026-01-01 10:00")], "end": [ts("2026-01-01 10:05")]})
+    assert list(a.span_minutes(spans)) == [5.0]
+    assert a.span_minutes(spans.iloc[:0]).empty
+
+
+def test_estimate_defrosts():
+    idx = pd.date_range(ts("2026-01-01 10:00"), periods=12, freq="30s")
+    supply = [35, 35, 30, 28, 27, 33, 35, 35, 30, 35, 35, 35]
+    ret = [31, 31, 31, 31, 31, 31, 31, 31, 31, 31, 31, 31]
+    hz = [50] * 12
+    df = pd.DataFrame({"supply_temp": supply, "return_temp": ret, "compressor_hz": hz}, index=idx)
+    spans = a.estimate_defrosts(df, max_gap_s=90)
+    # Samples 2-4 form one defrost; the single sample 8 is too short to count.
+    assert len(spans) == 1
+    assert spans.iloc[0]["start"] == idx[2]
+    assert spans.iloc[0]["end"] == idx[4] + pd.Timedelta(seconds=30)
+
+
+def test_estimate_defrosts_needs_running_compressor_and_columns():
+    idx = pd.date_range(ts("2026-01-01 10:00"), periods=4, freq="30s")
+    df = pd.DataFrame({"supply_temp": [20] * 4, "return_temp": [25] * 4, "compressor_hz": [0] * 4}, index=idx)
+    assert a.estimate_defrosts(df, 90).empty
+    assert a.estimate_defrosts(df.drop(columns="compressor_hz"), 90).empty

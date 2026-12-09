@@ -1,0 +1,255 @@
+"""SQLite storage: a narrow samples table (ts, id, value) plus 5-minute aggregates.
+
+Raw samples are kept for ``raw_days``; older ones are folded into the
+``samples_5m`` table (avg/min/max per register per bucket) and deleted.
+Aggregates are kept for ``agg_days``.
+
+Averages are meaningless for states (priority, SG Ready, ...), so the
+collector also writes every change of such a register to ``changes``. That log
+is small and exact, and is kept as long as the aggregates. WAL mode lets the collector write while
+the UI reads from another process.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+import time
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+
+BUCKET_S = 300
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS samples (
+    ts    INTEGER NOT NULL,
+    id    TEXT    NOT NULL,
+    value REAL
+);
+CREATE INDEX IF NOT EXISTS samples_id_ts ON samples (id, ts);
+CREATE INDEX IF NOT EXISTS samples_ts ON samples (ts);
+
+CREATE TABLE IF NOT EXISTS samples_5m (
+    ts    INTEGER NOT NULL,
+    id    TEXT    NOT NULL,
+    avg   REAL,
+    min   REAL,
+    max   REAL,
+    n     INTEGER NOT NULL,
+    PRIMARY KEY (id, ts)
+);
+
+CREATE TABLE IF NOT EXISTS registers (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    role       TEXT,
+    function   TEXT NOT NULL,
+    address    INTEGER NOT NULL,
+    type       TEXT NOT NULL,
+    unit       TEXT,
+    status     TEXT NOT NULL,   -- found | missing | not_found | error
+    raw        TEXT,            -- JSON list of raw words
+    value      REAL,
+    error      TEXT,
+    probed_at  INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS changes (
+    ts    INTEGER NOT NULL,
+    id    TEXT    NOT NULL,
+    value REAL,
+    PRIMARY KEY (id, ts)
+);
+
+CREATE TABLE IF NOT EXISTS meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT
+);
+"""
+
+
+@dataclass(frozen=True)
+class ProbeRow:
+    id: str
+    name: str
+    role: str | None
+    function: str
+    address: int
+    type: str
+    unit: str
+    status: str
+    raw: list[int] | None
+    value: float | None
+    error: str | None
+    probed_at: int
+
+
+class Store:
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._local = threading.local()
+        with self._connect() as con:
+            con.executescript(SCHEMA)
+
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        """One connection per thread (Streamlit serves sessions from several threads), one transaction per call."""
+        con = getattr(self._local, "con", None)
+        if con is None:
+            con = sqlite3.connect(self.path, timeout=10)
+            con.execute("PRAGMA journal_mode=WAL")
+            con.execute("PRAGMA synchronous=NORMAL")
+            self._local.con = con
+        with con:
+            yield con
+
+    # --- writing ------------------------------------------------------------
+
+    def insert_samples(self, ts: int, values: Iterable[tuple[str, float | None]]) -> int:
+        rows = [(ts, rid, value) for rid, value in values]
+        with self._connect() as con:
+            con.executemany("INSERT INTO samples (ts, id, value) VALUES (?, ?, ?)", rows)
+        return len(rows)
+
+    def insert_changes(self, ts: int, values: Iterable[tuple[str, float | None]]) -> None:
+        with self._connect() as con:
+            con.executemany(
+                "INSERT OR REPLACE INTO changes (ts, id, value) VALUES (?, ?, ?)",
+                [(ts, rid, value) for rid, value in values],
+            )
+
+    def save_probe(self, rows: Iterable[ProbeRow]) -> None:
+        with self._connect() as con:
+            con.execute("DELETE FROM registers")
+            con.executemany(
+                "INSERT INTO registers VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                [
+                    (
+                        r.id,
+                        r.name,
+                        r.role,
+                        r.function,
+                        r.address,
+                        r.type,
+                        r.unit,
+                        r.status,
+                        json.dumps(r.raw) if r.raw is not None else None,
+                        r.value,
+                        r.error,
+                        r.probed_at,
+                    )
+                    for r in rows
+                ],
+            )
+
+    def set_meta(self, **items: object) -> None:
+        with self._connect() as con:
+            con.executemany(
+                "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                [(k, json.dumps(v)) for k, v in items.items()],
+            )
+
+    # --- reading ------------------------------------------------------------
+
+    def meta(self) -> dict[str, object]:
+        with self._connect() as con:
+            return {k: json.loads(v) for k, v in con.execute("SELECT key, value FROM meta")}
+
+    def probe_results(self) -> list[ProbeRow]:
+        with self._connect() as con:
+            rows = con.execute(
+                "SELECT id, name, role, function, address, type, unit, status, raw, value, error, probed_at "
+                "FROM registers ORDER BY function, address"
+            ).fetchall()
+        return [ProbeRow(*r[:8], json.loads(r[8]) if r[8] else None, *r[9:]) for r in rows]
+
+    def latest(self) -> dict[str, tuple[int, float | None]]:
+        """Most recent raw sample per register id."""
+        with self._connect() as con:
+            rows = con.execute(
+                "SELECT s.id, s.ts, s.value FROM samples s "
+                "JOIN (SELECT id, MAX(ts) AS ts FROM samples GROUP BY id) m ON m.id = s.id AND m.ts = s.ts"
+            ).fetchall()
+        return {rid: (ts, value) for rid, ts, value in rows}
+
+    def last_changes(self) -> dict[str, float | None]:
+        """Most recent logged state per register id."""
+        with self._connect() as con:
+            rows = con.execute(
+                "SELECT c.id, c.value FROM changes c "
+                "JOIN (SELECT id, MAX(ts) AS ts FROM changes GROUP BY id) m ON m.id = c.id AND m.ts = c.ts"
+            ).fetchall()
+        return dict(rows)
+
+    def changes(self, ids: list[str], since: int, until: int | None = None) -> list[tuple[int, str, float | None]]:
+        """State changes in the window, plus the last change before it (the state at ``since``)."""
+        until = until if until is not None else int(time.time()) + 1
+        rows: list[tuple[int, str, float | None]] = []
+        with self._connect() as con:
+            for rid in ids:
+                before = con.execute(
+                    "SELECT ts, id, value FROM changes WHERE id = ? AND ts < ? ORDER BY ts DESC LIMIT 1", (rid, since)
+                ).fetchone()
+                if before:
+                    rows.append(before)
+                rows += con.execute(
+                    "SELECT ts, id, value FROM changes WHERE id = ? AND ts >= ? AND ts < ? ORDER BY ts",
+                    (rid, since, until),
+                ).fetchall()
+        return sorted(rows)
+
+    def series(self, ids: list[str], since: int, until: int | None = None) -> list[tuple[int, str, float | None]]:
+        """Samples for ``ids`` between ``since`` and ``until``: aggregates where raw data is gone."""
+        if not ids:
+            return []
+        until = until if until is not None else int(time.time()) + 1
+        marks = ",".join("?" * len(ids))
+        with self._connect() as con:
+            oldest_raw = con.execute(f"SELECT MIN(ts) FROM samples WHERE id IN ({marks})", ids).fetchone()[0]
+            agg_until = min(until, oldest_raw) if oldest_raw is not None else until
+            rows = con.execute(
+                f"SELECT ts, id, avg FROM samples_5m WHERE id IN ({marks}) AND ts >= ? AND ts < ? "
+                f"UNION ALL "
+                f"SELECT ts, id, value FROM samples WHERE id IN ({marks}) AND ts >= ? AND ts < ? "
+                f"ORDER BY ts",
+                [*ids, since, agg_until, *ids, since, until],
+            ).fetchall()
+        return rows
+
+    # --- housekeeping ---------------------------------------------------------
+
+    def downsample(self, now: int | None = None, raw_days: float = 7, agg_days: float = 730) -> tuple[int, int]:
+        """Fold raw samples older than ``raw_days`` into 5-minute buckets; prune old aggregates.
+
+        Only whole buckets are folded, so a bucket is never split between tables.
+        Returns (raw rows folded, aggregate rows deleted).
+        """
+        now = int(now if now is not None else time.time())
+        cutoff = (now - int(raw_days * 86400)) // BUCKET_S * BUCKET_S
+        agg_cutoff = now - int(agg_days * 86400)
+        with self._connect() as con:
+            con.execute(
+                f"""
+                INSERT INTO samples_5m (ts, id, avg, min, max, n)
+                SELECT (ts / {BUCKET_S}) * {BUCKET_S} AS bucket, id, AVG(value), MIN(value), MAX(value), COUNT(*)
+                FROM samples WHERE ts < ? AND value IS NOT NULL GROUP BY bucket, id
+                ON CONFLICT(id, ts) DO UPDATE SET
+                    avg = (samples_5m.avg * samples_5m.n + excluded.avg * excluded.n) / (samples_5m.n + excluded.n),
+                    min = MIN(samples_5m.min, excluded.min),
+                    max = MAX(samples_5m.max, excluded.max),
+                    n   = samples_5m.n + excluded.n
+                """,
+                (cutoff,),
+            )
+            folded = con.execute("DELETE FROM samples WHERE ts < ?", (cutoff,)).rowcount
+            pruned = con.execute("DELETE FROM samples_5m WHERE ts < ?", (agg_cutoff,)).rowcount
+            # Keep the newest change per register even if it is old: it is still the current state.
+            con.execute(
+                "DELETE FROM changes WHERE ts < ? AND ts < (SELECT MAX(ts) FROM changes c WHERE c.id = changes.id)",
+                (agg_cutoff,),
+            )
+        return folded, pruned

@@ -1,0 +1,154 @@
+"""Nu: what the heat pump is doing right now, plus the last six hours."""
+
+from __future__ import annotations
+
+import base64
+import time
+
+import plotly.graph_objects as go
+import streamlit as st
+from plotly.subplots import make_subplots
+
+from heatzie import analysis as a
+from heatzie.analysis import thin
+from heatzie.ui import common as c
+from heatzie.ui.schematic import legend_html, schematic_svg
+
+SCHEMATIC_MAX_WIDTH = 900  # px
+
+ROLES_USED = (
+    "priority",
+    "compressor_hz",
+    "alarm",
+    "outdoor_temp",
+    "supply_temp",
+    "supply_target",
+    "return_temp",
+    "dhw_top",
+    "degree_minutes",
+    "aux_heater",
+    "sg_ready_state",
+    "electric_power",
+)
+
+
+def render() -> None:
+    st.header("Nu")
+    live()
+
+
+@st.fragment(run_every=c.refresh_s())
+def live() -> None:
+    if not c.collector_status():
+        return
+    data = c.Data.load()
+
+    for role in ("alarm", "alarm_outdoor_unit"):
+        value = data.value(role)
+        if value:
+            st.error(f"{c.ROLES[role]}: {int(value)}. Zie het display van de pomp voor de omschrijving.")
+
+    st.subheader(status_line(data))
+
+    col = st.columns(4)
+    supply, target, ret = data.value("supply_temp"), data.value("supply_target"), data.value("return_temp")
+    col[0].metric(data.label("outdoor_temp", "Buiten"), data.text("outdoor_temp"))
+    col[1].metric(
+        data.label("supply_temp", "Aanvoer"),
+        data.text("supply_temp"),
+        delta=None
+        if supply is None or target is None
+        else f"{c.nl(supply - target, sign=True)} °C t.o.v. doel {c.nl(target)} °C",
+        delta_color="off",
+        delta_arrow="off",
+    )
+    col[2].metric(
+        data.label("return_temp", "Retour"),
+        data.text("return_temp"),
+        delta=None if supply is None or ret is None else f"ΔT {c.nl(supply - ret)} °C",
+        delta_color="off",
+        delta_arrow="off",
+    )
+    col[3].metric(data.label("dhw_top", "Boiler boven"), data.text("dhw_top"))
+
+    col = st.columns(4)
+    col[0].metric("Graadminuten", data.text("degree_minutes"))
+    col[1].metric(data.label("compressor_hz", "Compressor"), data.text("compressor_hz"))
+    aux = data.value("aux_heater")
+    col[2].metric("Bijverwarming", "–" if aux is None else ("uit" if aux == 0 else f"{int(aux)} trap(pen)"))
+    col[3].metric("Elektrisch vermogen", data.text("electric_power"))
+
+    # As an <img>: st.html strips inline SVG. The drawing starts at 520 px and grows to the maximum; the
+    # two-column legend sits beside it and wraps below when the page is too narrow for both.
+    svg = base64.b64encode(schematic_svg(data).encode()).decode()
+    st.html(
+        '<div style="display:flex;flex-wrap:wrap;align-items:flex-start;gap:20px 28px">'
+        f'<img src="data:image/svg+xml;base64,{svg}" alt="Schema van de installatie" '
+        f'style="flex:1 1 520px;min-width:0;max-width:{SCHEMATIC_MAX_WIDTH}px;height:auto">'
+        f'<div style="flex:0 1 400px">{legend_html(data)}</div>'
+        "</div>"
+    )
+
+    since = int(time.time() - 6 * 3600)
+    df = thin(data.series(["supply_temp", "supply_target", "return_temp", "outdoor_temp", "compressor_hz"], since))
+    if not df.empty:
+        fig = chart(df, data)
+        if data.has("defrosting"):
+            start = df.index[0]
+            iv = a.intervals_from_changes(data.changes("defrosting", since), start, df.index[-1])
+            c.shade(fig, a.where(iv, lambda v: v >= 1), c.COLORS["defrost"], "ontdooien", opacity=0.25, row=1, col=1)
+        c.show(fig)
+    c.missing_note(data, *ROLES_USED)
+
+
+def status_line(data: c.Data) -> str:
+    parts = []
+    priority = data.reg("priority")
+    if priority is not None and data.value("priority") is not None:
+        parts.append(c.fmt(data.value("priority"), priority))
+    hz = data.value("compressor_hz")
+    if hz is not None:
+        parts.append(f"compressor {hz:.0f} Hz" if hz > 0 else "compressor uit")
+    if data.value("defrosting"):
+        parts.append("ontdooien")
+    aux = data.value("aux_heater")
+    if aux:
+        parts.append("bijverwarming aan")
+    sg = data.value("sg_ready_state")
+    if sg is not None:
+        parts.append(f"SG Ready: {data.text('sg_ready_state')}")
+    return " · ".join(parts) or "Status onbekend"
+
+
+def chart(df, data: c.Data) -> go.Figure:
+    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.72, 0.28], vertical_spacing=0.04)
+    lines = [
+        ("supply_temp", "Aanvoer", c.COLORS["supply"], None),
+        ("supply_target", "Berekende aanvoer", c.COLORS["target"], "dash"),
+        ("return_temp", "Retour", c.COLORS["return"], None),
+        ("outdoor_temp", "Buiten", c.COLORS["outdoor"], None),
+    ]
+    for role, name, color, dash in lines:
+        if role in df:
+            fig.add_trace(
+                go.Scatter(
+                    x=df.index, y=df[role], name=data.label(role, name), line=dict(color=color, dash=dash, width=2)
+                ),
+                1,
+                1,
+            )
+    if "compressor_hz" in df:
+        fig.add_trace(
+            go.Scatter(
+                x=df.index,
+                y=df["compressor_hz"],
+                name="Compressor (Hz)",
+                line=dict(color=c.COLORS["hz"], shape="hv"),
+                fill="tozeroy",
+            ),
+            2,
+            1,
+        )
+    fig.update_yaxes(title_text="°C", row=1, col=1)
+    fig.update_yaxes(title_text="Hz", row=2, col=1, rangemode="tozero")
+    return c.layout(fig, height=460, title="Laatste 6 uur")

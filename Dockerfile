@@ -1,0 +1,32 @@
+# syntax=docker/dockerfile:1
+FROM python:3.12-slim AS build
+COPY --from=ghcr.io/astral-sh/uv:0.13.5 /uv /bin/uv
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
+WORKDIR /app
+COPY pyproject.toml uv.lock README.md LICENSE ./
+RUN uv sync --frozen --no-dev --no-install-project
+COPY src ./src
+RUN uv sync --frozen --no-dev --no-editable
+# Drop what a running app never needs: the libraries' own test suites, C/Cython sources
+# and headers. Roughly 150 MB less; the CI smoke test checks the app still starts.
+RUN find .venv -depth -type d -name tests -exec rm -rf {} + \
+ && rm -rf .venv/lib/python3.12/site-packages/pyarrow/include .venv/lib/python3.12/site-packages/pyarrow/src \
+ && find .venv \( -name '*.pyx' -o -name '*.pxd' -o -name '*.pxi' -o -name '*.h' -o -name '*.cpp' \) -delete
+
+FROM python:3.12-slim
+RUN useradd --create-home --uid 1000 heatzie
+WORKDIR /app
+COPY --from=build /app/.venv /app/.venv
+COPY profiles ./profiles
+ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONUNBUFFERED=1 \
+    HEATZIE_DATA_DIR=/data \
+    HEATZIE_PROFILE_DIR=/app/profiles
+RUN mkdir -p /data && chown heatzie /data
+USER heatzie
+VOLUME ["/data"]
+EXPOSE 8501
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health')" || exit 1
+ENTRYPOINT ["heatzie"]
+CMD ["run"]
