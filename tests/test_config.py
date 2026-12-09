@@ -88,3 +88,28 @@ def test_version_from_build(monkeypatch):
     assert version() == "edge (abcdef0)"
     monkeypatch.setenv("HEATZIE_VERSION", "dev")
     assert version()[0].isdigit()  # falls back to the installed package version
+
+
+def test_rejected_settings_are_logged_with_traceback(tmp_path, caplog):
+    base = env(tmp_path, HEATZIE_SIMULATE="true")
+    collector = build(Settings.from_env(base))
+    collector._env = base
+    save_ui_settings(tmp_path, {"HEATZIE_PROFILES": "nibe/does_not_exist"})
+    collector.apply_settings()
+    (record,) = [r for r in caplog.records if r.message.startswith("new settings not applied")]
+    assert record.levelname == "ERROR"
+    assert record.exc_info is not None
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [(None, None), ("", None), ("0", None), ("502", 502), ("502.9", 502), ("1e3", 1000)],
+)
+def test_optional_port(tmp_path, raw, expected):
+    values = {"HEATZIE_DATA_DIR": str(tmp_path)} | ({"NIBE_PORT": raw} if raw is not None else {})
+    assert Settings.from_env(values).nibe_port == expected
+
+
+def test_optional_port_must_be_a_number(tmp_path):
+    with pytest.raises(ConfigError, match="NIBE_PORT"):
+        Settings.from_env({"HEATZIE_DATA_DIR": str(tmp_path), "NIBE_PORT": "abc"})

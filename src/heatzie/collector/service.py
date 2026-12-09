@@ -10,7 +10,9 @@ the collector waits for settings instead of exiting.
 
 from __future__ import annotations
 
+import contextlib
 import logging
+import sqlite3
 import threading
 import time
 
@@ -50,6 +52,12 @@ def make_driver(settings: Settings, profile: MergedProfile) -> Driver:
     return ModbusTcpDriver(settings.nibe_host, options)  # type: ignore[arg-type]
 
 
+def _newer(meta: dict[str, object], key: str, since: float) -> bool:
+    """Whether the UI set meta ``key`` to a timestamp after ``since``."""
+    value = meta.get(key)
+    return isinstance(value, (int, float)) and value > since
+
+
 class Collector:
     def __init__(
         self,
@@ -73,8 +81,13 @@ class Collector:
         saved = store.meta().get("settings_saved_at")
         self._settings_applied = saved if isinstance(saved, (int, float)) else 0.0
 
+    def _require_driver(self) -> Driver:
+        if self.driver is None:
+            raise RuntimeError("no driver: nothing configured to read from")
+        return self.driver
+
     def run_probe(self) -> None:
-        rows = probe(self.driver, self.profile)
+        rows = probe(self._require_driver(), self.profile)
         self.store.save_probe(rows)
         # Keep "missing" (sensor not connected) and transient errors in the poll list;
         # only registers the device rejects are dropped.
@@ -85,31 +98,34 @@ class Collector:
         self._last_probe = time.time()
         self.store.set_meta(probe_at=int(self._last_probe), probe_found=found, probe_total=len(rows))
 
+    def reload_requested(self) -> bool:
+        """The UI saved a user profile and set meta 'profile_reload_requested' to a timestamp."""
+        return _newer(self.store.meta(), "profile_reload_requested", self._last_probe)
+
     def probe_requested(self) -> bool:
         """The UI asks for a new probe by setting meta 'probe_requested' to a timestamp.
 
-        'profile_reload_requested' (after the UI saved a user profile) reloads the profiles first."""
+        A profile reload request also asks for a probe, of the reloaded profile."""
         meta = self.store.meta()
-        reload = meta.get("profile_reload_requested")
-        if isinstance(reload, (int, float)) and reload > self._last_probe:
-            self.reload_profile()
-            return True
-        requested = meta.get("probe_requested")
-        return isinstance(requested, (int, float)) and requested > self._last_probe
-
-    def _requested(self, key: str, since: float) -> bool:
-        value = self.store.meta().get(key)
-        return isinstance(value, (int, float)) and value > since
+        return _newer(meta, "probe_requested", self._last_probe) or _newer(
+            meta, "profile_reload_requested", self._last_probe
+        )
 
     def settings_changed(self) -> bool:
-        return self._requested("settings_saved_at", self._settings_applied)
+        return _newer(self.store.meta(), "settings_saved_at", self._settings_applied)
 
     def pending(self) -> bool:
-        """Something the UI asked for, so a wait should end early."""
+        """Something the UI asked for, so a wait should end early. Called every second while waiting.
+
+        A locked database counts as nothing pending: the next tick asks again."""
+        try:
+            meta = self.store.meta()
+        except sqlite3.Error:
+            return False
         return (
-            self.settings_changed()
-            or self._requested("probe_requested", self._last_probe)
-            or self._requested("profile_reload_requested", self._last_probe)
+            _newer(meta, "settings_saved_at", self._settings_applied)
+            or _newer(meta, "probe_requested", self._last_probe)
+            or _newer(meta, "profile_reload_requested", self._last_probe)
         )
 
     def apply_settings(self) -> None:
@@ -121,7 +137,7 @@ class Collector:
             settings = Settings.from_env(self._env)
             profile = load_profiles(settings.profiles, settings.profile_dir)
         except Exception as exc:  # keep the old connection; the UI shows the error
-            log.error("new settings not applied: %s", exc)
+            log.exception("new settings not applied: %s", exc)
             self.store.set_meta(settings_error=str(exc))
             return
         if self.driver is not None:
@@ -153,7 +169,7 @@ class Collector:
         try:
             profile = load_profiles(self.settings.profiles, self.settings.profile_dir)
         except Exception as exc:  # keep running on the old profile; the UI shows the error
-            log.error("profile reload failed: %s", exc)
+            log.exception("profile reload failed: %s", exc)
             self.store.set_meta(profile_error=str(exc))
             return
         self.profile = profile
@@ -168,7 +184,7 @@ class Collector:
         errors = 0
         for reg in self.active:
             try:
-                _, decoded = read_register(self.driver, self.profile, reg)
+                _, decoded = read_register(self._require_driver(), self.profile, reg)
                 values.append((reg.id, decoded.value))
             except DriverError as exc:
                 errors += 1
@@ -210,14 +226,16 @@ class Collector:
         )
         backoff = 5.0
         while not self._stop.is_set():
-            if self.settings_changed():
-                self.apply_settings()
-                backoff = 5.0
-            if self.driver is None:
-                self.store.set_meta(status=NOT_CONFIGURED)
-                self._pause(60)
-                continue
             try:
+                if self.settings_changed():
+                    self.apply_settings()
+                    backoff = 5.0
+                if self.driver is None:
+                    self.store.set_meta(status=NOT_CONFIGURED)
+                    self._pause(60)
+                    continue
+                if self.reload_requested():
+                    self.reload_profile()
                 if not self.active or self._failed_polls >= REPROBE_AFTER_FAILED_POLLS or self.probe_requested():
                     self.driver.connect()
                     self.run_probe()
@@ -227,14 +245,23 @@ class Collector:
                 self.housekeeping(time.time())
                 backoff = 5.0
                 self._pause(max(0.0, self.settings.poll_interval - (time.monotonic() - started)))
-            except DriverError as exc:
-                log.warning("%s; retrying in %.0f s", exc, backoff)
-                self.store.set_meta(status=f"error: {exc}")
-                self.driver.close()
-                self._pause(backoff)
+            except Exception as exc:  # a bug or a locked database must not stop collecting either
+                if isinstance(exc, DriverError):
+                    log.warning("%s; retrying in %.0f s", exc, backoff)
+                else:
+                    log.exception("collector error; retrying in %.0f s", backoff)
+                self._recover(exc, backoff)
                 backoff = min(backoff * 2, 300.0)
         if self.driver is not None:
             self.driver.close()
+
+    def _recover(self, exc: Exception, backoff: float) -> None:
+        """Report the error, drop the connection and wait before the next attempt."""
+        with contextlib.suppress(sqlite3.Error):  # the database may be the problem
+            self.store.set_meta(status=f"error: {exc}")
+        if self.driver is not None:
+            self.driver.close()
+        self._pause(backoff)
 
     def stop(self) -> None:
         self._stop.set()

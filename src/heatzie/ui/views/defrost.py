@@ -70,7 +70,9 @@ def live(since: int, exact: bool) -> None:
 
     aux = aux_spans(data, since) if data.has("aux_heater") else None
     around = a.aux_around_defrosts(spans, aux, AFTER_MIN) if aux is not None else None
-    with_elk = (around["aux_during"] + around["aux_after"] > 0) if around is not None else None
+    with_elk: pd.Series | None = None
+    if around is not None:
+        with_elk = around["aux_during"] + around["aux_after"] > 0
 
     col = st.columns(5)
     if exact:
@@ -82,7 +84,7 @@ def live(since: int, exact: bool) -> None:
         "–" if minutes.empty else f"{minutes.mean():.1f} min".replace(".", ","),
         help="Over de gekozen periode",
     )
-    if around is not None:
+    if around is not None and with_elk is not None:
         elk_minutes = float(around["aux_during"].sum() + around["aux_after"].sum())
         col[3].metric(
             "Met bijverwarming",

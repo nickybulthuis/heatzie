@@ -17,6 +17,19 @@ def test_insert_and_latest(store):
     assert store.latest() == {"a": (130, 1.5), "b": (130, None)}
 
 
+def test_latest_per_id_even_when_an_id_stopped_answering(store):
+    for ts in range(0, 600, 30):
+        store.insert_samples(ts, [("a", ts / 10), ("c", -ts)])
+    store.insert_samples(10, [("b", 7.0)])  # polled once, long ago
+    store.insert_samples(5, [("a", 99.0)])  # out of order: not the latest
+    assert store.latest() == {"a": (570, 57.0), "b": (10, 7.0), "c": (570, -570.0)}
+    assert Store(store.path).latest() == store.latest()
+
+
+def test_latest_on_empty_store(store):
+    assert store.latest() == {}
+
+
 def test_meta_roundtrip(store):
     store.set_meta(status="ok", n=3)
     store.set_meta(status="error")

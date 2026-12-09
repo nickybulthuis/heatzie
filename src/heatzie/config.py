@@ -102,7 +102,10 @@ class Settings:
                 raise ConfigError(f"{key} must be a number, got {env[key]!r}") from exc
 
         def optional_int(key: str) -> int | None:
-            return int(num(key, 0)) or None if env.get(key) else None
+            """Unset, empty and 0 all mean "use the profile's value"."""
+            if not env.get(key):
+                return None
+            return int(num(key, 0)) or None
 
         settings = cls(
             nibe_host=(env.get("NIBE_HOST") or "").strip() or None,

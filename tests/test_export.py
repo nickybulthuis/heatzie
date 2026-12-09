@@ -171,3 +171,35 @@ def test_override_yaml_merges_into_profile(tmp_path):
     assert added[0].role == "heating_curve"
     # BT1 average (input 37) is not in this small export: it must not be moved onto BT1 itself.
     assert regs["bt1_outdoor_avg"].address == 37 and not regs["bt1_outdoor_avg"].verified
+
+
+def test_cli_write_keeps_previous_override_when_result_does_not_load(tmp_path, monkeypatch):
+    """Moving 'a' onto the address of 'b' (absent from the export) gives an address conflict."""
+    from heatzie.cli import main
+
+    vendor = tmp_path / "profiles" / "t"
+    vendor.mkdir(parents=True)
+    (vendor / "p.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "profile": {"id": "t/p", "name": "p", "driver": "modbus_tcp"},
+                "registers": [reg("a", "A (BT1)", 1), reg("b", "B (BT2)", 2)],
+            },
+            allow_unicode=True,
+        ),
+        encoding="utf-8",
+    )
+    user = tmp_path / "profiles" / "user"
+    user.mkdir()
+    target = user / "register_export.yaml"
+    previous = "profile: {id: user/register_export, name: old}\nregisters: []\n"
+    target.write_text(previous, encoding="utf-8")
+    export = tmp_path / "export.txt"
+    export.write_text(f"{HEADER}\nOutdoor (BT1)\tMODBUS_INPUT_REGISTER\t2\t10\t°C\ts16\t0\t0\t0\n", encoding="utf-8")
+    monkeypatch.setenv("HEATZIE_PROFILE_DIR", str(tmp_path / "profiles"))
+    monkeypatch.setenv("HEATZIE_PROFILES", "t/p")
+    monkeypatch.setenv("HEATZIE_DATA_DIR", str(tmp_path / "data"))
+
+    assert main(["compare-export", str(export), "--write"]) == 2
+    assert target.read_text(encoding="utf-8") == previous
+    load_profiles(["t/p"], tmp_path / "profiles")  # still loads

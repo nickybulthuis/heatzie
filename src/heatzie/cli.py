@@ -85,7 +85,7 @@ def cmd_simulate_history(settings: Settings, args: argparse.Namespace) -> int:
 
 
 def cmd_compare_export(settings: Settings, args: argparse.Namespace) -> int:
-    from heatzie.profiles.export import ExportError, compare, override_yaml, parse_export
+    from heatzie.profiles.export import ExportError, compare, override_yaml, parse_export, write_override
 
     try:
         rows = parse_export(Path(args.file).read_bytes())
@@ -101,9 +101,7 @@ def cmd_compare_export(settings: Settings, args: argparse.Namespace) -> int:
     print(f"\n{len(rows)} registers in export; {len(proposed)} of {len(comparisons)} profile registers can be applied.")
     if args.write:
         target = settings.profile_dir / "user" / "register_export.yaml"
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(override_yaml(proposed), encoding="utf-8")
-        load_profiles(settings.profiles, settings.profile_dir)  # make sure the result still loads
+        write_override(target, override_yaml(proposed), settings.profiles, settings.profile_dir)
         print(f"Wrote {target}")
     return 0
 
