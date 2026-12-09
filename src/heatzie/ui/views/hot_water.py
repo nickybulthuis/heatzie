@@ -9,9 +9,11 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from heatzie import analysis as a
+from heatzie import events as ev
 from heatzie.ui import common as c
 
-PRIO_HOT_WATER = 20  # NIBE priority value for hot water
+PRIO_HOT_WATER = ev.PRIO_HOT_WATER
+STOP_MARGIN_K = 0.5  # a charge reached its stop temperature when it came this close
 MODE_SUFFIX = {0: "low", 1: "normal", 2: "high"}  # hot water mode -> start/stop role suffix
 
 
@@ -119,4 +121,58 @@ def live(since: int) -> None:
                     fig = go.Figure(go.Bar(x=days, y=per_day["ELK (min)"], marker_color=c.COLORS["aux"]))
                     fig.update_yaxes(title_text="minuten", rangemode="tozero")
                     c.show(c.layout(fig, height=280, title="ELK tijdens warm water per dag"))
-    c.missing_note(data, "dhw_top", "dhw_charge", "dhw_mode", "priority", "aux_heater")
+    charges(data, since, stop_t)
+    c.missing_note(data, "dhw_top", "dhw_charge", "dhw_mode", "priority", "aux_heater", "electric_power")
+
+
+def charges(data: c.Data, since: int, stop_t: float | None) -> None:
+    """One row per hot water charge: how far, how long, how much electricity, and whether the ELK helped."""
+    if not data.has("priority"):
+        return
+    df = data.events(ev.DHW_CHARGE, since)
+    if df.empty:
+        return
+    st.subheader("Ladingen")
+    df = df.assign(rise=df["top_end"] - df["top_start"])
+    has_kwh = df["kwh"].notna().any() and data.has("electric_power")
+    col = st.columns(4)
+    col[0].metric("Gemiddelde duur", f"{c.nl(df['minutes'].mean(), 0)} min", help="Over de gekozen periode")
+    col[1].metric("Gemiddelde opwarming", f"{c.nl(df['rise'].mean())} K", help="Boiler boven, voor en na de lading")
+    if has_kwh:
+        col[2].metric("Gemiddeld per lading", f"{c.nl(df['kwh'].mean(), 2)} kWh")
+        per_k = df["kwh"].sum() / df["rise"][df["rise"] > 0].sum() if (df["rise"] > 0).any() else None
+        col[3].metric(
+            "Per graad opwarming",
+            "–" if per_k is None else f"{c.nl(per_k, 2)} kWh/K",
+            help="Elektra per graad dat de boiler opwarmde; hoger betekent een duurdere lading (ELK, hoge temperatuur)",
+        )
+    reached = None
+    if stop_t is not None and df["charge_max"].notna().any():
+        reached = df["charge_max"] >= stop_t - STOP_MARGIN_K
+    table = pd.DataFrame(
+        {
+            "Start": df["start"].dt.strftime("%d-%m %H:%M"),
+            "Duur (min)": df["minutes"].round(0),
+            "Boiler voor (°C)": df["top_start"].round(1),
+            "Boiler na (°C)": df["top_end"].round(1),
+            "Opwarming (K)": df["rise"].round(1),
+            "Laad max (°C)": df["charge_max"].round(1),
+            "Max Hz": df["max_hz"].round(0),
+            "kWh": df["kwh"].round(2) if has_kwh else None,
+            "ELK (min)": df["aux_minutes"].round(0),
+            "Stop gehaald": reached,
+        }
+    )
+    table = table.dropna(axis=1, how="all").iloc[::-1]
+    st.dataframe(table, hide_index=True, width="stretch", height=min(400, 38 + 35 * len(table)))
+    st.caption(
+        "Boiler voor en na: de eerste en laatste meting van boiler boven tijdens de lading. "
+        + (
+            f"'Stop gehaald': de laadtemperatuur kwam tot op {c.nl(STOP_MARGIN_K)} K van de huidige stoptemperatuur "
+            f"({c.nl(stop_t)} °C); een lading die eerder stopte, is bijvoorbeeld afgebroken door SG Ready of "
+            "verwarmingsvraag. "
+            if reached is not None
+            else ""
+        )
+        + "Ladingen met ELK-minuten kosten veel meer elektra per graad."
+    )

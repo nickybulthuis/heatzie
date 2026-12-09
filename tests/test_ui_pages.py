@@ -152,3 +152,11 @@ def test_flow_page_shows_delta_t(filled, monkeypatch):
     metrics = {m.label: m.value for m in at.metric}
     assert metrics["ΔT nu"].endswith(" K")
     assert "Mediaan ΔT verwarming" in metrics or "Mediaan ΔT warm water" in metrics
+
+
+def test_hot_water_page_lists_charges(filled, monkeypatch):
+    at = run_view("hot_water", filled, monkeypatch)
+    assert "Ladingen" in [h.value for h in at.subheader]
+    table = at.dataframe[0].value
+    assert len(table) > 0
+    assert (table["Boiler na (°C)"] > table["Boiler voor (°C)"]).all()
