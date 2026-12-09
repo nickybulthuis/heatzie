@@ -14,10 +14,12 @@ import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
+from heatzie import analysis as a
 from heatzie import events as ev
 from heatzie.ui import common as c
 
 SHORT_RUN_MIN = 10  # runs shorter than this count as short cycling
+LIMIT_HZ = 5  # actual this far below requested counts as limited
 
 
 def render() -> None:
@@ -46,7 +48,8 @@ def live(since: int) -> None:
         per_day(runs)
         by_outdoor(runs)
         length_histogram(runs)
-    c.missing_note(data, "compressor_hz", "priority", "outdoor_temp", "electric_power")
+    requested_vs_actual(data, since)
+    c.missing_note(data, "compressor_hz", "compressor_hz_requested", "priority", "outdoor_temp", "electric_power")
 
 
 def with_cycle_columns(runs: pd.DataFrame) -> pd.DataFrame:
@@ -171,4 +174,57 @@ def length_histogram(runs: pd.DataFrame) -> None:
         "Warmwaterladingen zijn vanzelf langere runs. Veel korte verwarmingsruns bij zacht weer betekenen dat de "
         "pomp op zijn laagste frequentie nog te veel levert; een hogere startdrempel voor graadminuten of een lagere "
         "stooklijn kan dan helpen."
+    )
+
+
+def requested_vs_actual(data: c.Data, since: int) -> None:
+    """The frequency the controller asks for against what the compressor runs at.
+
+    A lasting gap means something limits the compressor: the start-up ramp, a
+    power or current limit, SG Ready blocking, or protection of the outdoor unit."""
+    if not data.has("compressor_hz_requested"):
+        return
+    since = max(since, int(time.time() - 7 * 86400))  # a detail chart: at most a week
+    df = data.series(["compressor_hz", "compressor_hz_requested"], since)
+    if df.empty or "compressor_hz" not in df:
+        return
+    st.subheader("Gevraagd tegenover werkelijk")
+    gap = df["compressor_hz_requested"] - df["compressor_hz"]
+    steps = a.step_durations(df.index, c.max_gap_s())
+    asked = df["compressor_hz_requested"] > 0
+    limited = asked & (gap > LIMIT_HZ)
+    col = st.columns(3)
+    col[0].metric(data.label("compressor_hz_requested", "Gevraagd"), data.text("compressor_hz_requested"))
+    col[1].metric(data.label("compressor_hz", "Werkelijk"), data.text("compressor_hz"))
+    asked_h = float(steps[asked].sum() / a.HOUR)
+    col[2].metric(
+        f"Meer dan {LIMIT_HZ} Hz onder gevraagd",
+        "–" if asked_h == 0 else f"{steps[limited].sum() / a.HOUR / asked_h * 100:.0f}%",
+        help="Aandeel van de tijd dat er om de compressor gevraagd werd, in de getoonde periode (hoogstens 7 dagen)",
+    )
+    df = a.thin(df)
+    fig = go.Figure()
+    fig.add_trace(
+        go.Scatter(
+            x=df.index,
+            y=df["compressor_hz_requested"],
+            name=data.label("compressor_hz_requested", "Gevraagd"),
+            line=dict(color=c.COLORS["target"], dash="dot", shape="hv"),
+        )
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=df.index,
+            y=df["compressor_hz"],
+            name=data.label("compressor_hz", "Werkelijk"),
+            line=dict(color=c.COLORS["hz"], shape="hv"),
+            fill="tozeroy",
+        )
+    )
+    fig.update_yaxes(title_text="Hz", rangemode="tozero")
+    c.show(c.layout(fig, height=320))
+    st.caption(
+        "Na een start loopt de compressor rustig op naar de gevraagde frequentie; dat is normaal. Blijft de "
+        "werkelijke frequentie langer onder de gevraagde, dan begrenst iets de compressor, bijvoorbeeld een "
+        "stroomlimiet, SG Ready-blokkering of de beveiliging van het buitendeel."
     )

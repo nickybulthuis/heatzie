@@ -65,6 +65,7 @@ class SimState:
     ret: float = 27.0
     degree_minutes: float = -30.0
     compressor_hz: float = 0.0
+    requested_hz: float = 0.0  # what the controller asks; the compressor ramps towards it
     priority: int = PRIO_OFF
     aux_steps: int = 0
     dhw_top: float = 49.0
@@ -191,6 +192,7 @@ class Simulation:
             target_hz = 0.0
         if s.defrosting:
             target_hz = 60.0
+        s.requested_hz = target_hz
         if target_hz == 0:
             s.compressor_hz = 0.0
         else:
@@ -302,7 +304,7 @@ class Simulation:
             "alarm": lambda: 0,
             "alarm_outdoor_unit": lambda: 0,
             "compressor_hz": lambda: s.compressor_hz,
-            "compressor_hz_requested": lambda: round(s.compressor_hz),
+            "compressor_hz_requested": lambda: round(s.requested_hz),
             "compressor_starts": lambda: s.compressor_starts,
             "compressor_hours": lambda: int(s.compressor_seconds // 3600),
             "compressor_hours_dhw": lambda: int(s.compressor_dhw_seconds // 3600),
