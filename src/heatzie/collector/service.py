@@ -98,15 +98,18 @@ class Collector:
         self._last_probe = time.time()
         self.store.set_meta(probe_at=int(self._last_probe), probe_found=found, probe_total=len(rows))
 
+    def reload_requested(self) -> bool:
+        """The UI saved a user profile and set meta 'profile_reload_requested' to a timestamp."""
+        return _newer(self.store.meta(), "profile_reload_requested", self._last_probe)
+
     def probe_requested(self) -> bool:
         """The UI asks for a new probe by setting meta 'probe_requested' to a timestamp.
 
-        'profile_reload_requested' (after the UI saved a user profile) reloads the profiles first."""
+        A profile reload request also asks for a probe, of the reloaded profile."""
         meta = self.store.meta()
-        if _newer(meta, "profile_reload_requested", self._last_probe):
-            self.reload_profile()
-            return True
-        return _newer(meta, "probe_requested", self._last_probe)
+        return _newer(meta, "probe_requested", self._last_probe) or _newer(
+            meta, "profile_reload_requested", self._last_probe
+        )
 
     def settings_changed(self) -> bool:
         return _newer(self.store.meta(), "settings_saved_at", self._settings_applied)
@@ -231,6 +234,8 @@ class Collector:
                     self.store.set_meta(status=NOT_CONFIGURED)
                     self._pause(60)
                     continue
+                if self.reload_requested():
+                    self.reload_profile()
                 if not self.active or self._failed_polls >= REPROBE_AFTER_FAILED_POLLS or self.probe_requested():
                     self.driver.connect()
                     self.run_probe()

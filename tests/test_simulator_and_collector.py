@@ -158,9 +158,12 @@ def test_profile_reload_request(tmp_path):
         )
     )
     store.set_meta(profile_reload_requested=collector._last_probe + 1)
+    assert collector.reload_requested()
     assert collector.probe_requested()
+    assert "bt63_add_supply" in collector.profile.by_id()  # asking does not reload
+    collector._pause = lambda seconds: collector.stop()  # one loop iteration
+    collector.run()
     assert "bt63_add_supply" not in collector.profile.by_id()
-    collector.run_probe()
     assert "bt63_add_supply" not in {r.id for r in store.probe_results()}
 
 
