@@ -14,6 +14,7 @@ VIEWS = [
     "now",
     "degree_minutes",
     "compressor",
+    "flow",
     "heating_curve",
     "hot_water",
     "defrost",
@@ -143,3 +144,10 @@ def test_compressor_page_shows_runs(filled, monkeypatch):
     # The simulated weather decides how many runs there are today; there are always some in three days.
     assert "Starts vandaag" in metrics
     assert metrics["Mediaan run"].endswith("min")
+
+
+def test_flow_page_shows_delta_t(filled, monkeypatch):
+    at = run_view("flow", filled, monkeypatch)
+    metrics = {m.label: m.value for m in at.metric}
+    assert metrics["ΔT nu"].endswith(" K")
+    assert "Mediaan ΔT verwarming" in metrics or "Mediaan ΔT warm water" in metrics
