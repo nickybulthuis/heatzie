@@ -5,6 +5,7 @@ from __future__ import annotations
 import streamlit as st
 
 from heatzie.ui.views import (
+    compressor,
     defrost,
     degree_minutes,
     energy,
@@ -22,6 +23,7 @@ SETTINGS = st.Page(settings.render, title="Instellingen", icon=":material/settin
 PAGES = [
     NOW,
     st.Page(degree_minutes.render, title="Graadminuten", icon=":material/thermostat:", url_path="graadminuten"),
+    st.Page(compressor.render, title="Compressor", icon=":material/cycle:", url_path="compressor"),
     st.Page(heating_curve.render, title="Stooklijn", icon=":material/show_chart:", url_path="stooklijn"),
     st.Page(hot_water.render, title="Boiler", icon=":material/water_drop:", url_path="boiler"),
     st.Page(defrost.render, title="Ontdooien", icon=":material/ac_unit:", url_path="ontdooien"),

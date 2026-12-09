@@ -13,6 +13,7 @@ PROFILE_DIR = Path(__file__).resolve().parents[1] / "profiles"
 VIEWS = [
     "now",
     "degree_minutes",
+    "compressor",
     "heating_curve",
     "hot_water",
     "defrost",
@@ -134,3 +135,11 @@ def test_settings_page_requires_address_for_pump(tmp_path, monkeypatch):
     at.button[0].click()
     at.run()
     assert at.error and not (tmp_path / "settings.json").exists()
+
+
+def test_compressor_page_shows_runs(filled, monkeypatch):
+    at = run_view("compressor", filled, monkeypatch)
+    metrics = {m.label: m.value for m in at.metric}
+    # The simulated weather decides how many runs there are today; there are always some in three days.
+    assert "Starts vandaag" in metrics
+    assert metrics["Mediaan run"].endswith("min")

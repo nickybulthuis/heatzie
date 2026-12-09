@@ -1,0 +1,174 @@
+"""Compressor: how long each run lasts and how often it starts (short cycling).
+
+A run is a stretch with the compressor frequency above 0. Many short runs
+(pendelen) wear the compressor and cost efficiency; they happen most when the
+heat demand is below what the pump can deliver at its lowest frequency.
+"""
+
+from __future__ import annotations
+
+import time
+
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+from plotly.subplots import make_subplots
+
+from heatzie import events as ev
+from heatzie.ui import common as c
+
+SHORT_RUN_MIN = 10  # runs shorter than this count as short cycling
+
+
+def render() -> None:
+    st.header("Compressor")
+    st.caption(
+        "Een run is de tijd dat de compressor draait. Korte runs met korte pauzes ertussen heten pendelen: dat "
+        f"slijt de compressor en kost rendement. Runs korter dan {SHORT_RUN_MIN} minuten tellen hier als kort."
+    )
+    data = c.Data.load()
+    if not data.has("compressor_hz"):
+        st.info("Deze pomp levert geen compressorfrequentie (rol compressor_hz).")
+        return
+    _, since, _, _ = c.period_picker("compressor_period", ["24 uur", "7 dagen", "30 dagen", "1 jaar"], "7 dagen")
+    live(since)
+
+
+@st.fragment(run_every=c.refresh_s())
+def live(since: int) -> None:
+    data = c.Data.load()
+    runs = with_cycle_columns(data.events(ev.COMPRESSOR_RUN, since))
+    today = pd.Timestamp(time.time(), unit="s", tz="UTC").tz_convert(c.tz()).normalize()
+    summary(runs, today)
+    if runs.empty:
+        st.info("Nog geen compressorruns in deze periode.")
+    else:
+        per_day(runs)
+        by_outdoor(runs)
+        length_histogram(runs)
+    c.missing_note(data, "compressor_hz", "priority", "outdoor_temp", "electric_power")
+
+
+def with_cycle_columns(runs: pd.DataFrame) -> pd.DataFrame:
+    """Add the pause before each run and whether it was short; label each run heating or hot water."""
+    runs = runs.copy()
+    runs["off_before"] = (runs["start"] - runs["end"].shift()).dt.total_seconds() / 60
+    runs["short"] = runs["minutes"] < SHORT_RUN_MIN
+    runs["purpose"] = runs["dhw"].map(lambda d: "warm water" if d >= 0.5 else ("verwarming" if d >= 0 else "onbekend"))
+    return runs
+
+
+def summary(runs: pd.DataFrame, today: pd.Timestamp) -> None:
+    col = st.columns(4)
+    todays = runs[runs["start"] >= today] if not runs.empty else runs
+    col[0].metric("Starts vandaag", len(todays))
+    if runs.empty:
+        return
+    col[1].metric("Mediaan run", f"{c.nl(runs['minutes'].median(), 0)} min", help="Over de gekozen periode")
+    share = runs["short"].mean() * 100
+    col[2].metric(
+        f"Korter dan {SHORT_RUN_MIN} min",
+        f"{share:.0f}%",
+        delta=f"{int(runs['short'].sum())} van {len(runs)}",
+        delta_color="off",
+        delta_arrow="off",
+        help="Aandeel korte runs in de gekozen periode",
+    )
+    pauses = runs["off_before"].dropna()
+    col[3].metric(
+        "Mediaan pauze",
+        "–" if pauses.empty else f"{c.nl(pauses.median(), 0)} min",
+        help="Tijd tussen het einde van een run en de start van de volgende",
+    )
+
+
+def per_day(runs: pd.DataFrame) -> None:
+    day = runs["start"].dt.normalize()
+    days = pd.DataFrame(
+        {
+            "Kort": runs["short"].groupby(day).sum(),
+            "Normaal": (~runs["short"]).groupby(day).sum(),
+            "Uren": runs["minutes"].groupby(day).sum() / 60,
+            "Buiten": runs["outdoor"].groupby(day).mean(),
+        }
+    )
+    if len(days) < 2:
+        return
+    labels = c.day_labels(days.index)
+    fig = make_subplots(specs=[[{"secondary_y": True}]])
+    fig.add_trace(go.Bar(x=labels, y=days["Normaal"], name="Runs", marker_color=c.COLORS["hz"]))
+    fig.add_trace(go.Bar(x=labels, y=days["Kort"], name=f"Runs < {SHORT_RUN_MIN} min", marker_color=c.COLORS["aux"]))
+    if days["Buiten"].notna().any():
+        fig.add_trace(
+            go.Scatter(
+                x=labels,
+                y=days["Buiten"],
+                name="Gem. buiten tijdens runs (°C)",
+                mode="lines+markers",
+                line=dict(color=c.COLORS["outdoor"]),
+            ),
+            secondary_y=True,
+        )
+        fig.update_yaxes(title_text="°C", secondary_y=True, showgrid=False, tickformat=".0f")
+    fig.update_yaxes(title_text="runs", secondary_y=False, rangemode="tozero")
+    c.show(c.layout(fig, height=320, title="Runs per dag", barmode="stack"))
+
+
+def by_outdoor(runs: pd.DataFrame) -> None:
+    """Each run: length against outdoor temperature. Short runs in mild weather point at too much output."""
+    points = runs.dropna(subset=["outdoor"])
+    if points.empty:
+        return
+    fig = go.Figure()
+    for purpose, color in (("verwarming", c.COLORS["hz"]), ("warm water", c.COLORS["dhw"]), ("onbekend", "#868e96")):
+        sel = points[points["purpose"] == purpose]
+        if sel.empty:
+            continue
+        fig.add_trace(
+            go.Scatter(
+                x=sel["outdoor"],
+                y=sel["minutes"],
+                mode="markers",
+                name=purpose,
+                marker=dict(color=color, size=7, opacity=0.7),
+                customdata=sel["start"].dt.strftime("%d-%m %H:%M"),
+                hovertemplate="%{customdata}: %{y:.0f} min bij %{x:.1f} °C<extra></extra>",
+            )
+        )
+    # A trace, not c.hline: annotations on a log axis take the exponent, which would blow up the axis.
+    fig.add_trace(
+        go.Scatter(
+            x=[points["outdoor"].min(), points["outdoor"].max()],
+            y=[SHORT_RUN_MIN, SHORT_RUN_MIN],
+            mode="lines",
+            name=f"grens kort ({SHORT_RUN_MIN} min)",
+            line=dict(color=c.COLORS["aux"], dash="dot", width=1),
+            hoverinfo="skip",
+        )
+    )
+    fig.update_xaxes(title_text="gemiddelde buitentemperatuur tijdens de run (°C)")
+    ticks = {1: "1 min", 5: "5 min", 10: "10 min", 30: "30 min", 60: "1 uur", 240: "4 uur", 1440: "1 dag"}
+    ticks.update({1440 * d: f"{d} dagen" for d in (2, 4, 8)})
+    fig.update_yaxes(title_text="duur", type="log", tickvals=list(ticks), ticktext=list(ticks.values()))
+    c.show(c.layout(fig, height=360, title="Runduur tegen buitentemperatuur", hovermode="closest"))
+
+
+def length_histogram(runs: pd.DataFrame) -> None:
+    edges = [0, 5, 10, 20, 30, 60, 120, 240, float("inf")]
+    names = ["< 5", "5–10", "10–20", "20–30", "30–60", "1–2 uur", "2–4 uur", "> 4 uur"]
+    binned = pd.cut(runs["minutes"], edges, labels=names, right=False)
+    fig = go.Figure()
+    for purpose, color in (("verwarming", c.COLORS["hz"]), ("warm water", c.COLORS["dhw"]), ("onbekend", "#868e96")):
+        sel = binned[runs["purpose"] == purpose]
+        if sel.empty:
+            continue
+        counts = sel.value_counts().reindex(names, fill_value=0)
+        fig.add_trace(go.Bar(x=names, y=counts, name=purpose, marker_color=color))
+    fig.update_xaxes(title_text="duur (min)")
+    fig.update_yaxes(title_text="runs", rangemode="tozero")
+    c.show(c.layout(fig, height=300, title="Verdeling van de runduur", barmode="stack"))
+    st.caption(
+        "Warmwaterladingen zijn vanzelf langere runs. Veel korte verwarmingsruns bij zacht weer betekenen dat de "
+        "pomp op zijn laagste frequentie nog te veel levert; een hogere startdrempel voor graadminuten of een lagere "
+        "stooklijn kan dan helpen."
+    )
