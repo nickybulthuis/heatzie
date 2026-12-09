@@ -99,3 +99,17 @@ def test_rejected_settings_are_logged_with_traceback(tmp_path, caplog):
     (record,) = [r for r in caplog.records if r.message.startswith("new settings not applied")]
     assert record.levelname == "ERROR"
     assert record.exc_info is not None
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [(None, None), ("", None), ("0", None), ("502", 502), ("502.9", 502), ("1e3", 1000)],
+)
+def test_optional_port(tmp_path, raw, expected):
+    values = {"HEATZIE_DATA_DIR": str(tmp_path)} | ({"NIBE_PORT": raw} if raw is not None else {})
+    assert Settings.from_env(values).nibe_port == expected
+
+
+def test_optional_port_must_be_a_number(tmp_path):
+    with pytest.raises(ConfigError, match="NIBE_PORT"):
+        Settings.from_env({"HEATZIE_DATA_DIR": str(tmp_path), "NIBE_PORT": "abc"})
