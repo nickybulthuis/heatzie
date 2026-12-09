@@ -1,11 +1,18 @@
 """Your own picture of the house, with sensors placed on it.
 
-A plan is an image (a floor plan, a cut-away drawing, a photo) and a list of
-markers. A marker places one sensor at a position given in percent of the
+A plan is an image (a floor plan, a cut-away drawing, a 3D render, a photo),
+a list of markers and a list of flows. Without an image of your own the
+built-in isometric house is used (``heatzie.ui.iso_house``).
+
+A marker places one sensor at a position given in percent of the
 image's width and height (0, 0 is the top left), so it stays in place at any
 screen size. A marker points either at one register of the pump
 (``reg:<id>``, one value) or at a Zigbee2MQTT device (``mqtt:<device>``, every
 value recorded from it: temperature and humidity together).
+
+A flow is a line through a few points (in percent as well) along which light
+runs while the heat pump does what the flow stands for: heating (supply and
+return) or hot water.
 
 Stored in the data directory: ``plan.json`` and the image as ``plan.<ext>``.
 Raster images are scaled down to at most ``MAX_SIDE`` pixels on upload so the
@@ -26,6 +33,9 @@ MAX_SIDE = 2000  # px; larger raster images are scaled down
 MAX_UPLOAD = 10 * 1024 * 1024  # bytes
 MAX_SVG = 2 * 1024 * 1024  # bytes; SVG is kept as it is
 MIME = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp", "svg": "image/svg+xml"}
+
+
+FLOW_KINDS = {"supply": "Aanvoer", "return": "Retour", "hot_water": "Warm water"}
 
 
 class PlanError(ValueError):
@@ -49,12 +59,48 @@ class Marker:
 
 
 @dataclass(frozen=True)
+class Flow:
+    kind: str  # one of FLOW_KINDS
+    points: tuple[tuple[float, float], ...]  # (x, y) in percent, at least two
+
+    def points_text(self) -> str:
+        return "; ".join(f"{x:g}, {y:g}" for x, y in self.points)
+
+
+def parse_points(text: str) -> tuple[tuple[float, float], ...]:
+    """'10, 80; 30 80; 30,40' -> ((10, 80), (30, 80), (30, 40)). Raises PlanError on anything else."""
+    points = []
+    for part in str(text or "").replace("\n", ";").split(";"):
+        part = part.strip()
+        if not part:
+            continue
+        numbers = part.replace(",", " ").split()
+        if len(numbers) != 2:
+            raise PlanError(f"'{part}' is geen punt: schrijf X, Y (bijv. 20, 75).")
+        try:
+            x, y = float(numbers[0]), float(numbers[1])
+        except ValueError as exc:
+            raise PlanError(f"'{part}' is geen punt: schrijf X, Y (bijv. 20, 75).") from exc
+        points.append((x, y))
+    return tuple(points)
+
+
+@dataclass(frozen=True)
 class Plan:
-    image: str | None = None  # file name in the data directory
+    image: str | None = None  # file name in the data directory; None: the built-in house
     markers: tuple[Marker, ...] = ()
+    flows: tuple[Flow, ...] = ()
+    size: tuple[int, int] | None = None  # the image's width and height in px, for drawing flows on it
 
     def problems(self) -> list[str]:
         errors = []
+        for i, f in enumerate(self.flows, 1):
+            if f.kind not in FLOW_KINDS:
+                errors.append(f"Stroom {i}: onbekende soort '{f.kind}'.")
+            if len(f.points) < 2:
+                errors.append(f"Stroom {i}: geef minstens twee punten.")
+            if any(not (0 <= x <= 100 and 0 <= y <= 100) for x, y in f.points):
+                errors.append(f"Stroom {i}: een punt ligt buiten de plaat (X en Y tussen 0 en 100).")
         for m in self.markers:
             if m.kind not in ("reg", "mqtt") or not m.key:
                 errors.append(f"Onbekende sensor '{m.target}'.")
@@ -65,8 +111,18 @@ class Plan:
             errors.append(f"De sensor '{dup.split(':', 1)[-1]}' staat er meer dan eens op.")
         return errors
 
+    @property
+    def configured(self) -> bool:
+        """True once markers or flows were saved; until then the built-in house places sensors itself."""
+        return bool(self.markers or self.flows)
+
     def to_json(self) -> str:
-        data = {"image": self.image, "markers": [asdict(m) for m in self.markers]}
+        data = {
+            "image": self.image,
+            "size": list(self.size) if self.size else None,
+            "markers": [asdict(m) for m in self.markers],
+            "flows": [{"kind": f.kind, "points": [list(p) for p in f.points]} for f in self.flows],
+        }
         return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
 
     @classmethod
@@ -76,8 +132,18 @@ class Plan:
             Marker(str(m["target"]), float(m["x"]), float(m["y"]), str(m.get("label") or ""))
             for m in data.get("markers") or []
         )
+        flows = tuple(
+            Flow(str(f["kind"]), tuple((float(x), float(y)) for x, y in f.get("points") or []))
+            for f in data.get("flows") or []
+        )
         image = data.get("image")
-        return cls(str(image) if image else None, markers)
+        size = data.get("size")
+        return cls(
+            str(image) if image else None,
+            markers,
+            flows,
+            (int(size[0]), int(size[1])) if isinstance(size, list) and len(size) == 2 else None,
+        )
 
 
 def plan_path(data_dir: Path) -> Path:
@@ -104,13 +170,41 @@ def save_plan(data_dir: Path, plan: Plan) -> None:
     _write(plan_path(data_dir), plan.to_json().encode())
 
 
-def save_markers(data_dir: Path, markers: tuple[Marker, ...]) -> Plan:
-    plan = Plan(load_plan(data_dir).image, markers)
+def save_markers(data_dir: Path, markers: tuple[Marker, ...], flows: tuple[Flow, ...] = ()) -> Plan:
+    old = load_plan(data_dir)
+    plan = Plan(old.image, markers, flows, old.size)
     problems = plan.problems()
     if problems:
         raise PlanError("\n".join(problems))
     save_plan(data_dir, plan)
     return plan
+
+
+def svg_size(data: bytes) -> tuple[int, int] | None:
+    """Width and height from an SVG's viewBox (or width/height attributes), if it has them."""
+    import re
+
+    head = data[:8192].decode("utf-8", "ignore")
+    tag = re.search(r"<svg\b[^>]*>", head, re.IGNORECASE | re.DOTALL)
+    if not tag:
+        return None
+    box = re.search(r'viewBox\s*=\s*["\']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)', tag.group(0))
+    if box:
+        return max(1, round(float(box.group(1)))), max(1, round(float(box.group(2))))
+    w = re.search(r'\bwidth\s*=\s*["\']([\d.]+)', tag.group(0))
+    h = re.search(r'\bheight\s*=\s*["\']([\d.]+)', tag.group(0))
+    return (max(1, round(float(w.group(1)))), max(1, round(float(h.group(1))))) if w and h else None
+
+
+def image_size(ext: str, data: bytes) -> tuple[int, int] | None:
+    if ext == "svg":
+        return svg_size(data)
+    from PIL import Image, UnidentifiedImageError
+
+    try:
+        return Image.open(io.BytesIO(data)).size
+    except (UnidentifiedImageError, OSError):
+        return None
 
 
 def prepare_image(name: str, data: bytes) -> tuple[str, bytes]:
@@ -152,7 +246,7 @@ def save_image(data_dir: Path, name: str, data: bytes) -> Plan:
     _write(data_dir / file, prepared)
     if old.image and old.image != file:
         (data_dir / old.image).unlink(missing_ok=True)
-    plan = Plan(file, old.markers)
+    plan = Plan(file, old.markers, old.flows, image_size(ext, prepared))
     save_plan(data_dir, plan)
     return plan
 
@@ -161,7 +255,7 @@ def remove_image(data_dir: Path) -> Plan:
     old = load_plan(data_dir)
     if old.image:
         (data_dir / old.image).unlink(missing_ok=True)
-    plan = Plan(None, old.markers)
+    plan = Plan(None, old.markers, old.flows)
     save_plan(data_dir, plan)
     return plan
 

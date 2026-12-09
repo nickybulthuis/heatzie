@@ -14,12 +14,23 @@ import streamlit as st
 
 from heatzie.collector.service import NOT_CONFIGURED
 from heatzie.config import Settings, clear_ui_settings, update_ui_settings
-from heatzie.plan import Marker, Plan, PlanError, image_uri, load_plan, remove_image, save_image, save_markers
+from heatzie.plan import (
+    FLOW_KINDS,
+    Flow,
+    Marker,
+    Plan,
+    PlanError,
+    load_plan,
+    parse_points,
+    remove_image,
+    save_image,
+    save_markers,
+)
 from heatzie.profiles import ProfileError, available_profiles, load_profiles
 from heatzie.profiles.export import write_override
 from heatzie.profiles.rooms import HUMIDITY, TEMPERATURE, RoomSensor, current_sensors, rooms_path, rooms_yaml
 from heatzie.ui import common as c
-from heatzie.ui.plan import marker_views, plan_html, targets
+from heatzie.ui.plan import effective, house_html, targets
 
 SOURCES = {"pump": "Warmtepomp (Modbus TCP)", "sim": "Simulator (zonder pomp)"}
 
@@ -37,16 +48,17 @@ def render() -> None:
     st.subheader("Kamersensoren (Zigbee2MQTT)")
     st.caption(
         "Optioneel: temperatuur en luchtvochtigheid per kamer uit Zigbee2MQTT. HeatZIE luistert alleen mee op de "
-        "broker en stuurt niets. De sensoren verschijnen op de pagina Kamers."
+        "broker en stuurt niets. De sensoren verschijnen op de pagina Huis."
     )
     mqtt_form(s)
     sensor_picker(s)
     st.divider()
     st.subheader("Plaat van het huis")
     st.caption(
-        "Optioneel: een eigen afbeelding van je huis (plattegrond, doorsnede of foto) met de sensoren erop, op de "
-        "pagina Kamers. Zet elke sensor neer met een positie in procenten van de breedte (X) en hoogte (Y): 0, 0 is "
-        "linksboven. Dat kan een sensor van de warmtepomp zijn of een Zigbee2MQTT-sensor."
+        "De pagina Huis toont een plaat van het huis met de sensoren erop. Zonder eigen afbeelding is dat een "
+        "ingebouwd 3D-huis waarop HeatZIE de sensoren zelf neerzet. Een eigen afbeelding kan ook: een 3D-render, "
+        "doorsnede, plattegrond of foto. Zet elke sensor neer met een positie in procenten van de breedte (X) en "
+        "hoogte (Y), 0, 0 is linksboven; dat kan een sensor van de warmtepomp zijn of een Zigbee2MQTT-sensor."
     )
     plan_editor(s)
     st.divider()
@@ -321,34 +333,42 @@ def save_sensors(s: Settings, sensors: list[RoomSensor]) -> None:
 
 def plan_editor(s: Settings) -> None:
     plan = load_plan(s.data_dir)
-    upload = st.file_uploader("Afbeelding", type=["png", "jpg", "jpeg", "webp", "svg"], key="plan_upload")
+    upload = st.file_uploader(
+        "Eigen afbeelding", type=["png", "jpg", "jpeg", "webp", "svg"], key="plan_upload", help="Hoogstens 10 MB"
+    )
     if upload is not None and st.button("Deze afbeelding gebruiken", type="primary"):
         try:
             plan = save_image(s.data_dir, upload.name, upload.getvalue())
-            st.success("Afbeelding opgeslagen.")
+            st.success("Afbeelding opgeslagen. Zet de sensoren nu op hun plek.")
         except (PlanError, OSError) as exc:
             st.error(f"Niet opgeslagen: {exc}")
-    if plan.image and upload is None and st.button("Afbeelding verwijderen"):
+    if plan.image and upload is None and st.button("Terug naar het ingebouwde huis"):
         plan = remove_image(s.data_dir)
-        st.success("Afbeelding verwijderd; de posities blijven bewaard.")
-    uri = image_uri(s.data_dir, plan)
-    if uri is None:
-        return
+        st.success("Eigen afbeelding verwijderd; de posities blijven bewaard.")
+    if (
+        plan.image is None
+        and plan.configured
+        and st.button("Standaardposities herstellen", help="Laat HeatZIE de sensoren en leidingen weer zelf neerzetten")
+    ):
+        plan = save_markers(s.data_dir, (), ())
+        st.success("Standaardposities hersteld.")
 
     data = c.Data.load()
+    shown = effective(plan, data)
     options = targets(data)
-    for m in plan.markers:  # a sensor that is no longer in the profile stays visible, so it can be removed
+    for m in shown.markers:  # a sensor that is no longer in the profile stays visible, so it can be removed
         options.setdefault(m.target, f"{m.key} (niet meer gevonden)")
     by_label = {label: target for target, label in options.items()}
+    st.markdown("**Sensoren**")
     edited = st.data_editor(
         pd.DataFrame(
-            [{"Sensor": options[m.target], "X (%)": m.x, "Y (%)": m.y, "Label": m.label} for m in plan.markers],
+            [{"Sensor": options[m.target], "X (%)": m.x, "Y (%)": m.y, "Label": m.label} for m in shown.markers],
             columns=["Sensor", "X (%)", "Y (%)", "Label"],
         ),
         hide_index=True,
         num_rows="dynamic",
         width="stretch",
-        key="plan_markers",
+        key=f"plan_markers_{plan.image}_{plan.configured}",
         column_config={
             "Sensor": st.column_config.SelectboxColumn(options=list(options.values()), required=True),
             "X (%)": st.column_config.NumberColumn(min_value=0.0, max_value=100.0, step=0.5, default=50.0),
@@ -356,17 +376,57 @@ def plan_editor(s: Settings) -> None:
             "Label": st.column_config.TextColumn(help="Leeg: de naam van de sensor"),
         },
     )
+    st.markdown("**Leidingen**")
+    st.caption(
+        "Een leiding is een lijn door een paar punten (X, Y; X, Y; ...), van de warmtepomp af. Er loopt licht langs "
+        "zolang de pomp doet waar de leiding voor staat: aanvoer en retour bij verwarmen, warm water bij het laden "
+        "van de boiler."
+    )
+    kinds = {label: kind for kind, label in FLOW_KINDS.items()}
+    edited_flow_table = st.data_editor(
+        pd.DataFrame(
+            [{"Soort": FLOW_KINDS.get(f.kind, f.kind), "Punten": f.points_text()} for f in shown.flows],
+            columns=["Soort", "Punten"],
+        ),
+        hide_index=True,
+        num_rows="dynamic",
+        width="stretch",
+        key=f"plan_flows_{plan.image}_{plan.configured}",
+        column_config={
+            "Soort": st.column_config.SelectboxColumn(options=list(kinds), required=True, default="Aanvoer"),
+            "Punten": st.column_config.TextColumn(width="large", help="Bijv. 80, 60; 70, 60; 70, 40"),
+        },
+    )
     markers = edited_markers(edited, by_label)
+    try:
+        flows = edited_flows(edited_flow_table, kinds)
+    except PlanError as exc:
+        st.error(str(exc))
+        flows = shown.flows
     grid = st.toggle("Raster tonen", value=True, help="Lijnen om de 10 %, om een positie te vinden")
     max_age = max(s.mqtt_max_age_s, 3 * s.poll_interval)
-    preview = Plan(plan.image, markers)
-    st.html(plan_html(uri, marker_views(data, preview, max_age), grid=grid))
+    preview = house_html(Plan(plan.image, markers, flows, plan.size), data, s.data_dir, max_age, grid=grid)
+    if preview is not None:
+        st.html(preview)
     if st.button("Posities opslaan", type="primary"):
         try:
-            save_markers(s.data_dir, markers)
-            st.success(f"{len(markers)} sensoren op de plaat opgeslagen.")
+            save_markers(s.data_dir, markers, flows)
+            st.success(f"{len(markers)} sensoren en {len(flows)} leidingen op de plaat opgeslagen.")
         except (PlanError, OSError) as exc:
             st.error("Niet opgeslagen:\n\n" + "\n".join(f"- {line}" for line in str(exc).splitlines()))
+
+
+def edited_flows(edited: pd.DataFrame, kinds: dict[str, str]) -> tuple[Flow, ...]:
+    """The rows of the pipe table that have a kind and points; raises PlanError on points it cannot read."""
+    flows = []
+    for r in edited.to_dict("records"):
+        text = r.get("Punten")
+        if r.get("Soort") not in kinds or text is None or (isinstance(text, float) and pd.isna(text)):
+            continue
+        points = parse_points(str(text))
+        if points:
+            flows.append(Flow(kinds[r["Soort"]], points))
+    return tuple(flows)
 
 
 def edited_markers(edited: pd.DataFrame, by_label: dict[str, str]) -> tuple[Marker, ...]:

@@ -76,3 +76,40 @@ def test_edited_marker_table():
         Marker("mqtt:Woonkamer", 12.35, 50.0, ""),
         Marker("reg:bt1", 90.0, 5.0, "Buiten"),
     )
+
+
+def test_flows_and_size_are_kept():
+    from heatzie.plan import Flow, parse_points, svg_size
+
+    assert parse_points("10, 80; 30 80;\n30,40") == ((10, 80), (30, 80), (30, 40))
+    with pytest.raises(PlanError):
+        parse_points("10; 20, 30")
+    plan = Plan("plan.png", (Marker("reg:a", 1, 2),), (Flow("supply", ((1, 2), (3, 4))),), (300, 200))
+    assert Plan.from_json(plan.to_json()) == plan and plan.configured
+    assert any("twee punten" in p for p in Plan(None, (), (Flow("supply", ((1, 1),)),)).problems())
+    assert any("soort" in p for p in Plan(None, (), (Flow("gas", ((1, 1), (2, 2))),)).problems())
+    assert svg_size(b'<svg viewBox="0 0 400 300.4">') == (400, 300)
+    assert svg_size(b'<svg width="40" height="30">') == (40, 30)
+    assert svg_size(b"<html/>") is None
+
+
+def test_an_uploaded_image_keeps_its_size(tmp_path):
+    assert save_image(tmp_path, "huis.png", png(40, 20)).size == (40, 20)
+    assert load_plan(tmp_path).size == (40, 20)
+
+
+def test_edited_flow_table():
+    from heatzie.plan import Flow
+    from heatzie.ui.views.settings import edited_flows
+
+    kinds = {"Aanvoer": "supply", "Warm water": "hot_water"}
+    table = pd.DataFrame(
+        [
+            {"Soort": "Aanvoer", "Punten": "10,20; 30,40"},
+            {"Soort": "Warm water", "Punten": None},
+            {"Soort": None, "Punten": "1,1; 2,2"},
+        ]
+    )
+    assert edited_flows(table, kinds) == (Flow("supply", ((10, 20), (30, 40))),)
+    with pytest.raises(PlanError):
+        edited_flows(pd.DataFrame([{"Soort": "Aanvoer", "Punten": "tien"}]), kinds)
