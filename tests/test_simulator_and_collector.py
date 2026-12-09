@@ -246,3 +246,45 @@ def test_pending_wakes_up_for_each_ui_request(tmp_path, profile, key):
     store.set_meta(**{key: collector._last_probe + 1})
     assert collector.pending()
     assert not collector.settings_changed() or key == "settings_saved_at"
+
+
+def test_collector_survives_a_locked_database_outside_the_poll(tmp_path, profile):
+    """The settings check and the wait between polls read the database too."""
+    import sqlite3
+
+    class LockedStore(Store):
+        locked_reads = 0
+
+        def meta(self):
+            if self.locked_reads:
+                self.locked_reads -= 1
+                raise sqlite3.OperationalError("database is locked")
+            return super().meta()
+
+    settings = Settings.from_env({"HEATZIE_SIMULATE": "true", "HEATZIE_DATA_DIR": str(tmp_path)})
+    store = LockedStore(settings.db_path)
+    collector = Collector(settings, profile, store, SimulatorDriver(profile, clock=FakeClock()))
+    store.locked_reads = 3  # settings check, then the wait in the error handler, then the settings check again
+
+    def one_tick(seconds: float) -> None:
+        collector.pending()
+        if Store.meta(store).get("status") == "ok":  # the test's own read, not subject to the lock
+            collector.stop()
+
+    collector._pause = one_tick
+    collector.run()
+    assert store.meta()["status"] == "ok"
+
+
+def test_pending_is_false_while_the_database_is_locked(tmp_path, profile, monkeypatch):
+    import sqlite3
+
+    settings = Settings.from_env({"HEATZIE_SIMULATE": "true", "HEATZIE_DATA_DIR": str(tmp_path)})
+    store = Store(settings.db_path)
+    collector = Collector(settings, profile, store, SimulatorDriver(profile, clock=FakeClock()))
+
+    def locked():
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(store, "meta", locked)
+    assert collector.pending() is False

@@ -112,8 +112,13 @@ class Collector:
         return _newer(self.store.meta(), "settings_saved_at", self._settings_applied)
 
     def pending(self) -> bool:
-        """Something the UI asked for, so a wait should end early. Called every second while waiting."""
-        meta = self.store.meta()
+        """Something the UI asked for, so a wait should end early. Called every second while waiting.
+
+        A locked database counts as nothing pending: the next tick asks again."""
+        try:
+            meta = self.store.meta()
+        except sqlite3.Error:
+            return False
         return (
             _newer(meta, "settings_saved_at", self._settings_applied)
             or _newer(meta, "probe_requested", self._last_probe)
@@ -218,14 +223,14 @@ class Collector:
         )
         backoff = 5.0
         while not self._stop.is_set():
-            if self.settings_changed():
-                self.apply_settings()
-                backoff = 5.0
-            if self.driver is None:
-                self.store.set_meta(status=NOT_CONFIGURED)
-                self._pause(60)
-                continue
             try:
+                if self.settings_changed():
+                    self.apply_settings()
+                    backoff = 5.0
+                if self.driver is None:
+                    self.store.set_meta(status=NOT_CONFIGURED)
+                    self._pause(60)
+                    continue
                 if not self.active or self._failed_polls >= REPROBE_AFTER_FAILED_POLLS or self.probe_requested():
                     self.driver.connect()
                     self.run_probe()
