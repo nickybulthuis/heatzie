@@ -280,8 +280,9 @@ def override_yaml(
     source: str = "USB register export",
     roles: dict[tuple[str, int], str] | None = None,
 ) -> str:
-    """``roles`` optionally assigns a role to extra registers, keyed by (function, address)."""
-    """User profile with corrections (and optional extra registers) from the export."""
+    """User profile with corrections (and optional extra registers) from the export.
+
+    ``roles`` optionally assigns a role to extra registers, keyed by (function, address)."""
     today = date.today().isoformat()
     entries: list[dict[str, Any]] = []
     for comp in comparisons:
