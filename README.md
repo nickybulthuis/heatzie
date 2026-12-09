@@ -21,6 +21,7 @@ can be added through register profiles.
 | Page | Shows |
 |---|---|
 | Nu | Priority, compressor frequency, supply vs. calculated supply, return, outdoor, hot water, degree minutes, alarms, last 6 hours; a live schematic of outdoor unit, indoor module, three-way valve, heating and boiler with all sensor values |
+| Kamers | Temperature and humidity per room from Zigbee2MQTT sensors: a drawing of the house with every room and the heat pump beside it, temperature per room against outdoor temperature, humidity with the 40–60 % band, and a summary per room |
 | Graadminuten | Degree minutes with the compressor and additional-heat start thresholds, compressor and additional-heat activity |
 | Compressor | Every compressor run: starts today, median run and pause, share of runs under 10 minutes (short cycling), runs per day and run length against outdoor temperature, split into heating and hot water; requested against actual frequency; refrigerant circuit temperatures over time |
 | Stooklijn | The heating curve as the pump applies it: calculated and actual supply temperature against outdoor temperature, per degree, with the curve settings when the profile has them |
@@ -40,7 +41,8 @@ forums.
 ## How it works
 
 ```
-collector (pymodbus) ──> SQLite (./data) ──> Streamlit UI
+collector (pymodbus)          ──> SQLite (./data) ──> Streamlit UI
+          (paho-mqtt, optional) ┘
 ```
 
 - The **collector** runs on its own (Streamlit only renders and stops when nobody
@@ -50,6 +52,10 @@ collector (pymodbus) ──> SQLite (./data) ──> Streamlit UI
 - **Profiles** (YAML) describe the registers. The UI asks for a *role* such as
   `outdoor_temp` or `degree_minutes`, never for an address, so the same UI works
   for any pump whose profile provides that role.
+- Optionally the collector also listens to **Zigbee2MQTT** for room
+  temperature and humidity sensors (see [Room sensors](#room-sensors-zigbee2mqtt)).
+  It only subscribes; nothing is published. Rooms keep being measured when
+  the heat pump cannot be reached.
 - Raw samples are kept for 7 days and then folded into 5-minute averages,
   which are kept for 2 years. Averages make no sense for states (priority,
   SG Ready mode, additional heat steps), so every change of a state is also
@@ -129,18 +135,44 @@ example in a `.env` file next to `docker-compose.yml` (see `.env.example`):
 | `HEATZIE_RAW_RETENTION_DAYS` | 7 | Days of raw samples to keep. |
 | `HEATZIE_AGG_RETENTION_DAYS` | 730 | Days of 5-minute averages to keep. |
 | `TZ` | `Europe/Amsterdam` | Time zone for days and clock times in the UI. |
+| `MQTT_HOST` | – | MQTT broker that Zigbee2MQTT publishes to, for room sensors (or set it in the UI). Empty: no room sensors. |
+| `MQTT_PORT` | 1883 | Broker port. |
+| `MQTT_USER` / `MQTT_PASSWORD` | – | Broker login, if it asks for one. |
+| `MQTT_BASE_TOPIC` | `zigbee2mqtt` | Zigbee2MQTT's `mqtt.base_topic`. |
+| `MQTT_MAX_AGE` | 7200 | Seconds after which a sensor's last message counts as missing. |
+
+## Room sensors (Zigbee2MQTT)
+
+Temperature and humidity sensors paired with
+[Zigbee2MQTT](https://www.zigbee2mqtt.io/) can be shown per room:
+
+1. On **Instellingen → Kamersensoren**, fill in the MQTT broker (the one
+   Zigbee2MQTT publishes to) and save.
+2. Sensors appear in the table below as soon as they report (they send a
+   message when a value changes, so this can take a few minutes). Give each a
+   room, tick temperature and/or humidity, and save.
+3. The choice is written to `profiles/user/zigbee2mqtt.yaml`, and the
+   **Kamers** page shows the rooms. The first room with a temperature is the
+   main room; its temperature is also used on the Stooklijn page.
+
+The file is an ordinary profile with MQTT registers (`device` is the friendly
+name in Zigbee2MQTT, `key` the field in its JSON message, `room` the room), so it
+can also be written by hand; see `profiles/zigbee2mqtt/example_rooms.yaml`. The
+simulator uses that example when no room sensors are configured.
 
 ## Profiles
 
 ```
 profiles/drivers/   protocol defaults (modbus_tcp)
 profiles/nibe/      smo_s40.yaml, s2060_6.yaml
+profiles/zigbee2mqtt/  example_rooms.yaml (room sensors, used by the simulator)
 profiles/user/      your own overrides and extra registers (applied last)
 ```
 
 Each register has an `id`, `name`, `address`, `function` (`input` = FC04,
 `holding` = FC03), `type` (`u8`, `s8`, `u16`, `s16`, `u32`, `s32`), `factor`,
-`unit`, `group`, an optional `role` and optional `enum` mapping. Profiles
+`unit`, `group`, an optional `role` and optional `enum` mapping. A room sensor
+has `device`, `key` and `room` instead of `address`, `function` and `type`. Profiles
 listed later override earlier ones field by field, matched by `id`.
 
 Registers differ per combination of pump, accessories and firmware. **The
