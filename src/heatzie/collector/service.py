@@ -10,7 +10,9 @@ the collector waits for settings instead of exiting.
 
 from __future__ import annotations
 
+import contextlib
 import logging
+import sqlite3
 import threading
 import time
 
@@ -227,14 +229,23 @@ class Collector:
                 self.housekeeping(time.time())
                 backoff = 5.0
                 self._pause(max(0.0, self.settings.poll_interval - (time.monotonic() - started)))
-            except DriverError as exc:
-                log.warning("%s; retrying in %.0f s", exc, backoff)
-                self.store.set_meta(status=f"error: {exc}")
-                self.driver.close()
-                self._pause(backoff)
+            except Exception as exc:  # a bug or a locked database must not stop collecting either
+                if isinstance(exc, DriverError):
+                    log.warning("%s; retrying in %.0f s", exc, backoff)
+                else:
+                    log.exception("collector error; retrying in %.0f s", backoff)
+                self._recover(exc, backoff)
                 backoff = min(backoff * 2, 300.0)
         if self.driver is not None:
             self.driver.close()
+
+    def _recover(self, exc: Exception, backoff: float) -> None:
+        """Report the error, drop the connection and wait before the next attempt."""
+        with contextlib.suppress(sqlite3.Error):  # the database may be the problem
+            self.store.set_meta(status=f"error: {exc}")
+        if self.driver is not None:
+            self.driver.close()
+        self._pause(backoff)
 
     def stop(self) -> None:
         self._stop.set()

@@ -201,3 +201,34 @@ def test_fresh_simulator_defrosts_soon_in_cold_weather():
         sim.step(10)
         seen = seen or sim.state.defrosting
     assert sim.state.outdoor < 5 and seen
+
+
+def test_collector_keeps_running_after_an_unexpected_error(tmp_path, profile):
+    """A bug or a locked database must not end the loop (under ``heatzie run`` that stops the UI too)."""
+    settings = Settings.from_env({"HEATZIE_SIMULATE": "true", "HEATZIE_DATA_DIR": str(tmp_path)})
+    store = Store(settings.db_path)
+    sim = SimulatorDriver(profile, clock=FakeClock())
+
+    class FlakyDriver:
+        name = sim.name
+        reads = 0
+
+        def connect(self) -> None:
+            sim.connect()
+
+        def close(self) -> None:
+            sim.close()
+
+        def read(self, function, address, count):
+            self.reads += 1
+            if self.reads == 1:
+                raise RuntimeError("unexpected")
+            if self.reads > 1 + 2 * len(profile.registers):  # one probe and one poll after the error
+                collector.stop()
+            return sim.read(function, address, count)
+
+    collector = Collector(settings, profile, store, FlakyDriver())
+    collector._pause = lambda seconds: None
+    collector.run()
+    assert store.meta()["status"] == "ok"
+    assert store.latest()
