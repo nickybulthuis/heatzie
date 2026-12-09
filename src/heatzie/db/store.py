@@ -8,6 +8,10 @@ Averages are meaningless for states (priority, SG Ready, ...), so the
 collector also writes every change of such a register to ``changes``. That log
 is small and exact, and is kept as long as the aggregates. WAL mode lets the collector write while
 the UI reads from another process.
+
+Short events (compressor runs, hot water charges) do not survive averaging,
+so the collector also stores one row per finished event in ``events``, with a
+JSON summary (see ``heatzie.events``). Kept as long as the aggregates.
 """
 
 from __future__ import annotations
@@ -62,6 +66,14 @@ CREATE TABLE IF NOT EXISTS changes (
     id    TEXT    NOT NULL,
     value REAL,
     PRIMARY KEY (id, ts)
+);
+
+CREATE TABLE IF NOT EXISTS events (
+    kind  TEXT    NOT NULL,
+    start INTEGER NOT NULL,
+    end   INTEGER NOT NULL,
+    data  TEXT    NOT NULL,   -- JSON summary
+    PRIMARY KEY (kind, start)
 );
 
 CREATE TABLE IF NOT EXISTS meta (
@@ -146,6 +158,13 @@ class Store:
                 ],
             )
 
+    def save_events(self, kind: str, rows: Iterable[tuple[int, int, dict[str, float | None]]]) -> int:
+        """Store finished events; an event with the same kind and start replaces the earlier row."""
+        data = [(kind, start, end, json.dumps(summary)) for start, end, summary in rows]
+        with self._connect() as con:
+            con.executemany("INSERT OR REPLACE INTO events (kind, start, end, data) VALUES (?, ?, ?, ?)", data)
+        return len(data)
+
     def set_meta(self, **items: object) -> None:
         with self._connect() as con:
             con.executemany(
@@ -229,6 +248,21 @@ class Store:
                 ).fetchall()
         return sorted(rows)
 
+    def events(self, kind: str, since: int, until: int | None = None) -> list[tuple[int, int, dict]]:
+        """Stored events of ``kind`` that start in [since, until)."""
+        until = until if until is not None else int(time.time()) + 1
+        with self._connect() as con:
+            rows = con.execute(
+                "SELECT start, end, data FROM events WHERE kind = ? AND start >= ? AND start < ? ORDER BY start",
+                (kind, since, until),
+            ).fetchall()
+        return [(start, end, json.loads(data)) for start, end, data in rows]
+
+    def oldest_raw(self) -> int | None:
+        """Timestamp of the oldest raw sample: before it there are only aggregates."""
+        with self._connect() as con:
+            return con.execute("SELECT MIN(ts) FROM samples").fetchone()[0]
+
     def series(self, ids: list[str], since: int, until: int | None = None) -> list[tuple[int, str, float | None]]:
         """Samples for ``ids`` between ``since`` and ``until``: aggregates where raw data is gone."""
         if not ids:
@@ -274,6 +308,7 @@ class Store:
             )
             folded = con.execute("DELETE FROM samples WHERE ts < ?", (cutoff,)).rowcount
             pruned = con.execute("DELETE FROM samples_5m WHERE ts < ?", (agg_cutoff,)).rowcount
+            con.execute("DELETE FROM events WHERE start < ?", (agg_cutoff,))
             # Keep the newest change per register even if it is old: it is still the current state.
             con.execute(
                 "DELETE FROM changes WHERE ts < ? AND ts < (SELECT MAX(ts) FROM changes c WHERE c.id = changes.id)",

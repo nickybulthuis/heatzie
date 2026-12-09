@@ -179,3 +179,43 @@ def test_split_at_midnight_uses_calendar_days_around_dst(day, next_day, hours_in
     hours = a.hours_per_day(spans)
     assert hours.loc[ts(day)] == pytest.approx(hours_in_day)
     assert hours.loc[ts(next_day)] == pytest.approx(12)
+
+
+def test_runs_split_at_gaps_and_end_one_step_after_last_sample():
+    flag = series(
+        {
+            "2025-01-01 10:00": 0,
+            "2025-01-01 10:01": 1,
+            "2025-01-01 10:02": 1,
+            "2025-01-01 10:03": 0,
+            "2025-01-01 10:04": 1,
+            "2025-01-01 11:00": 1,  # after a gap: a new run
+            "2025-01-01 11:01": 0,
+        }
+    ).astype(bool)
+    spans = a.runs(flag, max_gap_s=300)
+    assert list(spans["start"]) == [ts("2025-01-01 10:01"), ts("2025-01-01 10:04"), ts("2025-01-01 11:00")]
+    # Before a gap the last sample stands for max_gap_s, as in step_durations.
+    assert list(spans["end"]) == [ts("2025-01-01 10:03"), ts("2025-01-01 10:09"), ts("2025-01-01 11:01")]
+    assert a.runs(flag, max_gap_s=300, min_samples=2)["start"].tolist() == [ts("2025-01-01 10:01")]
+    assert a.runs(flag & False, max_gap_s=300).empty
+
+
+def test_per_span_and_span_index():
+    s = series({"2025-01-01 10:00": 1, "2025-01-01 10:01": 5, "2025-01-01 10:02": 3, "2025-01-01 10:05": 7})
+    spans = pd.DataFrame(
+        {
+            "start": [ts("2025-01-01 10:01"), ts("2025-01-01 10:04")],
+            "end": [ts("2025-01-01 10:03"), ts("2025-01-01 10:06")],
+        }
+    )
+    assert a.span_index(s.index, spans).tolist() == [-1, 0, 0, 1]
+    out = a.per_span(pd.DataFrame({"x": s}), spans, {"top": ("x", "max"), "first": ("x", "first"), "y": ("y", "max")})
+    assert out["top"].tolist() == [5, 7]
+    assert out["first"].tolist() == [5, 7]
+    assert out["y"].isna().all()
+
+
+def test_energy_kwh():
+    s = series({"2025-01-01 10:00": 1000, "2025-01-01 10:30": 1000, "2025-01-01 11:00": 1000})
+    assert a.energy_kwh(s, max_gap_s=3600).sum() == pytest.approx(1.5)

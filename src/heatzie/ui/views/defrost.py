@@ -18,6 +18,7 @@ import streamlit as st
 from plotly.subplots import make_subplots
 
 from heatzie import analysis as a
+from heatzie import events as ev
 from heatzie.ui import common as c
 
 AFTER_MIN = 15  # minutes after a defrost that still count as its recovery
@@ -50,8 +51,8 @@ def defrost_spans(data: c.Data, since: int, exact: bool) -> pd.DataFrame:
     if exact:
         iv = a.intervals_from_changes(data.changes("defrosting", since), start, end)
         return a.where(iv, lambda v: v >= 1)
-    df = data.series(["supply_temp", "return_temp", "compressor_hz"], since)
-    return a.estimate_defrosts(df, c.max_gap_s())
+    # Stored by the collector, so estimates older than the raw samples stay exact too.
+    return data.events(ev.DEFROST_ESTIMATE, since)[["start", "end"]]
 
 
 def aux_spans(data: c.Data, since: int) -> pd.DataFrame:
