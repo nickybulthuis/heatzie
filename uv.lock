@@ -367,6 +367,7 @@ name = "heatzie"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "pandas" },
     { name = "plotly" },
     { name = "pydantic" },
     { name = "pymodbus" },
@@ -384,6 +385,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "pandas", specifier = ">=3.1.2" },
     { name = "plotly", specifier = ">=7.2.0" },
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "pymodbus", specifier = ">=3.7" },
