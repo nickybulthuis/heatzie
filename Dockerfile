@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM python:3.12-slim AS build
+FROM python:3.13-slim AS build
 COPY --from=ghcr.io/astral-sh/uv:0.13.5 /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
@@ -13,7 +13,7 @@ RUN find .venv -depth -type d -name tests -exec rm -rf {} + \
  && rm -rf .venv/lib/python3.12/site-packages/pyarrow/include .venv/lib/python3.12/site-packages/pyarrow/src \
  && find .venv \( -name '*.pyx' -o -name '*.pxd' -o -name '*.pxi' -o -name '*.h' -o -name '*.cpp' \) -delete
 
-FROM python:3.12-slim
+FROM python:3.13-slim
 # Set by the release workflow from the git tag ("1.2.3", or "edge" for main); shown in the app.
 ARG VERSION=dev
 ARG REVISION=
