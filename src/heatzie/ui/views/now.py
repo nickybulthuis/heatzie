@@ -14,8 +14,6 @@ from heatzie.analysis import thin
 from heatzie.ui import common as c
 from heatzie.ui.schematic import legend_html, schematic_svg
 
-SCHEMATIC_MAX_WIDTH = 900  # px
-
 ROLES_USED = (
     "priority",
     "compressor_hz",
@@ -78,14 +76,14 @@ def live() -> None:
     col[2].metric("Bijverwarming", "–" if aux is None else ("uit" if aux == 0 else f"{int(aux)} trap(pen)"))
     col[3].metric("Elektrisch vermogen", data.text("electric_power"))
 
-    # As an <img>: st.html strips inline SVG. The drawing starts at 520 px and grows to the maximum; the
-    # two-column legend sits beside it and wraps below when the page is too narrow for both.
+    # As an <img>: st.html strips inline SVG. Drawing and legend share the page width (about 5 : 2) and both
+    # grow with it, without a maximum; the legend wraps below the drawing when the page is too narrow for both.
     svg = base64.b64encode(schematic_svg(data).encode()).decode()
     st.html(
         '<div style="display:flex;flex-wrap:wrap;align-items:flex-start;gap:20px 28px">'
         f'<img src="data:image/svg+xml;base64,{svg}" alt="Schema van de installatie" '
-        f'style="flex:1 1 520px;min-width:0;max-width:{SCHEMATIC_MAX_WIDTH}px;height:auto">'
-        f'<div style="flex:0 1 400px">{legend_html(data)}</div>'
+        'style="flex:5 1 520px;min-width:0;height:auto">'
+        f'<div style="flex:2 1 300px;min-width:0">{legend_html(data)}</div>'
         "</div>"
     )
 
