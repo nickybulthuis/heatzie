@@ -18,6 +18,15 @@ from heatzie import analysis as a
 from heatzie import events as ev
 from heatzie.ui import common as c
 
+# Refrigerant circuit sensors, hot side first.
+REFRIGERANT = (
+    ("discharge_temp", "Persgas", "#c92a2a"),
+    ("condenser_temp", "Condensor", "#e8590c"),
+    ("liquid_line_temp", "Vloeistofleiding", "#f08c00"),
+    ("suction_gas_temp", "Zuiggas", "#1c7ed6"),
+    ("evaporator_temp", "Verdamper", "#1864ab"),
+)
+
 SHORT_RUN_MIN = 10  # runs shorter than this count as short cycling
 LIMIT_HZ = 5  # actual this far below requested counts as limited
 
@@ -49,6 +58,7 @@ def live(since: int) -> None:
         by_outdoor(runs)
         length_histogram(runs)
     requested_vs_actual(data, since)
+    refrigerant(data, since)
     c.missing_note(data, "compressor_hz", "compressor_hz_requested", "priority", "outdoor_temp", "electric_power")
 
 
@@ -227,4 +237,58 @@ def requested_vs_actual(data: c.Data, since: int) -> None:
         "Na een start loopt de compressor rustig op naar de gevraagde frequentie; dat is normaal. Blijft de "
         "werkelijke frequentie langer onder de gevraagde, dan begrenst iets de compressor, bijvoorbeeld een "
         "stroomlimiet, SG Ready-blokkering of de beveiliging van het buitendeel."
+    )
+
+
+def refrigerant(data: c.Data, since: int) -> None:
+    """Temperatures in the refrigerant circuit over time, for diagnosis."""
+    roles = [role for role, _, _ in REFRIGERANT if data.has(role)]
+    if not roles:
+        return
+    since = max(since, int(time.time() - 7 * 86400))
+    df = data.series([*roles, "compressor_hz", "outdoor_temp", "supply_temp"], since)
+    if df.empty:
+        return
+    st.subheader("Koudemiddelcircuit")
+    running = df["compressor_hz"] > 0 if "compressor_hz" in df else pd.Series(True, index=df.index)
+    on = df[running]
+    col = st.columns(3)
+    if {"suction_gas_temp", "evaporator_temp"} <= set(on) and not on.empty:
+        superheat = (on["suction_gas_temp"] - on["evaporator_temp"]).median()
+        col[0].metric(
+            "Zuiggas − verdamper",
+            f"{c.nl(superheat)} K",
+            help="Mediaan terwijl de compressor draait. Een indicatie van de oververhitting, geen meting: "
+            "daarvoor is de verdampingsdruk nodig.",
+        )
+    if {"condenser_temp", "supply_temp"} <= set(on) and not on.empty:
+        col[1].metric(
+            "Condensor − aanvoer",
+            f"{c.nl((on['condenser_temp'] - on['supply_temp']).median())} K",
+            help="Mediaan terwijl de compressor draait: hoe dicht de condensor bij de aanvoer komt.",
+        )
+    if "discharge_temp" in on and not on.empty:
+        col[2].metric("Hoogste persgas", f"{c.nl(on['discharge_temp'].max(), 0)} °C", help="In de getoonde periode")
+    df = a.thin(df)
+    fig = go.Figure()
+    for role, name, color in REFRIGERANT:
+        if role in df:
+            fig.add_trace(go.Scatter(x=df.index, y=df[role], name=data.label(role, name), line=dict(color=color)))
+    if "outdoor_temp" in df:
+        fig.add_trace(
+            go.Scatter(
+                x=df.index,
+                y=df["outdoor_temp"],
+                name=data.label("outdoor_temp", "Buiten"),
+                line=dict(color=c.COLORS["outdoor"], dash="dot"),
+            )
+        )
+    if "compressor_hz" in df:
+        c.shade(fig, a.runs(df["compressor_hz"] > 0, c.max_gap_s()).tail(200), c.COLORS["hz"], "compressor aan")
+    fig.update_yaxes(title_text="°C")
+    c.show(c.layout(fig, height=400))
+    st.caption(
+        "Voor diagnose: een persgastemperatuur die over weken oploopt bij gelijk weer, of een verdamper die steeds "
+        "verder onder de buitentemperatuur zakt (ijs, vuil), is reden om het buitendeel te laten bekijken. "
+        "Waarden gelden alleen terwijl de compressor draait (oranje achtergrond)."
     )

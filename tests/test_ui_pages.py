@@ -143,6 +143,7 @@ def test_compressor_page_shows_runs(filled, monkeypatch):
     metrics = {m.label: m.value for m in at.metric}
     # The simulated weather decides how many runs there are today; there are always some in three days.
     assert "Starts vandaag" in metrics
+    assert {"Zuiggas − verdamper", "Condensor − aanvoer", "Hoogste persgas"} <= set(metrics)
     assert metrics["Mediaan run"].endswith("min")
 
 
