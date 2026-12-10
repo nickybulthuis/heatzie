@@ -193,7 +193,10 @@ def test_rooms_page_shows_a_card_per_room_and_their_history(filled, monkeypatch)
     html = "".join(h.proto.body for h in at.get("html"))
     for room in ("Woonkamer", "Slaapkamer", "Badkamer"):
         assert room in html
-    assert "°C" in html and "RV" in html
+    assert "°C" in html and "💧" in html
+    assert "Begane grond" in html and "Voorzijde" in html and "Keuken" in html  # the simulator's example layout
+    assert "Aanvoer" in html and "Retour" in html
+    assert any("t.o.v." in m.label for m in at.metric)  # floors and sides compared
     summary = at.dataframe[0].value
     assert list(summary["Kamer"]) == ["Woonkamer", "Slaapkamer", "Badkamer"]
     assert summary["Gem. (°C)"].between(15, 25).all()

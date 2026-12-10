@@ -14,11 +14,16 @@ All notable changes to this project are documented here. The format follows
 - Boiler: a table of every charge, and standing loss told apart from tapping.
 - Energie: kWh and compressor runtime split into heating and hot water.
 - Room sensors from Zigbee2MQTT: temperature and humidity per room, set up on
-  the Instellingen page (`MQTT_*` settings). A Kamers page shows a card per
-  room with its latest values, coloured by temperature, with a note when the
-  air is humid or dry; below it their history against the outdoor
-  temperature and the compressor, and a summary per room. The simulator
-  simulates three rooms.
+  the Instellingen page (`MQTT_*` settings), each room with a floor and a
+  side (front or back); rooms without a sensor can be added too. The Kamers
+  page shows outdoor, supply and return at the top, then the house as a grid
+  (floors as rows, front and back as columns) with a card per room, tinted by
+  temperature, with its trend over the last hour and humidity on a small bar
+  with the 40–60 % band, and the mean per floor; how much colder or warmer
+  each floor is than the ground floor, and the front than the back; the mean
+  temperature per floor over time with supply and return; and the history and
+  a summary per room. The simulator simulates three rooms in an example
+  layout.
 
 ## [0.1.0] - 2026-12-09
 

@@ -1,9 +1,11 @@
-"""Kamers: temperature and humidity per room, now and over time.
+"""Kamers: temperature and humidity per room, where in the house it is warmer or colder, and over time.
 
 Room sensors come from Zigbee2MQTT (role ``room_temp`` and ``room_humidity``,
-grouped by ``room``; chosen on Instellingen). At the top a card per room with
-its latest values, coloured by temperature; below, their history against the
-outdoor temperature and the compressor, and a summary per room.
+grouped by ``room``; chosen on Instellingen, where each room also gets a floor
+and a side, see ``heatzie.layout``). At the top what the heat pump delivers
+(outdoor, supply and return); then the house as a grid, floors as rows and
+front and back as columns, with a card per room and the mean per floor; how
+floors and sides compare; and below, the history per floor and per room.
 """
 
 from __future__ import annotations
@@ -18,24 +20,38 @@ import streamlit as st
 from plotly.subplots import make_subplots
 
 from heatzie import analysis as a
+from heatzie.layout import BACK, FLOORS, FRONT, Layout, comparisons, difference_text, effective_layout, floor_means
 from heatzie.profiles import Register
 from heatzie.ui import common as c
 from heatzie.ui.schematic import MONO
+from heatzie.ui.views.now import status_line
 
-# One colour per room, the same in every chart.
+# One colour per room, the same in every chart; one per floor, top to bottom from warm to cool.
 ROOM_COLORS = ["#d9480f", "#1971c2", "#2f9e44", "#ae3ec9", "#e67700", "#0c8599", "#c2255c", "#5c940d", "#495057"]
+FLOOR_COLORS = dict(zip(FLOORS, ["#ae3ec9", "#c2255c", "#e8590c", "#f08c00", "#2f9e44", "#495057"], strict=True))
 HUMID, DRY = 65.0, 35.0  # relative humidity outside 35-65 % gets a remark
-PER_ROW = 4
+UNPLACED = "Niet ingedeeld"
+
+# (upper limit, background, border, text): cold blue to hot red; grey without a value.
+BANDS = (
+    (17.0, "#e7f5ff", "#a5d8ff", "#1864ab"),
+    (19.0, "#e3fafc", "#99e9f2", "#0b7285"),
+    (22.5, "#ebfbee", "#b2f2bb", "#2b8a3e"),
+    (24.0, "#fff4e6", "#ffd8a8", "#d9480f"),
+    (99.0, "#fff5f5", "#ffc9c9", "#c92a2a"),
+)
+NO_VALUE = ("#f8f9fa", "#dee2e6", "#868e96")
+
+
+def band(temp: float | None) -> tuple[str, str, str]:
+    """(background, border, text) of a room card by temperature."""
+    if temp is None:
+        return NO_VALUE
+    return next(b[1:] for b in BANDS if temp < b[0])
 
 
 def temp_color(temp: float | None) -> str:
-    """Colour of a room temperature: blue when cool, green when comfortable, orange to red when warm."""
-    if temp is None:
-        return "#adb5bd"
-    for limit, color in ((17.0, "#1c7ed6"), (19.0, "#4dabf7"), (22.5, "#2f9e44"), (24.0, "#f08c00")):
-        if temp < limit:
-            return color
-    return "#e03131"
+    return band(temp)[2]
 
 
 def humidity_note(humidity: float | None) -> str:
@@ -51,11 +67,20 @@ def humidity_note(humidity: float | None) -> str:
 @dataclass(frozen=True)
 class RoomNow:
     name: str
-    temp: str | None  # None without a temperature sensor, "–" without a recent value
-    humidity: str | None
-    color: str
-    note: str = ""
-    stale: bool = False
+    temp: float | None = None
+    humidity: float | None = None
+    has_temp: bool = False
+    has_humidity: bool = False
+    trend: float | None = None  # °C change over the last hour
+    sensor: bool = True
+
+    @property
+    def stale(self) -> bool:
+        return self.sensor and self.temp is None and self.humidity is None
+
+    @property
+    def note(self) -> str:
+        return humidity_note(self.humidity)
 
 
 def _fresh(data: c.Data, reg: Register | None, max_age_s: float, now: float) -> float | None:
@@ -65,48 +90,157 @@ def _fresh(data: c.Data, reg: Register | None, max_age_s: float, now: float) -> 
     return value if ts is not None and value is not None and now - ts <= max_age_s else None
 
 
-def rooms_now(data: c.Data, max_age_s: float, now: float | None = None) -> list[RoomNow]:
-    """The latest values per room, in profile order; values older than ``max_age_s`` count as missing."""
+def rooms_now(data: c.Data, max_age_s: float, now: float | None = None, layout: Layout | None = None) -> list[RoomNow]:
+    """The latest values per room in profile order, then the layout's rooms without a sensor; values older than
+    ``max_age_s`` count as missing. The trend is the change since about an hour ago."""
     now = time.time() if now is None else now
+    rooms = data.rooms()
+    temps = {name: regs["temp"] for name, regs in rooms.items() if "temp" in regs}
+    hour = data.reg_series(temps, int(now - 3900)) if temps else pd.DataFrame()
     out = []
-    for name, regs in data.rooms().items():
+    for name, regs in rooms.items():
         t_reg, h_reg = regs.get("temp"), regs.get("humidity")
-        temp, hum = _fresh(data, t_reg, max_age_s, now), _fresh(data, h_reg, max_age_s, now)
+        temp = _fresh(data, t_reg, max_age_s, now)
+        trend = None
+        if temp is not None and name in hour and not hour[name].dropna().empty:
+            first = hour[name].dropna()
+            if (first.index[-1] - first.index[0]).total_seconds() >= 1800:
+                trend = temp - float(first.iloc[0])
         out.append(
-            RoomNow(
-                name,
-                c.fmt(temp, t_reg) if t_reg is not None else None,
-                ("–" if hum is None else f"{hum:.0f} %") if h_reg is not None else None,
-                temp_color(temp),
-                humidity_note(hum),
-                temp is None and hum is None,
-            )
+            RoomNow(name, temp, _fresh(data, h_reg, max_age_s, now), t_reg is not None, h_reg is not None, trend)
         )
+    for name in layout.extra if layout else ():
+        if name not in rooms:
+            out.append(RoomNow(name, sensor=False))
     return out
 
 
+def _num(value: float, decimals: int = 1) -> str:
+    return f"{value:.{decimals}f}".replace(".", ",")
+
+
 def card(room: RoomNow) -> str:
-    """A room's card: name, temperature large in its colour, humidity with a note."""
+    """A room's card, tinted by its temperature: name, temperature with its trend, humidity on a small bar with
+    the healthy 40-60 % band."""
+    bg, border, ink = band(room.temp)
     muted = "#868e96"
-    temp = (
-        f'<div style="font-family:{MONO};font-size:clamp(1.15rem,2.3vw,1.9rem);font-weight:700;white-space:nowrap;'
-        f'color:{room.color};line-height:1.15">'
-        f"{room.temp}</div>"
-        if room.temp is not None
-        else ""
-    )
-    hum = ""
-    if room.humidity is not None:
-        note = f' <span style="color:#e8590c;font-weight:700">· {room.note}</span>' if room.note else ""
-        hum = (
-            f'<div style="color:{muted if room.humidity == "–" else "inherit"}">💧 '
-            f'<span style="font-family:{MONO}">{room.humidity}</span> RV{note}</div>'
+    parts = [
+        f'<div style="font-weight:600;font-size:.92rem;color:#343a40;white-space:nowrap;overflow:hidden;'
+        f'text-overflow:ellipsis">{html.escape(room.name)}</div>'
+    ]
+    if not room.sensor:
+        parts.append(f'<div style="color:{muted};font-size:.82rem;margin-top:.35rem">geen sensor</div>')
+    if room.has_temp:
+        value = (
+            f"{_num(room.temp)}<span style='font-size:.55em;font-weight:600'> °C</span>"
+            if room.temp is not None
+            else "–"
         )
+        trend = ""
+        if room.trend is not None and abs(room.trend) >= 0.1:
+            arrow = "▲" if room.trend > 0 else "▼"
+            trend = (
+                f'<span style="font-size:.72rem;color:{muted};margin-left:.35rem;white-space:nowrap" '
+                'title="sinds een uur geleden">'
+                f"{arrow} {_num(abs(room.trend))}</span>"
+            )
+        parts.append(
+            f'<div style="display:flex;align-items:baseline;flex-wrap:nowrap;white-space:nowrap;margin-top:.1rem">'
+            f'<span style="font-family:{MONO};font-size:1.7rem;font-weight:700;'
+            f"color:{ink if room.temp is not None else muted};"
+            f'white-space:nowrap;line-height:1.2">{value}</span>{trend}</div>'
+        )
+    if room.has_humidity:
+        h = room.humidity
+        text = f"{h:.0f} %" if h is not None else "–"
+        bar = ""
+        if h is not None:
+            dot = "#e8590c" if room.note else "#1c7ed6"
+            bar = (
+                '<div style="position:relative;flex:1;height:6px;border-radius:3px;background:rgba(0,0,0,.08);'
+                'margin-left:.5rem;min-width:40px">'
+                '<div style="position:absolute;left:40%;width:20%;top:0;bottom:0;background:rgba(47,158,68,.35);'
+                'border-radius:3px"></div>'
+                f'<div style="position:absolute;left:calc({max(0, min(100, h)):.0f}% - 4px);top:-2px;width:8px;'
+                f'height:10px;border-radius:3px;background:{dot}"></div></div>'
+            )
+        note = (
+            f'<span style="margin-left:.4rem;font-size:.7rem;font-weight:700;color:#e8590c">{room.note}</span>'
+            if room.note
+            else ""
+        )
+        parts.append(
+            f'<div style="display:flex;align-items:center;margin-top:.3rem;font-size:.8rem;color:#495057">'
+            f'<span style="font-family:{MONO};white-space:nowrap">💧 {text}</span>{bar}{note}</div>'
+        )
+    opacity = 0.55 if room.stale else 1
     return (
-        f'<div style="border:1px solid #dee2e6;border-left:5px solid {room.color};border-radius:10px;'
-        f'padding:.6rem .9rem;opacity:{0.55 if room.stale else 1}">'
-        f'<div style="font-weight:600">{html.escape(room.name)}</div>{temp}{hum}</div>'
+        f'<div style="flex:1 1 170px;max-width:280px;background:{bg};border:1px solid {border};border-radius:12px;'
+        f'padding:.55rem .8rem .6rem;opacity:{opacity};min-width:0">{"".join(parts)}</div>'
     )
+
+
+def house_grid(rooms: list[RoomNow], layout: Layout) -> str:
+    """Floors as rows (top floor first), front and back as columns, a card per room and the mean per floor.
+    Without any floors or sides set, all cards in one row."""
+    by_floor: dict[str, dict[str, list[RoomNow]]] = {}
+    for r in rooms:
+        place = layout.place(r.name)
+        floor = place.floor or UNPLACED
+        by_floor.setdefault(floor, {}).setdefault(place.side or "", []).append(r)
+    lanes = [s for s in (FRONT, BACK) if any(s in sides for sides in by_floor.values())]
+    if any("" in sides for sides in by_floor.values()) or not lanes:
+        lanes.append("")
+    means = floor_means({r.name: r.temp for r in rooms}, layout)
+    floors = [f for f in (*FLOORS, UNPLACED) if f in by_floor]
+    show_rows = floors != [UNPLACED]
+    cols = (["150px"] if show_rows else []) + ["minmax(0,1fr)"] * len(lanes) + (["80px"] if show_rows else [])
+    head = {FRONT: "Voorzijde", BACK: "Achterzijde", "": "Overig" if len(lanes) > 1 else ""}
+    cells = []
+    if len(lanes) > 1:
+        cells += ["<div></div>"] if show_rows else []
+        cells += [f'<div style="font-size:.78rem;color:#868e96;padding-left:.2rem">{head[x]}</div>' for x in lanes]
+        cells += ['<div style="font-size:.78rem;color:#868e96;text-align:right">gemiddeld</div>'] if show_rows else []
+    for floor in floors:
+        if show_rows:
+            cells.append(
+                f'<div style="display:flex;align-items:center;font-weight:600;font-size:.85rem;color:#495057;'
+                f'border-right:3px solid {FLOOR_COLORS.get(floor, "#ced4da")};padding-right:.6rem">{floor}</div>'
+            )
+        for lane in lanes:
+            cards = "".join(card(r) for r in by_floor[floor].get(lane, []))
+            cells.append(f'<div style="display:flex;flex-wrap:wrap;gap:.5rem;align-content:flex-start">{cards}</div>')
+        if show_rows:
+            m = means.get(floor)
+            cells.append(
+                f'<div style="display:flex;align-items:center;justify-content:flex-end;font-family:{MONO};'
+                f'font-weight:700;color:{temp_color(m)}">{_num(m) + " °C" if m is not None else "–"}</div>'
+            )
+    return (
+        f'<div style="display:grid;grid-template-columns:{" ".join(cols)};gap:.6rem .8rem;font-family:'
+        f'Source Sans Pro,sans-serif">{"".join(cells)}</div>'
+    )
+
+
+def pump_strip(data: c.Data, max_age_s: float, now: float | None = None) -> list[tuple[str, str, str]]:
+    """(label, value, colour) for outdoor, supply (with its target) and return; only what the pump supplies."""
+    now = time.time() if now is None else now
+    out = []
+    for role, label, color in (
+        ("outdoor_temp", "Buiten", c.COLORS["outdoor"]),
+        ("supply_temp", "Aanvoer", c.COLORS["supply"]),
+        ("return_temp", "Retour", c.COLORS["return"]),
+    ):
+        reg = data.reg(role)
+        if reg is None:
+            continue
+        text = c.fmt(_fresh(data, reg, max_age_s, now), reg)
+        if role == "supply_temp" and data.reg("supply_target") is not None:
+            target = _fresh(data, data.reg("supply_target"), max_age_s, now)
+            if target is not None:
+                text += f" (doel {c.fmt(target, data.reg('supply_target'))})"
+        out.append((label, text, color))
+    return out
 
 
 def render() -> None:
@@ -129,15 +263,38 @@ def render() -> None:
 def live() -> None:
     data = c.Data.load()
     s = c.settings()
-    rooms = rooms_now(data, max(s.mqtt_max_age_s, 3 * s.poll_interval))
-    for start in range(0, len(rooms), PER_ROW):
-        cols = st.columns(PER_ROW)
-        for col, room in zip(cols, rooms[start : start + PER_ROW], strict=False):
-            col.html(card(room))
+    max_age = max(s.mqtt_max_age_s, 3 * s.poll_interval)
+    layout = effective_layout(s.data_dir, s.simulate)
+    strip = pump_strip(data, max_age)
+    if strip:
+        state = status_line(data)
+        items = "".join(
+            f'<div><div style="font-size:.75rem;color:#868e96">{label}</div>'
+            f'<div style="font-family:{MONO};font-weight:700;font-size:1.05rem;color:{color}">'
+            f"{html.escape(text)}</div></div>"
+            for label, text, color in strip
+        )
+        st.html(
+            f'<div style="display:flex;flex-wrap:wrap;gap:1.6rem;align-items:flex-end;padding:.5rem .9rem;'
+            f'border:1px solid #e9ecef;border-radius:10px;background:#fcfcfd">{items}'
+            f"{f'<div style=color:#495057>{html.escape(state)}</div>' if state else ''}</div>"
+        )
+    rooms = rooms_now(data, max_age, layout=layout)
+    st.html(house_grid(rooms, layout))
+    diffs = comparisons({r.name: r.temp for r in rooms}, layout)
+    if diffs:
+        cols = st.columns(min(len(diffs), 4))
+        for i, (what, diff) in enumerate(diffs):
+            cols[i % len(cols)].metric(what, difference_text(diff))
+    elif not layout.configured:
+        st.caption(
+            "Geef op de pagina Instellingen elke kamer een verdieping en een zijde (voor of achter); dan zie je hier "
+            "welk deel van het huis kouder of warmer is."
+        )
     stale = [r.name for r in rooms if r.stale]
     if stale:
         st.caption("Geen recente meting van: " + ", ".join(stale) + ". Is de batterij leeg of de sensor buiten bereik?")
-    humid = [f"{r.name} ({r.humidity})" for r in rooms if r.note == "vochtig"]
+    humid = [f"{r.name} ({r.humidity:.0f} %)" for r in rooms if r.note == "vochtig"]
     if humid:
         st.caption(
             f"Boven {HUMID:.0f} % luchtvochtigheid: {', '.join(humid)}. Na douchen of koken is dat normaal; blijft het "
@@ -156,11 +313,53 @@ def history(since: int) -> None:
     if temp_df.empty and hum_df.empty:
         st.info("Nog geen metingen in deze periode.")
         return
+    layout = effective_layout(c.settings().data_dir, c.settings().simulate)
+    if not temp_df.empty and layout.configured:
+        floor_chart(data, floor_series(temp_df, layout), since)
     if not temp_df.empty:
         temperature_chart(data, temp_df, colors, since)
     if not hum_df.empty:
         humidity_chart(hum_df, colors)
     summary(temps, hums, data, since)
+
+
+def floor_series(temp_df: pd.DataFrame, layout: Layout) -> pd.DataFrame:
+    """Mean temperature per floor over time (top floor first), from the rooms' temperatures per 15 minutes."""
+    if temp_df.empty:
+        return pd.DataFrame()
+    df = temp_df.resample("15min").mean()
+    out = {}
+    for floor in FLOORS:
+        rooms = [r for r in df.columns if layout.place(r).floor == floor]
+        if rooms:
+            out[floor] = df[rooms].mean(axis=1)
+    return pd.DataFrame(out).dropna(how="all")
+
+
+def floor_chart(data: c.Data, df: pd.DataFrame, since: int) -> None:
+    if df.empty:
+        return
+    fig = make_subplots(specs=[[{"secondary_y": True}]])
+    for floor in df.columns:
+        fig.add_trace(go.Scatter(x=df.index, y=df[floor], name=floor, line=dict(color=FLOOR_COLORS[floor], width=2.5)))
+    flows = data.series(["supply_temp", "return_temp"], since)
+    for role, name in (("supply_temp", "Aanvoer"), ("return_temp", "Retour")):
+        if role in flows:
+            series = a.thin(flows[[role]])[role]
+            fig.add_trace(
+                go.Scatter(
+                    x=series.index,
+                    y=series,
+                    name=data.label(role, name),
+                    line=dict(color=c.COLORS["supply" if role == "supply_temp" else "return"], width=1, dash="dot"),
+                    opacity=0.6,
+                ),
+                secondary_y=True,
+            )
+    fig.update_yaxes(title_text="verdieping (°C)", secondary_y=False)
+    fig.update_yaxes(title_text="aanvoer en retour (°C)", secondary_y=True, showgrid=False)
+    c.show(c.layout(fig, height=340, title="Temperatuur per verdieping"))
+    st.caption("Gemiddelde van de kamers per verdieping, per kwartier; gestippeld aanvoer en retour van de warmtepomp.")
 
 
 def temperature_chart(data: c.Data, df: pd.DataFrame, colors: dict[str, str], since: int) -> None:

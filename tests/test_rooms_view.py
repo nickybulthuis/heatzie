@@ -1,8 +1,11 @@
 from pathlib import Path
 
+import pandas as pd
+
+from heatzie.layout import BACK, FRONT, GROUND, Layout, Place, comparisons, difference_text, floor_means
 from heatzie.profiles import load_profiles
 from heatzie.ui import common as c
-from heatzie.ui.views.rooms import card, humidity_note, rooms_now, temp_color
+from heatzie.ui.views.rooms import RoomNow, card, floor_series, house_grid, humidity_note, rooms_now, temp_color
 
 PROFILE_DIR = Path(__file__).resolve().parents[1] / "profiles"
 NOW = 1_000_000
@@ -18,22 +21,101 @@ def data(values: dict[str, tuple[int, float]]) -> c.Data:
     d = c.Data(_Store(), profile, {}, {})
     for name, regs in d.rooms().items():
         for kind, reg in regs.items():
-            key = f"{name}_{kind}"
-            if key in values:
-                d.latest_values[reg.id] = values[key]
+            if f"{name}_{kind}" in values:
+                d.latest_values[reg.id] = values[f"{name}_{kind}"]
     return d
 
 
-def test_rooms_now_with_fresh_stale_and_missing_values():
+LAYOUT = Layout(
+    {
+        "Woonkamer": Place(GROUND, BACK),
+        "Keuken": Place(GROUND, FRONT),
+        "Slaapkamer": Place("Eerste verdieping", FRONT),
+        "Badkamer": Place("Eerste verdieping", BACK),
+    },
+    ("Keuken",),
+)
+
+
+def test_rooms_now_with_fresh_stale_missing_and_extra_rooms():
     d = data({"Woonkamer_temp": (NOW - 10, 21.0), "Woonkamer_humidity": (NOW - 10, 70.0), "Slaapkamer_temp": (0, 14.0)})
-    by_name = {r.name: r for r in rooms_now(d, 600, NOW)}
+    by_name = {r.name: r for r in rooms_now(d, 600, NOW, LAYOUT)}
     living = by_name["Woonkamer"]
-    assert (living.temp, living.humidity, living.note, living.stale) == ("21,0 °C", "70 %", "vochtig", False)
-    assert living.color == temp_color(21.0)
-    assert by_name["Slaapkamer"].temp == "–" and by_name["Slaapkamer"].stale  # too old
-    assert "Woonkamer" in card(living) and "vochtig" in card(living)
+    assert (living.temp, living.humidity, living.note, living.stale) == (21.0, 70.0, "vochtig", False)
+    assert by_name["Slaapkamer"].temp is None and by_name["Slaapkamer"].stale  # too old
+    assert not by_name["Keuken"].sensor and not by_name["Keuken"].stale  # a room without a sensor
+    html = card(living)
+    assert "Woonkamer" in html and "21,0" in html and "70 %" in html and "vochtig" in html
+    assert "geen sensor" in card(by_name["Keuken"])
+
+
+def test_grid_rows_by_floor_and_columns_by_side():
+    rooms = [RoomNow("Slaapkamer", 17.0, has_temp=True), RoomNow("Woonkamer", 21.0, has_temp=True)]
+    html = house_grid(rooms, LAYOUT)
+    assert html.index("Eerste verdieping") < html.index("Begane grond")  # top floor first
+    assert "Voorzijde" in html and "Achterzijde" in html and "gemiddeld" in html
+    assert html.index("Slaapkamer") < html.index("Woonkamer")
+    plain = house_grid(rooms, Layout())  # nothing placed: one row of cards, no floor names
+    assert "Begane grond" not in plain and "Woonkamer" in plain
+
+
+def test_floors_and_sides_are_compared():
+    temps = {"Woonkamer": 21.0, "Keuken": 22.0, "Slaapkamer": 18.0, "Badkamer": 20.0}
+    assert floor_means(temps, LAYOUT) == {"Eerste verdieping": 19.0, GROUND: 21.5}
+    diffs = dict(comparisons(temps, LAYOUT))
+    assert diffs["Eerste verdieping t.o.v. begane grond"] == -2.5
+    assert diffs["Voorzijde t.o.v. achterzijde"] == -0.5  # front (22 + 18) / 2 against back (21 + 20) / 2
+    assert difference_text(-2.5) == "2,5 °C kouder" and difference_text(0.1) == "even warm"
+
+
+def test_floor_series_averages_rooms_per_floor():
+    idx = pd.date_range("2026-12-10 10:00", periods=2, freq="15min", tz="UTC")
+    df = pd.DataFrame({"Woonkamer": [20.0, 21.0], "Keuken": [22.0, 23.0], "Slaapkamer": [18.0, 18.0]}, index=idx)
+    floors = floor_series(df, LAYOUT)
+    assert list(floors.columns) == ["Eerste verdieping", GROUND]
+    assert list(floors[GROUND]) == [21.0, 22.0]
 
 
 def test_colours_and_notes():
     assert temp_color(None) != temp_color(20.0) != temp_color(16.0) != temp_color(26.0)
     assert humidity_note(70) == "vochtig" and humidity_note(30) == "droog" and humidity_note(50) == ""
+
+
+def test_layout_round_trips_and_ignores_unknown_values(tmp_path):
+    from heatzie.layout import load_layout, save_layout
+
+    save_layout(tmp_path, LAYOUT)
+    assert load_layout(tmp_path) == LAYOUT
+    odd = Layout.from_json({"rooms": {"A": {"floor": "Dak", "side": "links"}}, "extra": ["A", " "]})
+    assert odd.place("A") == Place() and odd.extra == ("A",)
+    assert load_layout(tmp_path / "none") is None
+
+
+def test_edited_tables_become_a_layout():
+    from heatzie.ui.views.settings import edited_layout
+
+    sensors = pd.DataFrame(
+        [
+            {
+                "Apparaat": "s1",
+                "Naam": "Woonkamer",
+                "Verdieping": GROUND,
+                "Zijde": BACK,
+                "Temperatuur": True,
+                "Luchtvochtigheid": True,
+            },
+            {
+                "Apparaat": "s2",
+                "Naam": "Kast",
+                "Verdieping": GROUND,
+                "Zijde": None,
+                "Temperatuur": False,
+                "Luchtvochtigheid": False,
+            },
+        ]
+    )
+    extra = pd.DataFrame([{"Kamer": "Hal", "Verdieping": GROUND, "Zijde": FRONT}, {"Kamer": None}])
+    layout = edited_layout(sensors, extra)
+    assert layout.place("Woonkamer") == Place(GROUND, BACK)
+    assert "Kast" not in layout.places  # records nothing
+    assert layout.extra == ("Hal",) and layout.place("Hal") == Place(GROUND, FRONT)
