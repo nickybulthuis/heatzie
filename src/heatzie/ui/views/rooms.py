@@ -188,6 +188,7 @@ def card(room: RoomNow) -> str:
 
 
 CARD_W, CARD_H, GAP = 178, 96, 8  # px: every card and every box with a mean is this size
+PAD = 10  # px: room around the cards inside a floor's band
 MAX_PER_LANE = 3  # cards side by side per side of a floor before they wrap
 
 
@@ -241,7 +242,7 @@ def house_grid(rooms: list[RoomNow], layout: Layout) -> str:
     widths = []
     for lane in lanes:
         n = min(MAX_PER_LANE, max(len(sides.get(lane, [])) for sides in by_floor.values()) or 1)
-        widths.append(n * CARD_W + (n - 1) * GAP)
+        widths.append(n * CARD_W + (n - 1) * GAP + PAD)
     head = {lane: html.escape(lane) for lane in lanes} | {"": "Overig"}
     total_col = len(lanes) + 2
     cols = "150px " + " ".join(f"{w}px" for w in widths) + f" {TOTAL_W + 16}px"
@@ -270,7 +271,7 @@ def house_grid(rooms: list[RoomNow], layout: Layout) -> str:
             cards = "".join(card(r) for r in by_floor[floor].get(lane, []))
             cells.append(
                 f'<div style="grid-row:{row};grid-column:{j + 2};display:flex;flex-wrap:wrap;gap:{GAP}px;'
-                f'padding:.55rem 0;align-content:center">{cards}</div>'
+                f'padding:{PAD}px {PAD}px {PAD}px 0;align-content:center">{cards}</div>'
             )
     # The totals row: the mean per group under its column, and of the whole house in the corner.
     last = len(floors) + 2
