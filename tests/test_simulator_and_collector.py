@@ -427,3 +427,35 @@ def test_rooms_are_measured_while_the_pump_is_unreachable(tmp_path):
     assert latest["room_woonkamer_temp"][1] == 21.5
     assert latest["room_slaapkamer_temp"][1] is None  # no message from that sensor
     assert store.meta()["status"].startswith("error")
+
+
+def test_collector_logs_changes_and_a_summary(tmp_path, profile, caplog):
+    import logging
+
+    settings = Settings.from_env({"HEATZIE_SIMULATE": "true", "HEATZIE_DATA_DIR": str(tmp_path)})
+    store = Store(settings.db_path)
+    collector = Collector(settings, profile, store, SimulatorDriver(profile))
+    with caplog.at_level(logging.INFO, logger="heatzie.collector.service"):
+        collector.run_probe()
+        collector.poll_once(ts=1000)
+        priority = next(r for r in collector.active if r.role == "priority")
+        collector._last_state[priority.id] = 99.0  # pretend it was something else before
+        collector.poll_once(ts=1030)  # within five minutes: no second summary
+    messages = [r.getMessage() for r in caplog.records]
+    assert messages[0].startswith("probe: ")
+    assert sum(m.startswith("now: ") for m in messages) == 1
+    assert any(m.startswith("now: priority ") and "degree_minutes" in m for m in messages)
+    assert [m for m in messages if m.startswith("change: ")] == [
+        f"change: {priority.name} onbekend (99) -> {priority.enum[int(store.latest()[priority.id][1])]}"
+    ]
+
+
+def test_log_level_from_environment():
+    import logging
+
+    from heatzie.cli import log_level
+
+    assert log_level(None) == logging.INFO
+    assert log_level("debug") == logging.DEBUG
+    assert log_level(" Warning ") == logging.WARNING
+    assert log_level("chatty") == logging.INFO

@@ -146,3 +146,28 @@ def test_any_field_can_be_a_room_sensor(tmp_path: Path):
     merged = merge_profiles([pump, path])
     assert [r.key for r in merged.registers] == ["AM2301.Temperature", "AM2301.Humidity"]
     assert current_sensors(merged) == sensors
+
+
+def test_cache_logs_new_silent_and_returning_devices(caplog):
+    import logging
+
+    from heatzie.collector.mqtt import DeviceCache
+    from heatzie.profiles.model import Register
+
+    now = [1000.0]
+    cache = DeviceCache(max_age_s=60, clock=lambda: now[0])
+    reg = Register(id="t", name="t", device="eetkamer/temp_hum", key="temperature", unit="°C", group="rooms")
+    with caplog.at_level(logging.INFO, logger="heatzie.collector.mqtt"):
+        cache.handle("zigbee2mqtt", "zigbee2mqtt/eetkamer/temp_hum", b'{"temperature": 20.4, "humidity": 55}')
+        cache.handle("zigbee2mqtt", "zigbee2mqtt/eetkamer/temp_hum", b'{"temperature": 20.5}')
+        now[0] += 120
+        assert cache.value(reg) is None
+        assert cache.value(reg) is None  # reported once, not at every poll
+        cache.handle("zigbee2mqtt", "zigbee2mqtt/eetkamer/temp_hum", b'{"temperature": 20.6}')
+    messages = [r.getMessage() for r in caplog.records]
+    assert messages == [
+        "mqtt: new device 'eetkamer/temp_hum', numeric fields: humidity, temperature",
+        "mqtt: no message from 'eetkamer/temp_hum' for 2 min (limit 1 min): its values count as missing",
+        "mqtt: 'eetkamer/temp_hum' reports again",
+    ]
+    assert cache.value(reg) == 20.6
