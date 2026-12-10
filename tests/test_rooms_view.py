@@ -165,3 +165,24 @@ def test_floors_and_groups_are_free_to_choose():
 def test_old_layout_files_still_read():
     old = Layout.from_json({"rooms": {"A": {"floor": "Begane grond", "side": "voor"}}})
     assert old.place("A") == Place("Begane grond", "Voorzijde") and old.groups == ("Voorzijde", "Achterzijde")
+
+
+def test_room_sensors_added_after_the_last_probe_are_shown():
+    """Without a heat pump no new probe runs; renamed or new room sensors must still show up."""
+    from heatzie.db.store import ProbeRow
+
+    profile = load_profiles(["nibe/smo_s40", "zigbee2mqtt/example_rooms"], PROFILE_DIR)
+    pump = next(r for r in profile.registers if not r.is_mqtt)
+    room = next(r for r in profile.mqtt_registers if r.role == "room_temp")
+
+    def row(reg, status):
+        return ProbeRow(reg.id, reg.name, reg.role, "input", 0, "s16", "", status, None, None, None, NOW)
+
+    old_probe = {pump.id: row(pump, "found")}  # an earlier probe, before any room sensor existed
+    d = c.Data(_Store(), profile, old_probe, {})
+    assert room.room in d.rooms() and room in d.regs_usable()
+    assert d.reg("room_temp") is not None
+    rejected = c.Data(_Store(), profile, {**old_probe, room.id: row(room, "not_found")}, {})
+    assert room not in rejected.regs_usable()
+    other_pump = next(r for r in profile.registers if not r.is_mqtt and r.id != pump.id)
+    assert other_pump not in d.regs_usable()  # Modbus registers still follow the probe
