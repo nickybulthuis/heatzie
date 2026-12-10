@@ -21,9 +21,6 @@ from plotly.subplots import make_subplots
 
 from heatzie import analysis as a
 from heatzie.layout import (
-    BACK,
-    FLOORS,
-    FRONT,
     Layout,
     comparisons,
     difference_text,
@@ -38,7 +35,7 @@ from heatzie.ui.views.now import status_line
 
 # One colour per room, the same in every chart; one per floor, top to bottom from warm to cool.
 ROOM_COLORS = ["#d9480f", "#1971c2", "#2f9e44", "#ae3ec9", "#e67700", "#0c8599", "#c2255c", "#5c940d", "#495057"]
-FLOOR_COLORS = dict(zip(FLOORS, ["#ae3ec9", "#c2255c", "#e8590c", "#f08c00", "#2f9e44", "#495057"], strict=True))
+FLOOR_COLORS = ["#ae3ec9", "#c2255c", "#e8590c", "#f08c00", "#2f9e44", "#1971c2", "#495057"]  # top floor first
 HUMID, DRY = 65.0, 35.0  # relative humidity outside 35-65 % gets a remark
 UNPLACED = "Niet ingedeeld"
 
@@ -195,24 +192,29 @@ CARD_W, GAP = 178, 8  # px
 MAX_PER_LANE = 3  # cards side by side per side of a floor before they wrap
 
 
+def floor_color(floor: str, layout: Layout) -> str:
+    order = layout.floor_order()
+    return FLOOR_COLORS[order.index(floor) % len(FLOOR_COLORS)] if floor in order else "#ced4da"
+
+
 def house_grid(rooms: list[RoomNow], layout: Layout) -> str:
     """Floors as bands (top floor first) with the floor's name and mean on the left, then front and back as
     columns that line up over all floors; a card per room. Without floors or sides set, the cards in one row."""
     by_floor: dict[str, dict[str, list[RoomNow]]] = {}
     for r in rooms:
         place = layout.place(r.name)
-        by_floor.setdefault(place.floor or UNPLACED, {}).setdefault(place.side or "", []).append(r)
-    lanes = [x for x in (FRONT, BACK) if any(x in sides for sides in by_floor.values())]
+        by_floor.setdefault(place.floor or UNPLACED, {}).setdefault(place.group or "", []).append(r)
+    lanes = [x for x in layout.group_order() if any(x in sides for sides in by_floor.values())]
     if any("" in sides for sides in by_floor.values()) or not lanes:
         lanes.append("")
-    floors = [f for f in (*FLOORS, UNPLACED) if f in by_floor]
+    floors = [f for f in (*layout.floor_order(), UNPLACED) if f in by_floor]
     if floors == [UNPLACED] and lanes == [""]:  # nothing placed yet
         cards = "".join(card(r) for r in rooms)
         return f'<div style="display:flex;flex-wrap:wrap;gap:{GAP}px">{cards}</div>'
     means = floor_means({r.name: r.temp for r in rooms}, layout)
     temps = [r.temp for r in rooms if r.temp is not None]
     lane_means = {
-        lane: mean([r.temp for r in rooms if r.temp is not None and (layout.place(r.name).side or "") == lane])
+        lane: mean([r.temp for r in rooms if r.temp is not None and (layout.place(r.name).group or "") == lane])
         for lane in lanes
     }
     # A lane is as wide as the most cards it holds on any floor (at most MAX_PER_LANE), so columns line up.
@@ -220,7 +222,7 @@ def house_grid(rooms: list[RoomNow], layout: Layout) -> str:
     for lane in lanes:
         n = min(MAX_PER_LANE, max(len(sides.get(lane, [])) for sides in by_floor.values()) or 1)
         widths.append(n * CARD_W + (n - 1) * GAP)
-    head = {FRONT: "Voorzijde", BACK: "Achterzijde", "": "Overig"}
+    head = {lane: html.escape(lane) for lane in lanes} | {"": "Overig"}
     total_col = len(lanes) + 2
     cols = "150px " + " ".join(f"{w}px" for w in widths) + " 90px"
     cells = []
@@ -239,7 +241,7 @@ def house_grid(rooms: list[RoomNow], layout: Layout) -> str:
 
     for i, floor in enumerate(floors):
         row = i + 2
-        tint = FLOOR_COLORS.get(floor, "#ced4da")
+        tint = floor_color(floor, layout)
         cells.append(  # the band behind the whole row
             f'<div style="grid-row:{row};grid-column:1/-1;background:#f8f9fa;border:1px solid #f1f3f5;'
             f'border-left:4px solid {tint};border-radius:0"></div>'
@@ -384,7 +386,7 @@ def history(since: int) -> None:
         return
     layout = effective_layout(c.settings().data_dir, c.settings().simulate)
     if not temp_df.empty and layout.configured:
-        floor_chart(data, floor_series(temp_df, layout), since)
+        floor_chart(data, floor_series(temp_df, layout), since, layout)
     if not temp_df.empty:
         temperature_chart(data, temp_df, colors, since)
     if not hum_df.empty:
@@ -398,19 +400,21 @@ def floor_series(temp_df: pd.DataFrame, layout: Layout) -> pd.DataFrame:
         return pd.DataFrame()
     df = temp_df.resample("15min").mean()
     out = {}
-    for floor in FLOORS:
+    for floor in layout.floor_order():
         rooms = [r for r in df.columns if layout.place(r).floor == floor]
         if rooms:
             out[floor] = df[rooms].mean(axis=1)
     return pd.DataFrame(out).dropna(how="all")
 
 
-def floor_chart(data: c.Data, df: pd.DataFrame, since: int) -> None:
+def floor_chart(data: c.Data, df: pd.DataFrame, since: int, layout: Layout) -> None:
     if df.empty:
         return
     fig = make_subplots(specs=[[{"secondary_y": True}]])
     for floor in df.columns:
-        fig.add_trace(go.Scatter(x=df.index, y=df[floor], name=floor, line=dict(color=FLOOR_COLORS[floor], width=2.5)))
+        fig.add_trace(
+            go.Scatter(x=df.index, y=df[floor], name=floor, line=dict(color=floor_color(floor, layout), width=2.5))
+        )
     flows = data.series(["supply_temp", "return_temp"], since)
     for role, name in (("supply_temp", "Aanvoer"), ("return_temp", "Retour")):
         if role in flows:

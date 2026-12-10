@@ -21,7 +21,7 @@ can be added through register profiles.
 | Page | Shows |
 |---|---|
 | Nu | Priority, compressor frequency, supply vs. calculated supply, return, outdoor, hot water, degree minutes, alarms, last 6 hours; a live schematic of outdoor unit, indoor module, three-way valve, heating and boiler with all sensor values |
-| Huis | Outdoor, supply and return at the top; the house as a grid (floors as rows, front and back as columns) with a card per room: temperature with its trend, humidity, the mean per floor, and how much colder or warmer each floor and the front are. Below it, temperature per floor with supply and return, temperature and humidity per room, and a summary per room (needs room sensors) |
+| Huis | Outdoor, supply and return at the top; the house as a grid (your floors as rows, your groups such as front and back as columns) with a card per room: temperature with its trend and humidity; a totals column and row with the mean per floor, per group and of the whole house; and how much colder or warmer each floor and group is. Below it, temperature per floor with supply and return, temperature and humidity per room, and a summary per room (needs room sensors) |
 | Graadminuten | Degree minutes with the compressor and additional-heat start thresholds, compressor and additional-heat activity |
 | Compressor | Every compressor run: starts today, median run and pause, share of runs under 10 minutes (short cycling), runs per day and run length against outdoor temperature, split into heating and hot water; requested against actual frequency; refrigerant circuit temperatures over time |
 | Stooklijn | The heating curve as the pump applies it: calculated and actual supply temperature against outdoor temperature, per degree, with the curve settings when the profile has them |
@@ -151,12 +151,14 @@ Temperature and humidity sensors paired with
 2. Sensors appear in the table below as soon as they report (they send a
    message when a value changes, so this can take a few minutes). Give each a
    name (for example the room it is in), tick temperature and/or humidity,
-   choose its floor and side (front or back), and save. Rooms without a
-   sensor can be added in the table below it, so the house looks complete.
+   choose its floor and group, and save. The floors (top to bottom) and the
+   groups (for example front and back, or north and south) are two lists
+   above the table that you fill in yourself. Rooms without a sensor can be
+   added in the table below it, so the house looks complete.
 3. The choice is written to `profiles/user/zigbee2mqtt.yaml`, and the
    **Huis** page shows the rooms. The first room with a temperature is the
    main room; its temperature is also used on the Stooklijn page. Floors and
-   sides are stored in the data directory (`layout.json`).
+   groups are stored in the data directory (`layout.json`).
 
 The file is an ordinary profile with MQTT registers (`device` is the friendly
 name in Zigbee2MQTT, `key` the field in its JSON message, `room` the room), so it

@@ -2,11 +2,12 @@ from pathlib import Path
 
 import pandas as pd
 
-from heatzie.layout import BACK, FRONT, GROUND, Layout, Place, comparisons, difference_text, floor_means
+from heatzie.layout import GROUND, Layout, Place, comparisons, difference_text, floor_means
 from heatzie.profiles import load_profiles
 from heatzie.ui import common as c
 from heatzie.ui.views.rooms import RoomNow, card, floor_series, house_grid, humidity_note, rooms_now, temp_color
 
+FRONT, BACK = "Voorzijde", "Achterzijde"
 PROFILE_DIR = Path(__file__).resolve().parents[1] / "profiles"
 NOW = 1_000_000
 
@@ -88,8 +89,8 @@ def test_layout_round_trips_and_ignores_unknown_values(tmp_path):
 
     save_layout(tmp_path, LAYOUT)
     assert load_layout(tmp_path) == LAYOUT
-    odd = Layout.from_json({"rooms": {"A": {"floor": "Dak", "side": "links"}}, "extra": ["A", " "]})
-    assert odd.place("A") == Place() and odd.extra == ("A",)
+    odd = Layout.from_json({"rooms": {"A": {"floor": " ", "side": "links"}, "B": 3}, "extra": ["A", " "]})
+    assert odd.place("A") == Place() and "B" not in odd.places and odd.extra == ("A",)
     assert load_layout(tmp_path / "none") is None
 
 
@@ -102,7 +103,7 @@ def test_edited_tables_become_a_layout():
                 "Apparaat": "s1",
                 "Naam": "Woonkamer",
                 "Verdieping": GROUND,
-                "Zijde": BACK,
+                "Groep": BACK,
                 "Temperatuur": True,
                 "Luchtvochtigheid": True,
             },
@@ -110,14 +111,35 @@ def test_edited_tables_become_a_layout():
                 "Apparaat": "s2",
                 "Naam": "Kast",
                 "Verdieping": GROUND,
-                "Zijde": None,
+                "Groep": None,
                 "Temperatuur": False,
                 "Luchtvochtigheid": False,
             },
         ]
     )
-    extra = pd.DataFrame([{"Kamer": "Hal", "Verdieping": GROUND, "Zijde": FRONT}, {"Kamer": None}])
+    extra = pd.DataFrame([{"Kamer": "Hal", "Verdieping": GROUND, "Groep": FRONT}, {"Kamer": None}])
     layout = edited_layout(sensors, extra)
     assert layout.place("Woonkamer") == Place(GROUND, BACK)
     assert "Kast" not in layout.places  # records nothing
     assert layout.extra == ("Hal",) and layout.place("Hal") == Place(GROUND, FRONT)
+
+
+def test_floors_and_groups_are_free_to_choose():
+    layout = Layout(
+        {"A": Place("Boven", "Noord"), "B": Place("Boven", "Zuid"), "C": Place("Onder", "Oost"), "D": Place("Kelder")},
+        floors=("Boven", "Onder"),
+        groups=("Noord", "Zuid", "Oost"),
+    )
+    assert layout.floor_order() == ["Boven", "Onder", "Kelder"]  # a floor no longer listed still shows, last
+    rooms = [RoomNow(n, t, has_temp=True) for n, t in (("A", 18.0), ("B", 20.0), ("C", 22.0), ("D", 12.0))]
+    html = house_grid(rooms, layout)
+    assert html.index("Noord") < html.index("Zuid") < html.index("Oost")
+    assert html.index("Boven") < html.index("Onder") < html.index("Kelder")
+    diffs = dict(comparisons({r.name: r.temp for r in rooms}, layout))
+    assert diffs["Noord t.o.v. het hele huis"] == 18.0 - 18.0  # three groups: each against the whole house
+    assert "Boven t.o.v. kelder" in diffs  # no ground floor: the lowest floor is the reference
+
+
+def test_old_layout_files_still_read():
+    old = Layout.from_json({"rooms": {"A": {"floor": "Begane grond", "side": "voor"}}})
+    assert old.place("A") == Place("Begane grond", "Voorzijde") and old.groups == ("Voorzijde", "Achterzijde")
