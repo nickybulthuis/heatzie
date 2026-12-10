@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Logging: the collector tells what it does, for the heat pump and the room
+  sensors: connections, the probe result, state changes, new and silent MQTT
+  devices, and every five minutes the main values. `HEATZIE_LOG_LEVEL=debug`
+  adds every Modbus read and MQTT message.
 - Events: the collector stores every compressor run, hot water charge and
   estimated defrost with a summary, so they outlive the week of raw samples.
 - Compressor page: run length, pauses and short cycling; requested against

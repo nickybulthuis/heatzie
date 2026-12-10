@@ -109,6 +109,7 @@ class DeviceCache:
         self._clock = clock
         self._lock = threading.Lock()
         self._latest: dict[str, tuple[dict[str, Any], float]] = {}
+        self._stale: set[str] = set()  # devices already reported as silent, so that is logged once
 
     def handle(self, bases: str | tuple[str, ...], topic: str, payload: bytes) -> bool:
         """Store a message if it is a sensor state; returns whether it was kept. The device is the topic after the
@@ -119,17 +120,29 @@ class DeviceCache:
             if topic.startswith(base + "/"):
                 name = topic[len(base) + 1 :]
                 break
-        if not name or name.startswith(_SKIP_PREFIXES) or topic.startswith(_SKIP_PREFIXES[1:]):
+        if not name:
+            log.debug("mqtt: %s ignored: not under base topic %s", topic, ", ".join(bases))
             return False
-        if name.endswith(_SKIP_SUFFIXES):
+        if name.startswith(_SKIP_PREFIXES) or topic.startswith(_SKIP_PREFIXES[1:]) or name.endswith(_SKIP_SUFFIXES):
+            log.debug("mqtt: %s ignored: not a sensor state", topic)
             return False
         data = parse(payload)
         if not data:
+            log.debug("mqtt: %s ignored: not JSON or a number: %.80r", topic, payload)
             return False
         with self._lock:
             # Zigbee2MQTT may send partial updates: keep fields from earlier messages.
+            known = name in self._latest
             previous = self._latest.get(name, ({}, 0.0))[0]
             self._latest[name] = ({**previous, **data}, self._clock())
+            came_back = name in self._stale
+            self._stale.discard(name)
+        fields = {k: v for k, v in data.items() if number(v) is not None}
+        if not known:
+            log.info("mqtt: new device %r, numeric fields: %s", name, ", ".join(sorted(fields)) or "none")
+        elif came_back:
+            log.info("mqtt: %r reports again", name)
+        log.debug("mqtt: %s -> %s", topic, fields)
         return True
 
     def value(self, reg: Register) -> float | None:
@@ -137,7 +150,20 @@ class DeviceCache:
             return None
         with self._lock:
             entry = self._latest.get(reg.device)
-        if entry is None or self._clock() - entry[1] > self.max_age_s:
+        if entry is None:
+            return None
+        age = self._clock() - entry[1]
+        if age > self.max_age_s:
+            with self._lock:
+                new = reg.device not in self._stale
+                self._stale.add(reg.device)
+            if new:
+                log.warning(
+                    "mqtt: no message from %r for %.0f min (limit %.0f min): its values count as missing",
+                    reg.device,
+                    age / 60,
+                    self.max_age_s / 60,
+                )
             return None
         raw = number(entry[0].get(reg.key))
         return None if raw is None else raw / reg.factor
@@ -171,11 +197,13 @@ class MqttSource:
         self.cache = DeviceCache(max_age_s)
         self._state = "verbinden"
         self._client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="", clean_session=True)
+        self._has_user = bool(username)
         if username:
             self._client.username_pw_set(username, password or None)
         self._client.on_connect = self._on_connect
         self._client.on_disconnect = self._on_disconnect
         self._client.on_message = self._on_message
+        self._client.on_subscribe = self._on_subscribe
         self._client.reconnect_delay_set(min_delay=5, max_delay=300)
         self._started = False
 
@@ -183,15 +211,23 @@ class MqttSource:
         if self._started:
             return
         # Asynchronous: the background loop keeps reconnecting, so a broker that is down stops nothing else.
+        log.info(
+            "mqtt: connecting to %s:%s%s, base topics: %s",
+            self.host,
+            self.port,
+            " with a user name" if self._has_user else "",
+            ", ".join(self.bases) or "none (every topic)",
+        )
         self._client.connect_async(self.host, self.port, keepalive=60)
         self._client.loop_start()
         self._started = True
 
     def close(self) -> None:
         if self._started:
+            self._started = False  # before disconnecting: this disconnect is not one to warn about
             self._client.loop_stop()
             self._client.disconnect()
-            self._started = False
+            log.info("mqtt: disconnected from %s:%s", self.host, self.port)
 
     def _on_connect(self, client, _userdata, _flags, reason_code, _properties) -> None:
         if reason_code.is_failure:
@@ -206,6 +242,13 @@ class MqttSource:
 
     def _on_disconnect(self, _client, _userdata, _flags, reason_code, _properties) -> None:
         self._state = f"verbinding verbroken: {reason_code}"
+        if self._started:
+            log.warning("mqtt: disconnected from %s:%s (%s); reconnecting", self.host, self.port, reason_code)
+
+    def _on_subscribe(self, _client, _userdata, _mid, reason_codes, _properties) -> None:
+        for code in reason_codes:
+            if code.is_failure:
+                log.warning("mqtt: subscription refused by the broker: %s (check the user's ACL)", code)
 
     def _on_message(self, _client, _userdata, message) -> None:
         self.cache.handle(self.bases, message.topic, message.payload)

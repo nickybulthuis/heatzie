@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import logging
+import os
 import signal
 import subprocess
 import sys
@@ -15,6 +16,12 @@ from heatzie.config import ConfigError, Settings
 from heatzie.profiles.model import ProfileError, load_profiles
 
 UI_APP = Path(__file__).parent / "ui" / "app.py"
+
+
+def log_level(text: str | None) -> int:
+    """HEATZIE_LOG_LEVEL as a logging level: debug, info (the default), warning or error."""
+    level = logging.getLevelName((text or "info").strip().upper())
+    return level if isinstance(level, int) else logging.INFO
 
 
 def _streamlit_cmd(port: int) -> list[str]:
@@ -181,10 +188,11 @@ def main(argv: list[str] | None = None) -> int:
         p.set_defaults(fn=fn)
     args = parser.parse_args(argv)
     logging.basicConfig(
-        level=logging.DEBUG if args.verbose else logging.INFO,
+        level=logging.DEBUG if args.verbose else log_level(os.environ.get("HEATZIE_LOG_LEVEL")),
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
-    logging.getLogger("pymodbus").setLevel(logging.WARNING)
+    for noisy in ("pymodbus", "paho"):  # their own chatter; HeatZIE logs what matters
+        logging.getLogger(noisy).setLevel(logging.WARNING)
     try:
         return args.fn(Settings.from_env(), args)
     except (ConfigError, ProfileError) as exc:
