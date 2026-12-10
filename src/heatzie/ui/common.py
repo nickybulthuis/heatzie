@@ -122,20 +122,27 @@ class Data:
         ranked = [
             r for status in USABLE for r in candidates if r.id in self.probe and self.probe[r.id].status == status
         ]
-        return ranked[0] if ranked else None
+        unprobed = [r for r in candidates if self._usable(r) and r.id not in self.probe]
+        return (ranked or unprobed or [None])[0]
 
     def regs(self, role: str) -> list[Register]:
         """Every usable register with this role, in profile order (for roles several sensors share)."""
         candidates = self.profile.by_role(role)
         if not self.probe:
             return candidates
-        return [r for r in candidates if r.id in self.probe and self.probe[r.id].status in USABLE]
+        return [r for r in candidates if self._usable(r)]
 
     def regs_usable(self) -> list[Register]:
         """Every register that answered the probe (all of them before the first probe), in profile order."""
         if not self.probe:
             return list(self.profile.registers)
-        return [r for r in self.profile.registers if r.id in self.probe and self.probe[r.id].status in USABLE]
+        return [r for r in self.profile.registers if self._usable(r)]
+
+    def _usable(self, reg: Register) -> bool:
+        """Answered the last probe; a room sensor added since (no heat pump, or renamed) counts until probed."""
+        if reg.id in self.probe:
+            return self.probe[reg.id].status in USABLE
+        return reg.is_mqtt
 
     def rooms(self) -> dict[str, dict[str, Register]]:
         """Room name -> {"temp": register, "humidity": register}, in profile order (the first is the main room)."""
