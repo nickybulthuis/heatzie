@@ -21,7 +21,7 @@ can be added through register profiles.
 | Page | Shows |
 |---|---|
 | Nu | Priority, compressor frequency, supply vs. calculated supply, return, outdoor, hot water, degree minutes, alarms, last 6 hours; a live schematic of outdoor unit, indoor module, three-way valve, heating and boiler with all sensor values |
-| Huis | The house in 3D with the heat pump and every sensor on it: a built-in isometric house or your own picture, with frosted-glass labels, light running along the pipes while the pump heats or makes hot water, and the pump's state. Below it, temperature per room against outdoor temperature, humidity with the 40–60 % band, and a summary per room |
+| Kamers | A card per room with its temperature and humidity, coloured by temperature, with a note when the air is humid or dry. Below it, temperature per room against outdoor temperature, humidity with the 40–60 % band, and a summary per room (needs room sensors) |
 | Graadminuten | Degree minutes with the compressor and additional-heat start thresholds, compressor and additional-heat activity |
 | Compressor | Every compressor run: starts today, median run and pause, share of runs under 10 minutes (short cycling), runs per day and run length against outdoor temperature, split into heating and hot water; requested against actual frequency; refrigerant circuit temperatures over time |
 | Stooklijn | The heating curve as the pump applies it: calculated and actual supply temperature against outdoor temperature, per degree, with the curve settings when the profile has them |
@@ -160,29 +160,6 @@ The file is an ordinary profile with MQTT registers (`device` is the friendly
 name in Zigbee2MQTT, `key` the field in its JSON message, `room` the room), so it
 can also be written by hand; see `profiles/zigbee2mqtt/example_rooms.yaml`. The
 simulator uses that example when no room sensors are configured.
-
-### The house view
-
-The **Huis** page shows the house with the heat pump and its sensors on it,
-in a dark, glassy style: a label per sensor, light running along the pipes
-while the pump heats (supply and return) or makes hot water, and the pump's
-state. Out of the box this is a built-in isometric house on which HeatZIE
-places the outdoor, supply, return, hot water and compressor values and up to
-five room sensors by itself.
-
-Under **Instellingen → Plaat van het huis** you can arrange it yourself:
-
-- upload a picture of your own house instead (a 3D render, cut-away, floor
-  plan or photo; PNG, JPG, WebP or SVG, at most 10 MB; large pictures are
-  scaled down to 2000 px);
-- place sensors: any register of the heat pump, or a Zigbee2MQTT sensor
-  (temperature and humidity together), at a position in percent of the
-  picture's width (X) and height (Y), 0, 0 being the top left;
-- draw pipes as a few points (`X, Y; X, Y; ...`) from the heat pump onwards,
-  each of a kind: supply, return or hot water.
-
-A preview with a 10 % grid shows the result while you edit. The picture and
-positions are stored in the data directory (`plan.json`, `plan.<ext>`).
 
 ## Profiles
 
