@@ -28,6 +28,8 @@ ROOF_H = 1.6
 DEPTH = 0.5  # depth is drawn at this fraction of its length ...
 ANGLE = math.radians(35)  # ... at this angle
 DX, DY = DEPTH * math.cos(ANGLE), DEPTH * math.sin(ANGLE)
+ROOMS_X = LX - 1.1  # rooms take the plate up to here; the manifold stands in the strip to the right
+MANIFOLD_X0, MANIFOLD_X1 = LX - 0.85, LX - 0.3
 UNIT_X = LX + 2.4  # outdoor unit: from here 2.4 to the right
 TANK_X = LX + 1.15  # hot water cylinder (its centre)
 RISER_S, RISER_R = LX + 0.35, LX + 0.6  # supply and return rising along the side of the house
@@ -44,6 +46,7 @@ class RoomBox:
     width: float = 1.0
     color: str = "#868e96"  # tint by temperature
     has_sensor: bool = True
+    heated: bool = True  # gets its own loop from the floor's manifold (not a garage or attic)
 
 
 @dataclass(frozen=True)
@@ -57,7 +60,8 @@ class FloorBox:
 class Drawing:
     svg: str
     size: tuple[int, int]
-    rooms: list[tuple[int, int, float, float]] = field(default_factory=list)  # (floor index, room index, x %, y %)
+    # (floor index, room index, x %, y %, width %): where a room's label goes, and how wide the room is drawn
+    rooms: list[tuple[int, int, float, float, float]] = field(default_factory=list)
     spots: dict[str, tuple[float, float]] = field(default_factory=dict)  # role -> (x %, y %)
     flows: list[tuple[str, tuple[tuple[float, float], ...]]] = field(default_factory=list)  # (kind, points in %)
 
@@ -169,6 +173,15 @@ def _room(pr: _Projection, x0: float, x1: float, z: float, room: RoomBox) -> str
     )
 
 
+def _manifold(pr: _Projection, z: float) -> str:
+    """The floor's heating manifold: a small cabinet with a red (supply) and a blue (return) bar."""
+    return (
+        _box(pr, MANIFOLD_X0, 0.3, z, MANIFOLD_X1, LY - 0.3, z + 0.8, "#2a3d61", "#22324f", "#1b2840")
+        + _line(pr, (MANIFOLD_X0 - 0.02, 0.4, z + 0.5), (MANIFOLD_X0 - 0.02, LY - 0.4, z + 0.5), "#ff6b6b", 2.5)
+        + _line(pr, (MANIFOLD_X0 - 0.02, 0.4, z + 0.3), (MANIFOLD_X0 - 0.02, LY - 0.4, z + 0.3), "#4dabf7", 2.5)
+    )
+
+
 def _cylinder(pr: _Projection, cx: float, cy: float, z0: float, z1: float, r: float) -> str:
     (bx, by), (tx, ty) = pr(cx, cy, z0), pr(cx, cy, z1)
     rx, ry = r * pr.scale, r * pr.scale * 0.42
@@ -240,24 +253,31 @@ def draw(floors: list[FloorBox], running: bool = False) -> Drawing:
     for x in (RISER_S, RISER_R):
         p.append(_line(pr, (x, 0.3, base[0] + PLATE), (x, 0.3, base[-1] + PLATE + 0.5), EDGE_SOFT, 3))
 
+    loops: dict[int, list[tuple[float, float, RoomBox]]] = {}
     for i, floor in enumerate(floors):
         z0 = base[i]
         z = z0 + PLATE
         p.append(_box(pr, -0.4, -0.3, z0, LX + 0.4, LY + 0.3, z, PLATE_TOP, PLATE_FRONT, PLATE_SIDE))
         if floor.name:
-            nx, ny = pr(-0.2, -0.3, z0 + PLATE / 2)
+            nx, ny = pr(-0.2, -0.3, z0 - 0.42)  # just below the plate, clear of the mains along its edge
             p.append(
                 f'<text x="{nx:.1f}" y="{ny + 5:.1f}" font-size="15" font-weight="600" '
                 f'fill="rgba(190,215,255,0.8)" letter-spacing="1.5">{html.escape(floor.name.upper())}</text>'
             )
         total = sum(max(r.width, 0.1) for r in floor.rooms) or 1.0
         x = 0.0
+        spans = []
         for j, room in enumerate(floor.rooms):
-            w = LX * max(room.width, 0.1) / total
+            w = ROOMS_X * max(room.width, 0.1) / total
             x0, x1 = x + 0.08, x + w - 0.08
             p.append(_room(pr, x0, x1, z, room))
-            out.rooms.append((i, j, *pr.pct((x0 + x1) / 2, LY / 2, z + ROOM_H * 0.45)))
+            width_pct = round((x1 - x0) * pr.scale / WIDTH * 100, 2)
+            out.rooms.append((i, j, *pr.pct((x0 + x1) / 2, LY / 2, z + ROOM_H * 0.45), width_pct))
+            spans.append((x0, x1, room))
             x += w
+        if floor.rooms:
+            p.append(_manifold(pr, z))
+        loops[i] = spans
 
     # Glass roof over the top floor: a front slope and the gable on the right.
     zt = top
@@ -305,17 +325,36 @@ def draw(floors: list[FloorBox], running: bool = False) -> Drawing:
             tuple(pr.pct(*q) for q in [(RISER_R, 0.3, hz + 0.25), (RISER_R, 1.4, zg + 0.6), (ux0, 1.4, zg + 0.6)]),
         )
     )
-    floor_z = [b + PLATE + 0.18 for b in base]
+    # Up (and down, for a basement) the riser, to the manifold on every floor. From the manifold supply and return
+    # run as two mains along the front of the floor plate; every heated room gets a short branch rising into it from
+    # below, so each room's own connection is easy to see.
+    floor_z = [b + PLATE for b in base]  # top of each plate
     if len(floors) > 1:
-        out.flows.append(("supply", (pr.pct(RISER_S, 0.3, hz), pr.pct(RISER_S, 0.3, floor_z[-1]))))
-        out.flows.append(("return", (pr.pct(RISER_R, 0.3, floor_z[-1] + 0.25), pr.pct(RISER_R, 0.3, hz + 0.25))))
-        if floor_z[0] < hz:
-            out.flows.append(("supply", (pr.pct(RISER_S, 0.3, hz), pr.pct(RISER_S, 0.3, floor_z[0]))))
-            out.flows.append(("return", (pr.pct(RISER_R, 0.3, floor_z[0] + 0.25), pr.pct(RISER_R, 0.3, hz + 0.25))))
-    for fz, floor in zip(floor_z, floors, strict=True):
-        if floor.rooms:
-            out.flows.append(("supply", (pr.pct(RISER_S, 0.3, fz), pr.pct(0.3, -0.05, fz))))
-            out.flows.append(("return", (pr.pct(0.3, -0.05, fz + 0.25), pr.pct(RISER_R, 0.3, fz + 0.25))))
+        out.flows.append(("supply", (pr.pct(RISER_S, 0.3, hz), pr.pct(RISER_S, 0.3, base[-1] + PLATE * 0.7))))
+        out.flows.append(("return", (pr.pct(RISER_R, 0.3, base[-1] + PLATE * 0.3), pr.pct(RISER_R, 0.3, hz + 0.25))))
+        if ground > 0:  # a basement: the riser also goes down
+            out.flows.append(("supply", (pr.pct(RISER_S, 0.3, hz), pr.pct(RISER_S, 0.3, base[0] + PLATE * 0.7))))
+            out.flows.append(("return", (pr.pct(RISER_R, 0.3, base[0] + PLATE * 0.3), pr.pct(RISER_R, 0.3, hz + 0.25))))
+    front = -0.34  # just in front of the plate's front face
+    for i, fz in enumerate(floor_z):
+        spans = loops.get(i, [])
+        if not spans:
+            continue
+        zs, zr = base[i] + PLATE * 0.7, base[i] + PLATE * 0.3  # supply above return in the plate's edge
+        heated = [(x0 + x1) / 2 for x0, x1, room in spans if room.heated]
+        far = min(heated, default=MANIFOLD_X0) - 0.15
+        out.flows.append(
+            ("supply", tuple(pr.pct(*q) for q in [(RISER_S, 0.3, zs), (MANIFOLD_X0, front, zs), (far, front, zs)]))
+        )
+        out.flows.append(
+            (
+                "return",
+                tuple(pr.pct(*q) for q in [(far + 0.3, front, zr), (MANIFOLD_X0, front, zr), (RISER_R, 0.3, zr)]),
+            )
+        )
+        for cx in heated:
+            out.flows.append(("supply", (pr.pct(cx - 0.15, front, zs), pr.pct(cx - 0.15, 0.05, fz + 0.75))))
+            out.flows.append(("return", (pr.pct(cx + 0.15, 0.05, fz + 0.75), pr.pct(cx + 0.15, front, zr))))
     out.flows.append(("hot_water", (pr.pct(ux0, 2.2, zg + 1.2), pr.pct(TANK_X + 0.55, 2.2, zg + 1.2))))
 
     out.svg = (

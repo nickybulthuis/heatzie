@@ -171,9 +171,11 @@ floor as a plate with its rooms on it as glass blocks, the floors floating
 apart so none hides another, the outdoor unit and hot water cylinder beside
 the ground floor. Each room is tinted by its temperature against what suits
 its kind (a bedroom may be cooler than the living room; a garage or attic is
-not judged) and labelled with temperature and humidity. Light runs along the
-pipes, up the side of the house and along every floor, while the pump heats,
-and into the cylinder while it makes hot water; a chip shows what the pump is
+not judged) and labelled with temperature and humidity. Supply and return rise
+along the side of the house to a manifold on every floor, run from there as
+two mains along the front of the floor, and branch up into every heated room
+(not a garage or attic). Light runs through them while the pump heats, and
+into the cylinder while it makes hot water; a chip shows what the pump is
 doing.
 
 Prefer a picture of your own house (a 3D render, cut-away, floor plan or

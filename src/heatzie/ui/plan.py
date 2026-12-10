@@ -73,6 +73,7 @@ class MarkerView:
     accent: str = ACCENT
     stale: bool = False
     note: str = ""  # "vochtig" / "droog"
+    max_width: float | None = None  # percent of the picture: a room label stays within its room
 
 
 @dataclass(frozen=True)
@@ -208,6 +209,8 @@ def flows_svg(flows: list[FlowView], size: tuple[int, int]) -> str:
 
 
 def _marker(v: MarkerView) -> str:
+    if v.max_width is not None:
+        return _room_marker(v)
     values = "".join(
         f'<div style="font-family:{MONO};font-weight:700;font-size:1.05em;'
         f'color:{"rgba(255,255,255,.45)" if text == "–" else "#fff"};text-shadow:0 0 10px {v.accent}">'
@@ -224,6 +227,36 @@ def _marker(v: MarkerView) -> str:
         f'font-size:14px;font-size:clamp(10px,1.45cqw,19px);opacity:{0.6 if v.stale else 1}">'
         f'<div style="font-size:.74em;letter-spacing:.02em;color:rgba(255,255,255,.72)">{html.escape(v.label)}</div>'
         f"{values}{note}</div>"
+    )
+
+
+def _room_marker(v: MarkerView) -> str:
+    """A compact label inside a drawn room: the name, then temperature and humidity on one line, never wider than
+    the room (a long name is cut off with an ellipsis)."""
+    values = " ".join(
+        f'<span style="color:{"rgba(255,255,255,.45)" if text == "–" else "#fff"}">{html.escape(text)}</span>'
+        for text in (t.replace(" % RV", "%") for t in v.values)
+    )
+    line = (
+        f'<div style="font-family:{MONO};font-weight:700;overflow:hidden;text-overflow:ellipsis;'
+        f'text-shadow:0 0 8px {v.accent}">{values}</div>'
+        if v.values
+        else ""
+    )
+    note = (
+        f'<div style="font-size:.7em;font-weight:700;color:#ffa94d;line-height:1.1">{html.escape(v.note)}</div>'
+        if v.note
+        else ""
+    )
+    return (
+        f'<div style="position:absolute;left:{v.x:g}%;top:{v.y:g}%;transform:translate(-50%,-50%);'
+        f"max-width:{v.max_width * 0.92:.2f}%;box-sizing:border-box;"
+        "background:rgba(10,16,28,.5);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);"
+        f"border:1px solid rgba(255,255,255,.14);border-bottom:2px solid {v.accent};border-radius:6px;"
+        "padding:.12em .4em;text-align:center;white-space:nowrap;line-height:1.2;color:#fff;"
+        f'font-size:11px;font-size:clamp(8px,0.95cqw,13px);opacity:{0.6 if v.stale else 1}">'
+        '<div style="font-size:.82em;color:rgba(255,255,255,.75);overflow:hidden;text-overflow:ellipsis">'
+        f"{html.escape(v.label)}</div>{line}{note}</div>"
     )
 
 
@@ -325,13 +358,13 @@ def drawn(house: House, data: c.Data, max_age_s: float, running: bool) -> tuple[
                 floor.name,
                 floor.level,
                 tuple(
-                    iso_house.RoomBox(r.name, r.width, v.accent, bool(v.values))
+                    iso_house.RoomBox(r.name, r.width, v.accent, bool(v.values), r.comfort is not None)
                     for r, v in zip(house.rooms_on(floor), row, strict=True)
                 ),
             )
         )
     drawing = iso_house.draw(boxes, running)
-    markers = [replace(views[i][j], x=x, y=y) for i, j, x, y in drawing.rooms]
+    markers = [replace(views[i][j], x=x, y=y, max_width=w) for i, j, x, y, w in drawing.rooms]
     for role, (x, y) in drawing.spots.items():
         reg = data.reg(role)
         if reg is not None:

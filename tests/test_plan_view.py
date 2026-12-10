@@ -145,3 +145,26 @@ def test_house_html_draws_the_house_or_your_own_picture(tmp_path):
     html = house_html(Plan(), data({"room_woonkamer_temp": 20.5}), tmp_path, 10**10, house=HOUSE)
     assert "data:image/svg+xml;base64," in html and "20,5 °C" in html and "Keuken" in html
     assert house_html(Plan("plan.png"), data({}), tmp_path, 60) is None  # own picture whose file is gone
+
+
+def test_every_heated_room_has_its_own_branch_from_the_floor_mains():
+    rooms = (iso_house.RoomBox("A"), iso_house.RoomBox("B", 2), iso_house.RoomBox("Garage", heated=False))
+    one = iso_house.draw([iso_house.FloorBox("Begane grond", 0, rooms)])
+    two = iso_house.draw([iso_house.FloorBox("Begane grond", 0, rooms), iso_house.FloorBox("Boven", 1, rooms[:1])])
+    # Unit to riser, the supply main along the floor, and a branch per heated room (not the garage).
+    assert [k for k, _ in one.flows].count("supply") == 1 + 1 + 2
+    # A second floor adds the riser (2), its mains (2) and one room branch (2).
+    assert len(two.flows) - len(one.flows) == 6
+    # Each branch rises into its own room: they start at different places along the main.
+    starts = [pts[0][0] for k, pts in one.flows if k == "supply"][-2:]
+    assert starts[0] != starts[1]
+
+
+def test_room_labels_are_compact_and_stay_within_their_room():
+    d = data({"room_woonkamer_temp": 21.0, "room_woonkamer_humidity": 47.0})
+    _, markers = drawn(HOUSE, d, 10**10, running=False)
+    room = next(m for m in markers if m.label == "Woonkamer")
+    pump = next(m for m in markers if m.label == "Buiten")
+    assert room.max_width is not None and 0 < room.max_width < 40 and pump.max_width is None
+    html = plan_html("data:image/png;base64,AAAA", (1200, 700), [room])
+    assert f"max-width:{room.max_width * 0.92:.2f}%" in html and "47%" in html and "text-overflow:ellipsis" in html
