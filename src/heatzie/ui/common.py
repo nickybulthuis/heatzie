@@ -19,6 +19,7 @@ from heatzie import events as ev
 from heatzie.config import Settings
 from heatzie.db.store import ProbeRow, Store
 from heatzie.profiles.export import sensor_code
+from heatzie.profiles.house import House, effective_house
 from heatzie.profiles.model import MergedProfile, Register
 from heatzie.profiles.roles import ROLES
 from heatzie.ui.schematic import DEFROST
@@ -63,6 +64,12 @@ def profile() -> MergedProfile:
     from heatzie.collector.service import load_profile  # adds example rooms in simulator mode
 
     return load_profile(settings())
+
+
+def house() -> House:
+    """The house as arranged on the settings page (read on every call: it is a small file)."""
+    s = settings()
+    return effective_house(s.data_dir, profile(), s.simulate)
 
 
 def tz() -> ZoneInfo:

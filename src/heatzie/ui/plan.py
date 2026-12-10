@@ -1,7 +1,8 @@
 """The house view: a picture with live values on it, in a dark, glassy style.
 
-The picture is your own (Instellingen → Plaat van het huis) or the built-in
-isometric house. On top of it: a label of frosted glass per sensor, glowing
+The picture is the house drawn in 3D from its floors and rooms
+(``heatzie.ui.iso_house``), or your own (Instellingen → Plaat van het huis).
+On top of it: a label of frosted glass per sensor, glowing
 pulses of light along the pipes while the heat pump heats or makes hot water,
 and a status chip. Everything is positioned in percent of the picture, so it
 stays in place at any width.
@@ -17,12 +18,13 @@ from __future__ import annotations
 import base64
 import html
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from heatzie.plan import Flow, Marker, Plan, image_size, image_uri
 from heatzie.profiles import Register
 from heatzie.profiles.export import sensor_code
+from heatzie.profiles.house import House, Room
 from heatzie.profiles.roles import ROLES
 from heatzie.profiles.rooms import HUMIDITY
 from heatzie.ui import common as c
@@ -31,6 +33,7 @@ from heatzie.ui.schematic import MONO, PRIO_HW, SANS
 
 HUMID, DRY = 65.0, 35.0  # relative humidity outside 35-65 % gets a remark
 ACCENT = "#66d9e8"  # labels of anything that is not a room temperature
+NO_SENSOR = "#a5b4c8"  # rooms without a temperature sensor: plain glass
 FLOW_COLORS = {"supply": "#ff6b6b", "return": "#4dabf7", "hot_water": "#ffa94d"}
 DEFAULT_LABELS = {
     "outdoor_temp": "Buiten",
@@ -135,30 +138,6 @@ def marker_view(data: c.Data, marker: Marker, max_age_s: float, now: float | Non
                 accent = temp_accent(value)
     label = marker.label or regs[0].room or marker.key
     return MarkerView(marker.x, marker.y, label, tuple(lines), accent, stale, note)
-
-
-def default_markers(data: c.Data) -> tuple[Marker, ...]:
-    """Sensors on the built-in house until you place them yourself: pump sensors on their spot, rooms in slots."""
-    markers = []
-    for role, (x, y) in iso_house.SPOTS.items():
-        reg = data.reg(role)
-        if reg is not None:
-            markers.append(Marker(f"reg:{reg.id}", x, y, DEFAULT_LABELS.get(role, "")))
-    devices = list(dict.fromkeys(r.device for r in data.profile.mqtt_registers if r.device))
-    for device, (x, y) in zip(devices, iso_house.ROOM_SLOTS, strict=False):
-        markers.append(Marker(f"mqtt:{device}", x, y))
-    return tuple(markers)
-
-
-def default_flows() -> tuple[Flow, ...]:
-    return tuple(Flow(kind, points) for kind, points in iso_house.FLOWS.items())
-
-
-def effective(plan: Plan, data: c.Data) -> Plan:
-    """The plan to show: on the built-in house, sensors and pipes are placed by default until you place them."""
-    if plan.image is None and not plan.configured:
-        return Plan(None, default_markers(data), default_flows())
-    return plan
 
 
 def pump_state(data: c.Data) -> tuple[str, str, bool, bool]:
@@ -283,16 +262,8 @@ def plan_html(
     )
 
 
-def picture(plan: Plan, data_dir: Path, running: bool) -> tuple[str, tuple[int, int]] | None:
-    """The plan's picture as a data: URI with its size; the built-in house when the plan has none.
-
-    None when an own picture was set but its file is gone."""
-    if plan.image is None:
-        svg = iso_house.house_svg(running)
-        return (
-            f"data:image/svg+xml;base64,{base64.b64encode(svg.encode()).decode()}",
-            (iso_house.WIDTH, iso_house.HEIGHT),
-        )
+def picture(plan: Plan, data_dir: Path) -> tuple[str, tuple[int, int]] | None:
+    """An own picture as a data: URI with its size; None when there is none or its file is gone."""
     uri = image_uri(data_dir, plan)
     if uri is None:
         return None
@@ -305,19 +276,95 @@ def picture(plan: Plan, data_dir: Path, running: bool) -> tuple[str, tuple[int, 
     return uri, size or (1200, 800)
 
 
-def house_html(plan: Plan, data: c.Data, data_dir: Path, max_age_s: float, grid: bool = False) -> str | None:
-    """Everything together, as the Huis page and the settings preview show it."""
+def comfort_color(temp: float | None, comfort: tuple[float, float] | None) -> str:
+    """A room's tint: blue below what suits its kind, green inside it, orange to red above; violet for rooms that
+    are usually not heated (garage, attic); grey without a recent temperature."""
+    if temp is None:
+        return "#868e96"
+    if comfort is None:
+        return "#b197fc"
+    low, high = comfort
+    if temp < low - 2:
+        return "#4dabf7"
+    if temp < low:
+        return "#74c0fc"
+    if temp <= high:
+        return "#69db7c"
+    if temp <= high + 2:
+        return "#ffa94d"
+    return "#ff6b6b"
+
+
+def room_view(data: c.Data, room: Room, regs: dict[str, Register], max_age_s: float, now: float) -> MarkerView:
+    """A room's label (position filled in later) from its sensor's registers."""
+    temp_reg, hum_reg = regs.get("temp"), regs.get("humidity")
+    temp = _fresh(data, temp_reg, max_age_s, now) if temp_reg is not None else None
+    hum = _fresh(data, hum_reg, max_age_s, now) if hum_reg is not None else None
+    values = []
+    if temp_reg is not None:
+        values.append(c.fmt(temp, temp_reg))
+    if hum_reg is not None:
+        values.append("–" if hum is None else f"{hum:.0f} % RV")
+    color = comfort_color(temp, room.comfort) if temp_reg is not None else NO_SENSOR
+    stale = bool(values) and temp is None and hum is None
+    return MarkerView(0, 0, room.name, tuple(values), color, stale, humidity_note(hum))
+
+
+def drawn(house: House, data: c.Data, max_age_s: float, running: bool) -> tuple[iso_house.Drawing, list[MarkerView]]:
+    """The house drawn from its floors and rooms, with a label per room and per pump value."""
+    now = time.time()
+    sensors = data.rooms()
+    floors = sorted(house.floors, key=lambda f: f.level)
+    views: list[list[MarkerView]] = []
+    boxes = []
+    for floor in floors:
+        row = [room_view(data, r, sensors.get(r.name, {}), max_age_s, now) for r in house.rooms_on(floor)]
+        views.append(row)
+        boxes.append(
+            iso_house.FloorBox(
+                floor.name,
+                floor.level,
+                tuple(
+                    iso_house.RoomBox(r.name, r.width, v.accent, bool(v.values))
+                    for r, v in zip(house.rooms_on(floor), row, strict=True)
+                ),
+            )
+        )
+    drawing = iso_house.draw(boxes, running)
+    markers = [replace(views[i][j], x=x, y=y) for i, j, x, y in drawing.rooms]
+    for role, (x, y) in drawing.spots.items():
+        reg = data.reg(role)
+        if reg is not None:
+            value = _fresh(data, reg, max_age_s, now)
+            markers.append(
+                MarkerView(
+                    x, y, DEFAULT_LABELS.get(role, register_label(reg)), (c.fmt(value, reg),), ACCENT, value is None
+                )
+            )
+    return drawing, markers
+
+
+def house_html(
+    plan: Plan, data: c.Data, data_dir: Path, max_age_s: float, grid: bool = False, house: House | None = None
+) -> str | None:
+    return house_view(plan, data, data_dir, max_age_s, grid, house)[0]
+
+
+def house_view(
+    plan: Plan, data: c.Data, data_dir: Path, max_age_s: float, grid: bool = False, house: House | None = None
+) -> tuple[str | None, list[MarkerView]]:
+    """Everything together, as the Huis page and the settings preview show it, with the labels shown: your own
+    picture when there is one (None when its file is gone), else the house drawn from ``house``."""
     text, color, heating, hot_water = pump_state(data)
-    shown = effective(plan, data)
-    pic = picture(shown, data_dir, heating or hot_water)
-    if pic is None:
-        return None
-    image, size = pic
-    return plan_html(
-        image,
-        size,
-        marker_views(data, shown, max_age_s),
-        flow_views(shown, heating, hot_water),
-        (text, color) if data.has("compressor_hz") else None,
-        grid,
-    )
+    status = (text, color) if data.has("compressor_hz") else None
+    if plan.image:
+        pic = picture(plan, data_dir)
+        if pic is None:
+            return None, []
+        image, size = pic
+        markers = marker_views(data, plan, max_age_s)
+        return plan_html(image, size, markers, flow_views(plan, heating, hot_water), status, grid), markers
+    drawing, markers = drawn(house or House(), data, max_age_s, heating or hot_water)
+    flows = Plan(None, (), tuple(Flow(kind, points) for kind, points in drawing.flows))
+    image = f"data:image/svg+xml;base64,{base64.b64encode(drawing.svg.encode()).decode()}"
+    return plan_html(image, drawing.size, markers, flow_views(flows, heating, hot_water), status, grid), markers

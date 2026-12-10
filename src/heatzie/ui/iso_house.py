@@ -1,252 +1,327 @@
-"""The built-in picture: an isometric house, used when you have not uploaded one of your own.
+"""The drawn house: your floors and rooms in 3D, exploded so every floor stays in view.
 
-A cut-away "dollhouse" in a dark, glassy style: two floors and an attic with
-the front walls removed, a hot water cylinder on the ground floor and the
-outdoor unit beside the house. Everything is drawn in house coordinates
-(x along the back-right wall, y along the back-left wall, z up, in metres
-roughly) and projected isometrically, so the spots where sensors go and the
-routes of the pipes follow the drawing exactly. Those spots and routes are
-given in percent of the picture, like the markers and flows of your own plan.
+Each floor is a plate with its rooms on it as glass blocks in a row, as wide
+as you made them on the settings page and tinted by the room's temperature.
+The floors float apart, top floor under a glass roof, so lower rooms are never
+hidden behind the floor above. The outdoor unit stands beside the ground
+floor with the hot water cylinder between it and the house; supply and return
+rise along the side of the house and run along the front of every floor.
+
+Drawn in an oblique projection: x to the right, depth (y) going back and to
+the right, z up, in house units. The picture is fitted to a fixed width and
+grows in height with the number of floors. Where labels go and where the
+pipes run is returned in percent of the picture, like markers and flows of an
+own picture, so the same overlay draws both.
 """
 
 from __future__ import annotations
 
+import html
 import math
-from functools import cache
+from dataclasses import dataclass, field
 
-WIDTH, HEIGHT = 1200, 780
-COS, SIN = math.cos(math.radians(30)), math.sin(math.radians(30))
-
-# House: footprint 10 x 7, two floors of 3, roof ridge at 8.6 over the middle of y.
-LX, LY, FLOOR_H, RIDGE = 10.0, 7.0, 3.0, 8.6
-# What has to fit in the picture: the house with its roof, and the outdoor unit beside it.
-_EXTENT = [(0, LY, 0), (0, LY / 2, RIDGE), (LX, LY / 2, RIDGE), (LX, LY, -0.3), (14.4, 1.4, 0), (14.4, 3.4, 0)]
-_MARGIN_X, _MARGIN_TOP, _MARGIN_BOTTOM = 70, 70, 50
-
-
-def _fit() -> tuple[float, tuple[float, float]]:
-    """Scale and origin so the house and unit fill the picture, leaving room for the status chip at the top."""
-    xs = [(x - y) * COS for x, y, _ in _EXTENT]
-    ys = [(x + y) * SIN - z for x, y, z in _EXTENT]
-    scale = min(
-        (WIDTH - 2 * _MARGIN_X) / (max(xs) - min(xs)), (HEIGHT - _MARGIN_TOP - _MARGIN_BOTTOM) / (max(ys) - min(ys))
-    )
-    ox = (WIDTH - (max(xs) + min(xs)) * scale) / 2
-    oy = _MARGIN_TOP + (HEIGHT - _MARGIN_TOP - _MARGIN_BOTTOM - (max(ys) + min(ys)) * scale) / 2
-    return scale, (ox, oy)
-
-
-SCALE, ORIGIN = _fit()
+WIDTH = 1200
+LX, LY = 14.0, 4.0  # floor plate: width and depth
+PLATE, ROOM_H, GAP = 0.35, 2.0, 1.7  # plate thickness, room height, space between a room's top and the next plate
+PITCH = PLATE + ROOM_H + GAP
+ROOF_H = 1.6
+DEPTH = 0.5  # depth is drawn at this fraction of its length ...
+ANGLE = math.radians(35)  # ... at this angle
+DX, DY = DEPTH * math.cos(ANGLE), DEPTH * math.sin(ANGLE)
+UNIT_X = LX + 2.4  # outdoor unit: from here 2.4 to the right
+TANK_X = LX + 1.15  # hot water cylinder (its centre)
+RISER_S, RISER_R = LX + 0.35, LX + 0.6  # supply and return rising along the side of the house
+MARGIN_X, MARGIN_TOP, MARGIN_BOTTOM = 40, 74, 40
 
 EDGE = "rgba(150,200,255,0.55)"
-EDGE_SOFT = "rgba(150,200,255,0.22)"
-WALL_L, WALL_R = "#1b2a45", "#16223a"
-SLAB_TOP, SLAB_SIDE = "#233556", "#1a2843"
-GLASS_TOP, GLASS_SIDE = "rgba(52,84,135,0.42)", "rgba(40,64,105,0.55)"  # upper floors: see the walls through them
-GLASS = "rgba(120,180,255,0.07)"
+EDGE_SOFT = "rgba(150,200,255,0.2)"
+PLATE_TOP, PLATE_FRONT, PLATE_SIDE = "#1c2b47", "#16233b", "#111c30"
 
 
-def iso(x: float, y: float, z: float = 0.0) -> tuple[float, float]:
-    """House coordinates -> pixels in the picture."""
-    ox, oy = ORIGIN
-    return ox + (x - y) * COS * SCALE, oy + (x + y) * SIN * SCALE - z * SCALE
+@dataclass(frozen=True)
+class RoomBox:
+    name: str
+    width: float = 1.0
+    color: str = "#868e96"  # tint by temperature
+    has_sensor: bool = True
 
 
-def pct(x: float, y: float, z: float = 0.0) -> tuple[float, float]:
-    """House coordinates -> percent of the picture, as markers and flows use."""
-    px, py = iso(x, y, z)
-    return round(px / WIDTH * 100, 1), round(py / HEIGHT * 100, 1)
+@dataclass(frozen=True)
+class FloorBox:
+    name: str
+    level: int
+    rooms: tuple[RoomBox, ...] = ()
+
+
+@dataclass
+class Drawing:
+    svg: str
+    size: tuple[int, int]
+    rooms: list[tuple[int, int, float, float]] = field(default_factory=list)  # (floor index, room index, x %, y %)
+    spots: dict[str, tuple[float, float]] = field(default_factory=dict)  # role -> (x %, y %)
+    flows: list[tuple[str, tuple[tuple[float, float], ...]]] = field(default_factory=list)  # (kind, points in %)
+
+
+class _Projection:
+    """House units -> pixels, fitted so everything given fits the width; the height follows."""
+
+    def __init__(self, points: list[tuple[float, float, float]]) -> None:
+        xs = [x + y * DX for x, y, _ in points]
+        ys = [-(z + y * DY) for x, y, z in points]
+        self.scale = (WIDTH - 2 * MARGIN_X) / (max(xs) - min(xs))
+        self.ox = MARGIN_X - min(xs) * self.scale
+        self.oy = MARGIN_TOP - min(ys) * self.scale
+        self.height = round(MARGIN_TOP + (max(ys) - min(ys)) * self.scale + MARGIN_BOTTOM)
+
+    def __call__(self, x: float, y: float, z: float) -> tuple[float, float]:
+        return self.ox + (x + y * DX) * self.scale, self.oy - (z + y * DY) * self.scale
+
+    def pct(self, x: float, y: float, z: float) -> tuple[float, float]:
+        px, py = self(x, y, z)
+        return round(px / WIDTH * 100, 2), round(py / self.height * 100, 2)
 
 
 def _poly(
-    points: list[tuple[float, float, float]], fill: str, stroke: str = EDGE, width: float = 1.2, extra: str = ""
+    pr: _Projection,
+    pts: list[tuple[float, float, float]],
+    fill: str,
+    stroke: str = EDGE,
+    width: float = 1.1,
+    extra: str = "",
 ) -> str:
-    d = " ".join(f"{px:.1f},{py:.1f}" for px, py in (iso(*p) for p in points))
+    d = " ".join(f"{px:.1f},{py:.1f}" for px, py in (pr(*p) for p in pts))
     return (
         f'<polygon points="{d}" fill="{fill}" stroke="{stroke}" stroke-width="{width}" stroke-linejoin="round"{extra}/>'
     )
 
 
-def _line(a: tuple[float, float, float], b: tuple[float, float, float], stroke: str = EDGE, width: float = 1.2) -> str:
-    (x1, y1), (x2, y2) = iso(*a), iso(*b)
-    return f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" stroke="{stroke}" stroke-width="{width}"/>'
+def _line(
+    pr: _Projection,
+    a: tuple[float, float, float],
+    b: tuple[float, float, float],
+    stroke: str,
+    width: float,
+    extra: str = "",
+) -> str:
+    (x1, y1), (x2, y2) = pr(*a), pr(*b)
+    return (
+        f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" stroke="{stroke}" stroke-width="{width}"'
+        f' stroke-linecap="round"{extra}/>'
+    )
 
 
-def _box(x0: float, y0: float, z0: float, x1: float, y1: float, z1: float, top: str, left: str, right: str) -> str:
-    """A solid box seen from the front: its top, its +y face (front left) and its +x face (front right)."""
+def _box(
+    pr: _Projection,
+    x0: float,
+    y0: float,
+    z0: float,
+    x1: float,
+    y1: float,
+    z1: float,
+    top: str,
+    front: str,
+    side: str,
+    stroke: str = EDGE,
+) -> str:
+    """A solid box: its front (y0), its right side (x1) and its top."""
     return "".join(
         (
-            _poly([(x0, y1, z0), (x1, y1, z0), (x1, y1, z1), (x0, y1, z1)], left),
-            _poly([(x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1)], right),
-            _poly([(x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)], top),
+            _poly(pr, [(x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1)], side, stroke),
+            _poly(pr, [(x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)], top, stroke),
+            _poly(pr, [(x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1)], front, stroke),
         )
     )
 
 
-def _window(on_x0: bool, a: float, z: float, w: float = 1.4, h: float = 1.2) -> str:
-    """A lit window in a back wall: on the x=0 wall (a along y) or the y=0 wall (a along x)."""
-    pts = (
-        [(0.02, a, z), (0.02, a + w, z), (0.02, a + w, z + h), (0.02, a, z + h)]
-        if on_x0
-        else [(a, 0.02, z), (a + w, 0.02, z), (a + w, 0.02, z + h), (a, 0.02, z + h)]
+def _room(pr: _Projection, x0: float, x1: float, z: float, room: RoomBox) -> str:
+    """An open glass block: lit floor, faint back and side walls, a tinted glass front and a glowing top edge."""
+    c = room.color
+    top = z + ROOM_H
+    return "".join(
+        (
+            _poly(pr, [(x0, 0, z), (x1, 0, z), (x1, LY, z), (x0, LY, z)], c, "none", extra=' fill-opacity="0.42"'),
+            _poly(
+                pr, [(x0, LY, z), (x1, LY, z), (x1, LY, top), (x0, LY, top)], c, EDGE_SOFT, extra=' fill-opacity="0.10"'
+            ),
+            _poly(
+                pr, [(x0, 0, z), (x0, LY, z), (x0, LY, top), (x0, 0, top)], c, EDGE_SOFT, extra=' fill-opacity="0.08"'
+            ),
+            _poly(
+                pr, [(x1, 0, z), (x1, LY, z), (x1, LY, top), (x1, 0, top)], c, EDGE_SOFT, extra=' fill-opacity="0.14"'
+            ),
+            _poly(
+                pr,
+                [(x0, 0, top), (x1, 0, top), (x1, LY, top), (x0, LY, top)],
+                "none",
+                c,
+                extra=' stroke-opacity="0.55"',
+            ),
+            _poly(
+                pr,
+                [(x0, 0, z), (x1, 0, z), (x1, 0, top), (x0, 0, top)],
+                c,
+                c,
+                extra=' fill-opacity="0.13" stroke-opacity="0.75"',
+            ),
+            _line(pr, (x0, 0, top), (x1, 0, top), c, 5, ' stroke-opacity="0.45" filter="url(#soft)"'),
+            _line(pr, (x0, 0, top), (x1, 0, top), c, 1.8),
+        )
     )
-    return _poly(pts, "url(#win)", "rgba(255,214,140,0.8)", 1.2)
 
 
-def _cylinder(cx: float, cy: float, z0: float, z1: float, r: float) -> str:
-    (bx, by), (tx, ty) = iso(cx, cy, z0), iso(cx, cy, z1)
-    rx, ry = r * SCALE * 1.05, r * SCALE * 0.6
+def _cylinder(pr: _Projection, cx: float, cy: float, z0: float, z1: float, r: float) -> str:
+    (bx, by), (tx, ty) = pr(cx, cy, z0), pr(cx, cy, z1)
+    rx, ry = r * pr.scale, r * pr.scale * 0.42
     return (
         f'<path d="M{bx - rx:.1f},{by:.1f} L{tx - rx:.1f},{ty:.1f} A{rx:.1f},{ry:.1f} 0 0 1 {tx + rx:.1f},{ty:.1f} '
         f'L{bx + rx:.1f},{by:.1f} A{rx:.1f},{ry:.1f} 0 0 1 {bx - rx:.1f},{by:.1f}Z" fill="url(#tank)" stroke="{EDGE}" '
-        'stroke-width="1.2"/>'
+        'stroke-width="1.1"/>'
         f'<ellipse cx="{tx:.1f}" cy="{ty:.1f}" rx="{rx:.1f}" ry="{ry:.1f}" fill="#2b4068" stroke="{EDGE}" '
-        'stroke-width="1.2"/>'
+        'stroke-width="1.1"/>'
     )
 
 
-def _fan(x0: float, x1: float, y: float, z0: float, z1: float) -> str:
-    """A fan on a +y face (front left) of the outdoor unit: a circle mapped onto that face."""
-    cx, cz, r = (x0 + x1) / 2, (z0 + z1) / 2, min(x1 - x0, z1 - z0) * 0.36
-    ox, oy = iso(cx, y, cz)
-    m = f"matrix({COS * SCALE:.2f},{SIN * SCALE:.2f},0,{-SCALE:.2f},{ox:.1f},{oy:.1f})"
+def _fan(pr: _Projection, x0: float, x1: float, z0: float, z1: float) -> str:
+    cx, cy = pr((x0 + x1) / 2, 0, (z0 + z1) / 2)
+    r = min(x1 - x0, z1 - z0) * 0.36 * pr.scale
     blades = "".join(
-        f'<ellipse cx="0" cy="{r * 0.5:.3f}" rx="{r * 0.2:.3f}" ry="{r * 0.5:.3f}" fill="rgba(150,200,255,0.45)" '
+        f'<ellipse cx="0" cy="{r * 0.5:.1f}" rx="{r * 0.2:.1f}" ry="{r * 0.5:.1f}" fill="rgba(150,200,255,0.45)" '
         f'transform="rotate({a})"/>'
         for a in (0, 120, 240)
     )
     return (
-        f'<g transform="{m}"><circle r="{r:.3f}" fill="#0d1626" stroke="{EDGE}" stroke-width="0.03"/>'
-        f'<g class="fan">{blades}</g><circle r="{r * 0.12:.3f}" fill="{EDGE}"/></g>'
+        f'<g transform="translate({cx:.1f},{cy:.1f})"><circle r="{r:.1f}" fill="#0d1626" stroke="{EDGE}"/>'
+        f'<g class="fan">{blades}</g><circle r="{r * 0.12:.1f}" fill="{EDGE}"/></g>'
     )
 
 
-@cache
-def house_svg(running: bool = False) -> str:
-    """The picture without values (they are placed on top as markers and flows); the fan turns while running."""
+def draw(floors: list[FloorBox], running: bool = False) -> Drawing:
+    """Floors in any order (they are stacked by level); at least one floor is drawn, empty if need be."""
+    floors = sorted(floors, key=lambda f: f.level) or [FloorBox("", 0)]
+    ground = next((i for i, f in enumerate(floors) if f.level >= 0), 0)
+    base = [(i - ground) * PITCH for i in range(len(floors))]  # z of each plate's underside
+    zg = base[ground] + PLATE  # ground floor level, where the outdoor unit stands
+    top = base[-1] + PLATE + ROOM_H
+
+    extent = [
+        (-0.4, -0.3, base[0]),
+        (-0.4, LY + 0.3, top + ROOF_H),
+        (UNIT_X + 2.4 + 2.4, 0, zg - 0.3),  # room for the compressor label right of the unit
+        (UNIT_X + 2.4, 3.0, zg + 6.4),  # the pump values stacked above the unit
+    ]
+    pr = _Projection(extent)
+    height = pr.height
+    out = Drawing("", (WIDTH, height))
+
     p: list[str] = [
         "<defs>"
-        '<radialGradient id="sky" cx="50%" cy="35%" r="75%"><stop offset="0" stop-color="#1d2b4a"/>'
+        '<radialGradient id="sky" cx="45%" cy="30%" r="80%"><stop offset="0" stop-color="#1d2b4a"/>'
         '<stop offset="1" stop-color="#070b14"/></radialGradient>'
-        '<linearGradient id="win" x1="0" y1="0" x2="0" y2="1">'
-        '<stop offset="0" stop-color="#ffe1a1" stop-opacity=".9"/>'
-        '<stop offset="1" stop-color="#ff9f43" stop-opacity=".45"/></linearGradient>'
         '<linearGradient id="tank" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3a557f"/>'
         '<stop offset=".5" stop-color="#5d7fb3"/><stop offset="1" stop-color="#2a3f63"/></linearGradient>'
-        '<filter id="glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="6"/></filter>'
+        '<filter id="soft" x="-5%" y="-50%" width="110%" height="200%"><feGaussianBlur stdDeviation="3"/></filter>'
+        '<filter id="glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="18"/></filter>'
         "</defs>",
-        f'<rect width="{WIDTH}" height="{HEIGHT}" fill="url(#sky)"/>',
+        f'<rect width="{WIDTH}" height="{height}" fill="url(#sky)"/>',
     ]
-    # Ground: a large tile with a faint grid.
-    p.append(_poly([(-3, -3, 0), (17, -3, 0), (17, 11, 0), (-3, 11, 0)], "#0e1726", EDGE_SOFT, 1))
-    for i in range(-2, 17, 2):
-        p.append(_line((i, -3, 0), (i, 11, 0), "rgba(150,200,255,0.06)", 1))
-    for j in range(-2, 11, 2):
-        p.append(_line((-3, j, 0), (17, j, 0), "rgba(150,200,255,0.06)", 1))
-    # Soft light under the house.
-    gx, gy = iso(LX / 2, LY / 2, 0)
+    # Ground: a faint grid at ground level, and light under the house.
+    gx0, gx1 = -3.0, UNIT_X + 5
+    for j in (0.0, 1.5, 3.0, 4.5, 6.0):
+        p.append(_line(pr, (gx0, j, zg - PLATE), (gx1, j, zg - PLATE), "rgba(150,200,255,0.07)", 1))
+    for i in range(-2, int(gx1) + 1, 2):
+        p.append(_line(pr, (i, 0, zg - PLATE), (i, 6, zg - PLATE), "rgba(150,200,255,0.07)", 1))
+    cx, cy = pr(LX / 2, LY / 2, zg)
     p.append(
-        f'<ellipse cx="{gx:.0f}" cy="{gy:.0f}" rx="{7.5 * SCALE:.0f}" ry="{3.6 * SCALE:.0f}" fill="#3b82f6" '
-        'opacity=".18" filter="url(#glow)"/>'
+        f'<ellipse cx="{cx:.0f}" cy="{cy:.0f}" rx="{LX * 0.55 * pr.scale:.0f}" ry="{1.6 * pr.scale:.0f}" '
+        'fill="#3b82f6" opacity=".22" filter="url(#glow)"/>'
     )
-    # Back walls (inside faces) with gable, and windows.
-    p.append(_poly([(0, 0, 0), (0, LY, 0), (0, LY, 2 * FLOOR_H), (0, LY / 2, RIDGE), (0, 0, 2 * FLOOR_H)], WALL_L))
-    p.append(_poly([(0, 0, 0), (LX, 0, 0), (LX, 0, 2 * FLOOR_H), (0, 0, 2 * FLOOR_H)], WALL_R))
-    for a in (1.2, 4.4):
-        p.append(_window(True, a, 1.0))
-        p.append(_window(True, a, 4.0))
-    for a in (1.5, 4.0, 7.4):
-        p.append(_window(False, a, 4.0))
-    p.append(_window(False, 3.0, 1.0, w=2.2))
-    # Back roof plane.
-    p.append(_poly([(0, 0, 2 * FLOOR_H), (LX, 0, 2 * FLOOR_H), (LX, LY / 2, RIDGE), (0, LY / 2, RIDGE)], "#121c30"))
-    # Ground floor slab and partitions.
-    p.append(_box(0, 0, -0.3, LX, LY, 0, SLAB_TOP, SLAB_SIDE, SLAB_SIDE))
-    p.append(_poly([(6.2, 0, 0), (6.2, LY * 0.62, 0), (6.2, LY * 0.62, FLOOR_H), (6.2, 0, FLOOR_H)], GLASS, EDGE_SOFT))
-    # Hot water cylinder in the utility corner of the ground floor.
-    p.append(_cylinder(8.6, 1.3, 0.0, 2.4, 0.75))
-    # First floor slab, partition, attic floor.
-    p.append(_box(0, 0, FLOOR_H - 0.25, LX, LY, FLOOR_H, GLASS_TOP, GLASS_SIDE, GLASS_SIDE))
+
+    # Pipes behind the floors are drawn by the overlay; the riser's faint track is part of the picture.
+    for x in (RISER_S, RISER_R):
+        p.append(_line(pr, (x, 0.3, base[0] + PLATE), (x, 0.3, base[-1] + PLATE + 0.5), EDGE_SOFT, 3))
+
+    for i, floor in enumerate(floors):
+        z0 = base[i]
+        z = z0 + PLATE
+        p.append(_box(pr, -0.4, -0.3, z0, LX + 0.4, LY + 0.3, z, PLATE_TOP, PLATE_FRONT, PLATE_SIDE))
+        if floor.name:
+            nx, ny = pr(-0.2, -0.3, z0 + PLATE / 2)
+            p.append(
+                f'<text x="{nx:.1f}" y="{ny + 5:.1f}" font-size="15" font-weight="600" '
+                f'fill="rgba(190,215,255,0.8)" letter-spacing="1.5">{html.escape(floor.name.upper())}</text>'
+            )
+        total = sum(max(r.width, 0.1) for r in floor.rooms) or 1.0
+        x = 0.0
+        for j, room in enumerate(floor.rooms):
+            w = LX * max(room.width, 0.1) / total
+            x0, x1 = x + 0.08, x + w - 0.08
+            p.append(_room(pr, x0, x1, z, room))
+            out.rooms.append((i, j, *pr.pct((x0 + x1) / 2, LY / 2, z + ROOM_H * 0.45)))
+            x += w
+
+    # Glass roof over the top floor: a front slope and the gable on the right.
+    zt = top
     p.append(
         _poly(
-            [(5.0, 0, FLOOR_H), (5.0, LY * 0.62, FLOOR_H), (5.0, LY * 0.62, 2 * FLOOR_H), (5.0, 0, 2 * FLOOR_H)],
-            GLASS,
-            EDGE_SOFT,
+            pr,
+            [(-0.4, -0.3, zt), (LX + 0.4, -0.3, zt), (LX + 0.4, LY / 2, zt + ROOF_H), (-0.4, LY / 2, zt + ROOF_H)],
+            "rgba(120,180,255,0.07)",
+            EDGE,
         )
     )
-    p.append(_box(0, 0, 2 * FLOOR_H - 0.2, LX, LY, 2 * FLOOR_H, GLASS_TOP, GLASS_SIDE, GLASS_SIDE))
-    # The cut-away front: glass outlines of the missing walls and front roof plane.
-    for a, b in (
-        ((0, LY, 2 * FLOOR_H), (LX, LY, 2 * FLOOR_H)),
-        ((LX, 0, 2 * FLOOR_H), (LX, LY, 2 * FLOOR_H)),
-        ((LX, 0, 0), (LX, 0, 2 * FLOOR_H)),
-        ((0, LY, 0), (0, LY, 2 * FLOOR_H)),
-        ((LX, LY, -0.3), (LX, LY, 2 * FLOOR_H)),
-        ((0, LY / 2, RIDGE), (LX, LY / 2, RIDGE)),
-        ((LX, LY / 2, RIDGE), (LX, LY, 2 * FLOOR_H)),
-        ((LX, LY / 2, RIDGE), (LX, 0, 2 * FLOOR_H)),
-        ((0, LY / 2, RIDGE), (0, LY, 2 * FLOOR_H)),
-    ):
-        p.append(_line(a, b, EDGE, 1.4))
     p.append(
-        _poly([(0, LY, 2 * FLOOR_H), (LX, LY, 2 * FLOOR_H), (LX, LY / 2, RIDGE), (0, LY / 2, RIDGE)], GLASS, "none")
-    )
-    # Outdoor unit beside the house, on a small plinth.
-    p.append(_box(11.6, 1.4, 0, 14.4, 3.4, 0.15, "#1a2740", "#141f33", "#111a2b"))
-    p.append(_box(11.8, 1.6, 0.15, 14.2, 3.0, 1.95, "#2a3d61", "#22324f", "#1b2840"))
-    p.append(_fan(12.1, 13.9, 3.0, 0.3, 1.8))
-    return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {HEIGHT}" class="{"" if running else "still"}" '
-        f'font-family="Source Sans Pro, Helvetica, Arial, sans-serif">'
-        "<style>.fan{animation:isospin 1.2s linear infinite;transform-box:fill-box;transform-origin:center}"
-        ".still .fan{animation:none}@keyframes isospin{to{transform:rotate(360deg)}}</style>" + "".join(p) + "</svg>"
+        _poly(
+            pr,
+            [(LX + 0.4, -0.3, zt), (LX + 0.4, LY + 0.3, zt), (LX + 0.4, LY / 2, zt + ROOF_H)],
+            "rgba(120,180,255,0.05)",
+            EDGE,
+        )
     )
 
+    # Hot water cylinder and outdoor unit beside the ground floor.
+    p.append(_cylinder(pr, TANK_X, 2.6, zg, zg + 2.0, 0.55))
+    ux0, ux1 = UNIT_X, UNIT_X + 2.4
+    p.append(_box(pr, ux0 - 0.2, 0.6, zg - PLATE, ux1 + 0.2, 3.2, zg, "#1a2740", "#141f33", "#111a2b"))
+    p.append(_box(pr, ux0, 0.8, zg, ux1, 2.8, zg + 1.8, "#2a3d61", "#22324f", "#1b2840"))
+    p.append(_fan(pr, ux0, ux1, zg + 0.15, zg + 1.65))
 
-# Where the built-in picture puts sensors by default, in percent of the picture.
-SPOTS: dict[str, tuple[float, float]] = {
-    "outdoor_temp": (88.0, 20.0),  # in the sky, top right
-    "compressor_hz": pct(15.6, 1.0, 2.2),
-    "supply_temp": pct(11.2, 0.4, 2.6),
-    "return_temp": pct(10.8, 4.6, 0.1),
-    "dhw_top": pct(8.6, 1.3, 1.3),
-}
-# Room sensors, in the order they are filled: living room, the two rooms upstairs, kitchen, attic.
-ROOM_SLOTS: list[tuple[float, float]] = [
-    pct(2.8, 4.6, 1.0),
-    pct(2.4, 3.6, 4.1),
-    pct(7.4, 3.6, 4.1),
-    pct(8.2, 5.4, 1.0),
-    pct(5.0, 3.5, 6.9),
-]
+    # Where pump values go.
+    # Where pump values go: a column above the outdoor unit, the compressor beside it, the boiler on its cylinder.
+    out.spots = {
+        "outdoor_temp": pr.pct(ux0 + 1.2, 1.8, zg + 5.6),
+        "supply_temp": pr.pct(ux0 + 1.2, 1.8, zg + 4.2),
+        "return_temp": pr.pct(ux0 + 1.2, 1.8, zg + 2.8),
+        "compressor_hz": pr.pct(ux1 + 1.4, 0, zg + 0.7),
+        "dhw_top": pr.pct(TANK_X, 2.6, zg + 2.6),
+    }
+    # Pipes: from the unit to the riser at ground level; up (and down, for a basement) the riser; along every floor.
+    hz = zg + 0.18
+    out.flows.append(
+        ("supply", tuple(pr.pct(*q) for q in [(ux0, 0.9, zg + 0.9), (RISER_S, 0.9, zg + 0.9), (RISER_S, 0.3, hz)]))
+    )
+    out.flows.append(
+        (
+            "return",
+            tuple(pr.pct(*q) for q in [(RISER_R, 0.3, hz + 0.25), (RISER_R, 1.4, zg + 0.6), (ux0, 1.4, zg + 0.6)]),
+        )
+    )
+    floor_z = [b + PLATE + 0.18 for b in base]
+    if len(floors) > 1:
+        out.flows.append(("supply", (pr.pct(RISER_S, 0.3, hz), pr.pct(RISER_S, 0.3, floor_z[-1]))))
+        out.flows.append(("return", (pr.pct(RISER_R, 0.3, floor_z[-1] + 0.25), pr.pct(RISER_R, 0.3, hz + 0.25))))
+        if floor_z[0] < hz:
+            out.flows.append(("supply", (pr.pct(RISER_S, 0.3, hz), pr.pct(RISER_S, 0.3, floor_z[0]))))
+            out.flows.append(("return", (pr.pct(RISER_R, 0.3, floor_z[0] + 0.25), pr.pct(RISER_R, 0.3, hz + 0.25))))
+    for fz, floor in zip(floor_z, floors, strict=True):
+        if floor.rooms:
+            out.flows.append(("supply", (pr.pct(RISER_S, 0.3, fz), pr.pct(0.3, -0.05, fz))))
+            out.flows.append(("return", (pr.pct(0.3, -0.05, fz + 0.25), pr.pct(RISER_R, 0.3, fz + 0.25))))
+    out.flows.append(("hot_water", (pr.pct(ux0, 2.2, zg + 1.2), pr.pct(TANK_X + 0.55, 2.2, zg + 1.2))))
 
-
-def _route(points: list[tuple[float, float, float]]) -> tuple[tuple[float, float], ...]:
-    return tuple(pct(*p) for p in points)
-
-
-# Pipes from the outdoor unit: supply into the house, along the ground floor and up to the first floor;
-# return back along a parallel route; hot water into the cylinder.
-FLOWS: dict[str, tuple[tuple[float, float], ...]] = {
-    "supply": _route(
-        [
-            (11.8, 2.1, 0.9),
-            (10.0, 2.1, 0.9),
-            (10.0, 2.1, 0.12),
-            (0.6, 2.1, 0.12),
-            (0.6, 2.1, FLOOR_H + 0.12),
-            (9.4, 2.1, FLOOR_H + 0.12),
-        ]
-    ),
-    "return": _route(
-        [
-            (9.4, 2.9, FLOOR_H + 0.12),
-            (1.2, 2.9, FLOOR_H + 0.12),
-            (1.2, 2.9, 0.12),
-            (10.0, 2.9, 0.12),
-            (10.0, 2.9, 0.6),
-            (11.8, 2.9, 0.6),
-        ]
-    ),
-    "hot_water": _route([(11.8, 1.7, 1.3), (10.0, 1.7, 1.3), (9.4, 1.5, 1.2), (8.6, 1.3, 1.2)]),
-}
+    out.svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {height}" class="{"" if running else "still"}" '
+        'font-family="Source Sans Pro, Helvetica, Arial, sans-serif">'
+        "<style>.fan{animation:hzspin 1.2s linear infinite}.still .fan{animation:none}"
+        "@keyframes hzspin{to{transform:rotate(360deg)}}</style>" + "".join(p) + "</svg>"
+    )
+    return out

@@ -2,14 +2,15 @@ import base64
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from heatzie.plan import Marker, Plan
+from heatzie.plan import Flow, Marker, Plan
 from heatzie.profiles import load_profiles
+from heatzie.profiles.house import Floor, House, Room
 from heatzie.ui import common as c
 from heatzie.ui import iso_house
 from heatzie.ui.plan import (
     ACCENT,
-    default_flows,
-    effective,
+    comfort_color,
+    drawn,
     flow_views,
     flows_svg,
     house_html,
@@ -75,21 +76,53 @@ def test_html_places_labels_and_escapes_text():
     assert "dashed" not in plan_html("data:image/png;base64,AAAA", (300, 200), views)
 
 
-def test_built_in_house_places_pump_and_room_sensors_by_default():
-    d = data({})
-    shown = effective(Plan(), d)
-    targets_ = [m.target for m in shown.markers]
-    assert f"reg:{first(d, 'outdoor_temp')}" in targets_
-    assert targets_[-3:] == ["mqtt:Woonkamer", "mqtt:Slaapkamer", "mqtt:Badkamer"]
-    assert {f.kind for f in shown.flows} == {"supply", "return", "hot_water"}
-    for m in shown.markers:
-        assert 0 <= m.x <= 100 and 0 <= m.y <= 100
-    for f in shown.flows:
-        assert all(0 <= x <= 100 and 0 <= y <= 100 for x, y in f.points)
-    # Once you place sensors yourself, or use your own picture, nothing is added.
-    own = Plan(None, (Marker("mqtt:Woonkamer", 50, 50),))
-    assert effective(own, d) == own
-    assert effective(Plan("plan.png"), d) == Plan("plan.png")
+HOUSE = House(
+    (Floor("Begane grond", 0), Floor("Eerste verdieping", 1), Floor("Zolder", 2), Floor("Kelder", -1)),
+    (
+        Room("Woonkamer", "Begane grond", "Woonkamer", kind="woonkamer", width=2),
+        Room("Keuken", "Begane grond"),
+        Room("Slaapkamer", "Eerste verdieping", "Slaapkamer", kind="slaapkamer"),
+        Room("Badkamer", "Eerste verdieping", "Badkamer", kind="badkamer"),
+        Room("Werkkamer", "Zolder"),
+        Room("Garage", "Kelder", kind="garage"),
+    ),
+)
+
+
+def test_drawn_house_has_a_label_per_room_and_pump_value():
+    d = data({"room_woonkamer_temp": 21.0, "room_woonkamer_humidity": 70.0, "room_slaapkamer_temp": 14.0})
+    drawing, markers = drawn(HOUSE, d, 10**10, running=False)
+    ET.fromstring(drawing.svg)
+    by_label = {m.label: m for m in markers}
+    assert {"Woonkamer", "Keuken", "Slaapkamer", "Badkamer", "Werkkamer", "Garage", "Buiten"} <= set(by_label)
+    assert by_label["Woonkamer"].values == ("21,0 °C", "70 % RV") and by_label["Woonkamer"].note == "vochtig"
+    assert by_label["Woonkamer"].accent == comfort_color(21.0, (19.5, 22.0)) == "#69db7c"
+    assert by_label["Slaapkamer"].accent == comfort_color(14.0, (15.5, 19.0)) == "#74c0fc"
+    assert by_label["Keuken"].values == () and not by_label["Keuken"].stale  # a room without a sensor
+    assert by_label["Badkamer"].stale  # a sensor without recent values
+    for m in markers:
+        assert 0 <= m.x <= 100 and 0 <= m.y <= 100, m
+    # Floors are stacked by level: the attic is drawn above the ground floor, the basement below it.
+    assert by_label["Werkkamer"].y < by_label["Slaapkamer"].y < by_label["Woonkamer"].y < by_label["Garage"].y
+    # Within a floor, rooms go from left to right, a wider room taking more room.
+    assert by_label["Woonkamer"].x < by_label["Keuken"].x
+    for kind, points in drawing.flows:
+        assert kind in ("supply", "return", "hot_water")
+        assert all(0 <= x <= 100 and 0 <= y <= 100 for x, y in points)
+
+
+def test_drawing_grows_with_floors_and_stays_valid_when_empty():
+    one = iso_house.draw([iso_house.FloorBox("Begane grond", 0, (iso_house.RoomBox("A"),))])
+    three = iso_house.draw([iso_house.FloorBox(str(i), i, (iso_house.RoomBox("A"),)) for i in range(3)])
+    assert three.size[1] > one.size[1] and three.size[0] == one.size[0]
+    ET.fromstring(iso_house.draw([]).svg)
+    assert 'class="still"' in one.svg and 'class="still"' not in iso_house.draw([], running=True).svg
+
+
+def test_a_comfort_colour_per_kind_of_room():
+    assert comfort_color(None, (19, 22)) != comfort_color(20, (19, 22))
+    assert comfort_color(8, None) == "#b197fc"  # garage, attic: not judged
+    assert comfort_color(25, (19, 22)) == "#ff6b6b" and comfort_color(16, (19, 22)) == "#4dabf7"
 
 
 def test_pipes_light_up_for_what_the_pump_does():
@@ -97,7 +130,8 @@ def test_pipes_light_up_for_what_the_pump_does():
     heat.latest_values[first(heat, "compressor_hz")] = (NOW, 42.0)
     text, _, heating, hot_water = pump_state(heat)
     assert (text, heating, hot_water) == ("Verwarmen · 42 Hz", True, False)
-    flows = flow_views(Plan(None, (), default_flows()), heating, hot_water)
+    pipes = (Flow("supply", ((1, 1), (2, 2))), Flow("return", ((2, 2), (1, 1))), Flow("hot_water", ((3, 3), (4, 4))))
+    flows = flow_views(Plan(None, (), pipes), heating, hot_water)
     assert {f.kind: f.active for f in flows} == {"supply": True, "return": True, "hot_water": False}
     heat.latest_values[first(heat, "priority")] = (NOW, PRIO_HW)
     assert pump_state(heat)[0].startswith("Warm water")
@@ -107,12 +141,7 @@ def test_pipes_light_up_for_what_the_pump_does():
     assert svg.count('class="run"') == 4  # glow and core on the two active pipes, none on hot water
 
 
-def test_house_html_with_the_built_in_house(tmp_path):
-    html = house_html(Plan(), data({"room_woonkamer_temp": 20.5}), tmp_path, 10**10)
-    assert "data:image/svg+xml;base64," in html and "20,5 °C" in html
+def test_house_html_draws_the_house_or_your_own_picture(tmp_path):
+    html = house_html(Plan(), data({"room_woonkamer_temp": 20.5}), tmp_path, 10**10, house=HOUSE)
+    assert "data:image/svg+xml;base64," in html and "20,5 °C" in html and "Keuken" in html
     assert house_html(Plan("plan.png"), data({}), tmp_path, 60) is None  # own picture whose file is gone
-
-
-def test_iso_house_is_valid_svg():
-    ET.fromstring(iso_house.house_svg(False))
-    assert 'class="still"' in iso_house.house_svg(False) and 'class="still"' not in iso_house.house_svg(True)

@@ -17,7 +17,7 @@ from heatzie import analysis as a
 from heatzie.plan import Plan, load_plan
 from heatzie.profiles import Register
 from heatzie.ui import common as c
-from heatzie.ui.plan import DRY, HUMID, effective, house_html, marker_views
+from heatzie.ui.plan import DRY, HUMID, house_view
 
 # One colour per room, the same in every chart.
 ROOM_COLORS = ["#d9480f", "#1971c2", "#2f9e44", "#ae3ec9", "#e67700", "#0c8599", "#c2255c", "#5c940d", "#495057"]
@@ -45,13 +45,12 @@ def live() -> None:
     s = c.settings()
     max_age = max(s.mqtt_max_age_s, 3 * s.poll_interval)
     plan = load_plan(s.data_dir)
-    page = house_html(plan, data, s.data_dir, max_age)
+    house = c.house()
+    page, views = house_view(plan, data, s.data_dir, max_age, house=house)
     if page is None:
         st.warning("De eigen plaat van het huis is niet meer te vinden. Upload hem opnieuw op de pagina Instellingen.")
-        page = house_html(Plan(), data, s.data_dir, max_age)
+        page, views = house_view(Plan(), data, s.data_dir, max_age, house=house)
     st.html(page)
-    shown = effective(plan, data)
-    views = marker_views(data, shown, max_age)
     stale = [v.label for v in views if v.stale]
     if stale:
         st.caption("Geen recente meting van: " + ", ".join(stale) + ". Is de batterij leeg of de sensor buiten bereik?")
@@ -61,14 +60,6 @@ def live() -> None:
             f"Boven {HUMID:.0f} % luchtvochtigheid: {', '.join(humid)}. Na douchen of koken is dat normaal; blijft het "
             "zo, dan is ventileren nodig tegen schimmel."
         )
-    if plan.image is None and not plan.configured:
-        placed = {m.target for m in shown.markers}
-        missing = [d for d in dict.fromkeys(r.device for r in data.profile.mqtt_registers) if f"mqtt:{d}" not in placed]
-        if missing:
-            st.caption(
-                "Niet alle sensoren passen op de standaardplaat: " + ", ".join(missing) + ". Zet ze zelf neer op de "
-                "pagina Instellingen."
-            )
 
 
 def history(since: int) -> None:

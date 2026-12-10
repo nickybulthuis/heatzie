@@ -181,17 +181,18 @@ def test_energy_splits_heating_and_hot_water(filled, monkeypatch):
     assert (daily[energy.HOURS_DHW] <= daily["Compressor (uur)"] + 1e-9).all()
 
 
-def test_settings_page_offers_seen_room_sensors(filled, monkeypatch):
+def test_settings_page_offers_the_house_layout(filled, monkeypatch):
     at = run_view("settings", filled, monkeypatch)
-    assert "Kamersensoren (Zigbee2MQTT)" in [h.value for h in at.subheader]
-    # The simulator's rooms are listed (saving is not clicked here: it would write into profiles/user).
-    assert any(b.label == "Kamersensoren opslaan" for b in at.button)
+    assert "Huis en kamersensoren (Zigbee2MQTT)" in [h.value for h in at.subheader]
+    # The simulator's house is listed floor by floor (saving is not clicked here: it would write into profiles/user).
+    assert any(b.label == "Indeling opslaan" for b in at.button)
 
 
 def test_rooms_page_shows_the_house_and_each_room(filled, monkeypatch):
     at = run_view("rooms", filled, monkeypatch)
     html = "".join(h.proto.body for h in at.get("html"))
     assert "data:image/svg+xml;base64," in html
+    assert "Keuken" in html and "Werkkamer" in html  # the simulator's house: rooms without a sensor too
     summary = at.dataframe[0].value
     assert list(summary["Kamer"]) == ["Woonkamer", "Slaapkamer", "Badkamer"]
     assert summary["Gem. (°C)"].between(15, 25).all()
