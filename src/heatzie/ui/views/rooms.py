@@ -1,12 +1,16 @@
-"""Huis: the house with the heat pump and every sensor on it, and temperature and humidity per room.
+"""Kamers: temperature and humidity per room, now and over time.
 
-The picture is the built-in isometric house or your own (Instellingen → Plaat
-van het huis), with live values, flowing pipes and the pump's state on it
-(``heatzie.ui.plan``). Room sensors come from Zigbee2MQTT (role ``room_temp``
-and ``room_humidity``, grouped by ``room``); with them, their history follows.
+Room sensors come from Zigbee2MQTT (role ``room_temp`` and ``room_humidity``,
+grouped by ``room``; chosen on Instellingen). At the top a card per room with
+its latest values, coloured by temperature; below, their history against the
+outdoor temperature and the compressor, and a summary per room.
 """
 
 from __future__ import annotations
+
+import html
+import time
+from dataclasses import dataclass
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -14,27 +18,109 @@ import streamlit as st
 from plotly.subplots import make_subplots
 
 from heatzie import analysis as a
-from heatzie.plan import Plan, load_plan
 from heatzie.profiles import Register
 from heatzie.ui import common as c
-from heatzie.ui.plan import DRY, HUMID, effective, house_html, marker_views
+from heatzie.ui.schematic import MONO
 
 # One colour per room, the same in every chart.
 ROOM_COLORS = ["#d9480f", "#1971c2", "#2f9e44", "#ae3ec9", "#e67700", "#0c8599", "#c2255c", "#5c940d", "#495057"]
+HUMID, DRY = 65.0, 35.0  # relative humidity outside 35-65 % gets a remark
+PER_ROW = 4
+
+
+def temp_color(temp: float | None) -> str:
+    """Colour of a room temperature: blue when cool, green when comfortable, orange to red when warm."""
+    if temp is None:
+        return "#adb5bd"
+    for limit, color in ((17.0, "#1c7ed6"), (19.0, "#4dabf7"), (22.5, "#2f9e44"), (24.0, "#f08c00")):
+        if temp < limit:
+            return color
+    return "#e03131"
+
+
+def humidity_note(humidity: float | None) -> str:
+    if humidity is None:
+        return ""
+    if humidity > HUMID:
+        return "vochtig"
+    if humidity < DRY:
+        return "droog"
+    return ""
+
+
+@dataclass(frozen=True)
+class RoomNow:
+    name: str
+    temp: str | None  # None without a temperature sensor, "–" without a recent value
+    humidity: str | None
+    color: str
+    note: str = ""
+    stale: bool = False
+
+
+def _fresh(data: c.Data, reg: Register | None, max_age_s: float, now: float) -> float | None:
+    if reg is None:
+        return None
+    ts, value = data.reg_value(reg)
+    return value if ts is not None and value is not None and now - ts <= max_age_s else None
+
+
+def rooms_now(data: c.Data, max_age_s: float, now: float | None = None) -> list[RoomNow]:
+    """The latest values per room, in profile order; values older than ``max_age_s`` count as missing."""
+    now = time.time() if now is None else now
+    out = []
+    for name, regs in data.rooms().items():
+        t_reg, h_reg = regs.get("temp"), regs.get("humidity")
+        temp, hum = _fresh(data, t_reg, max_age_s, now), _fresh(data, h_reg, max_age_s, now)
+        out.append(
+            RoomNow(
+                name,
+                c.fmt(temp, t_reg) if t_reg is not None else None,
+                ("–" if hum is None else f"{hum:.0f} %") if h_reg is not None else None,
+                temp_color(temp),
+                humidity_note(hum),
+                temp is None and hum is None,
+            )
+        )
+    return out
+
+
+def card(room: RoomNow) -> str:
+    """A room's card: name, temperature large in its colour, humidity with a note."""
+    muted = "#868e96"
+    temp = (
+        f'<div style="font-family:{MONO};font-size:clamp(1.15rem,2.3vw,1.9rem);font-weight:700;white-space:nowrap;'
+        f'color:{room.color};line-height:1.15">'
+        f"{room.temp}</div>"
+        if room.temp is not None
+        else ""
+    )
+    hum = ""
+    if room.humidity is not None:
+        note = f' <span style="color:#e8590c;font-weight:700">· {room.note}</span>' if room.note else ""
+        hum = (
+            f'<div style="color:{muted if room.humidity == "–" else "inherit"}">💧 '
+            f'<span style="font-family:{MONO}">{room.humidity}</span> RV{note}</div>'
+        )
+    return (
+        f'<div style="border:1px solid #dee2e6;border-left:5px solid {room.color};border-radius:10px;'
+        f'padding:.6rem .9rem;opacity:{0.55 if room.stale else 1}">'
+        f'<div style="font-weight:600">{html.escape(room.name)}</div>{temp}{hum}</div>'
+    )
 
 
 def render() -> None:
-    st.header("Huis")
-    live()
+    st.header("Kamers")
     if not c.Data.load().rooms():
         from heatzie.ui.pages import SETTINGS  # late: pages imports the views
 
-        st.caption(
+        st.info(
             "Nog geen kamersensoren. Stel op de pagina Instellingen de MQTT-broker van Zigbee2MQTT in en kies welke "
-            "sensoren je wilt bijhouden; daar kun je ook een eigen plaat van je huis uploaden."
+            "sensoren je wilt bijhouden."
         )
         st.page_link(SETTINGS, label="Naar Instellingen", icon=":material/arrow_forward:")
         return
+    live()
     _, since, _, _ = c.period_picker("rooms_period", ["24 uur", "7 dagen", "30 dagen"], "24 uur")
     history(since)
 
@@ -43,32 +129,20 @@ def render() -> None:
 def live() -> None:
     data = c.Data.load()
     s = c.settings()
-    max_age = max(s.mqtt_max_age_s, 3 * s.poll_interval)
-    plan = load_plan(s.data_dir)
-    page = house_html(plan, data, s.data_dir, max_age)
-    if page is None:
-        st.warning("De eigen plaat van het huis is niet meer te vinden. Upload hem opnieuw op de pagina Instellingen.")
-        page = house_html(Plan(), data, s.data_dir, max_age)
-    st.html(page)
-    shown = effective(plan, data)
-    views = marker_views(data, shown, max_age)
-    stale = [v.label for v in views if v.stale]
+    rooms = rooms_now(data, max(s.mqtt_max_age_s, 3 * s.poll_interval))
+    for start in range(0, len(rooms), PER_ROW):
+        cols = st.columns(PER_ROW)
+        for col, room in zip(cols, rooms[start : start + PER_ROW], strict=False):
+            col.html(card(room))
+    stale = [r.name for r in rooms if r.stale]
     if stale:
         st.caption("Geen recente meting van: " + ", ".join(stale) + ". Is de batterij leeg of de sensor buiten bereik?")
-    humid = [f"{v.label} ({v.values[-1]})" for v in views if v.note == "vochtig"]
+    humid = [f"{r.name} ({r.humidity})" for r in rooms if r.note == "vochtig"]
     if humid:
         st.caption(
             f"Boven {HUMID:.0f} % luchtvochtigheid: {', '.join(humid)}. Na douchen of koken is dat normaal; blijft het "
             "zo, dan is ventileren nodig tegen schimmel."
         )
-    if plan.image is None and not plan.configured:
-        placed = {m.target for m in shown.markers}
-        missing = [d for d in dict.fromkeys(r.device for r in data.profile.mqtt_registers) if f"mqtt:{d}" not in placed]
-        if missing:
-            st.caption(
-                "Niet alle sensoren passen op de standaardplaat: " + ", ".join(missing) + ". Zet ze zelf neer op de "
-                "pagina Instellingen."
-            )
 
 
 def history(since: int) -> None:
