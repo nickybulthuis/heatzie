@@ -152,6 +152,7 @@ class Collector:
         self._last_summary = 0.0
         self._last_state: dict[str, float | None] = store.last_changes()
         self._last_probe = 0.0
+        self._last_reload = 0.0  # without a heat pump a reload is not followed by a probe
         saved = store.meta().get("settings_saved_at")
         self._settings_applied = saved if isinstance(saved, (int, float)) else 0.0
 
@@ -198,7 +199,7 @@ class Collector:
 
     def reload_requested(self) -> bool:
         """The UI saved a user profile and set meta 'profile_reload_requested' to a timestamp."""
-        return _newer(self.store.meta(), "profile_reload_requested", self._last_probe)
+        return _newer(self.store.meta(), "profile_reload_requested", max(self._last_probe, self._last_reload))
 
     def probe_requested(self) -> bool:
         """The UI asks for a new probe by setting meta 'probe_requested' to a timestamp.
@@ -223,7 +224,7 @@ class Collector:
         return (
             _newer(meta, "settings_saved_at", self._settings_applied)
             or _newer(meta, "probe_requested", self._last_probe)
-            or _newer(meta, "profile_reload_requested", self._last_probe)
+            or _newer(meta, "profile_reload_requested", max(self._last_probe, self._last_reload))
         )
 
     def apply_settings(self) -> None:
@@ -269,6 +270,7 @@ class Collector:
             self._stop.wait(min(1.0, left))
 
     def reload_profile(self) -> None:
+        self._last_reload = time.time()
         try:
             profile = load_profile(self.settings)
         except Exception as exc:  # keep running on the old profile; the UI shows the error
@@ -453,7 +455,12 @@ class Collector:
                     if self.store.meta().get("status") != NOT_CONFIGURED:
                         log.info("no heat pump set: waiting for NIBE_HOST or the Instellingen page")
                     self.store.set_meta(status=NOT_CONFIGURED)
+                    if self.reload_requested():  # room sensors saved on the settings page
+                        self.reload_profile()
+                    if self.probe_requested():  # nothing to probe without a heat pump
+                        self._last_probe = time.time()
                     self.poll_rooms()
+                    self.housekeeping(time.time())
                     self._pause(self.settings.poll_interval)
                     continue
                 if self.reload_requested():

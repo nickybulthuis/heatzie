@@ -459,3 +459,32 @@ def test_log_level_from_environment():
     assert log_level("debug") == logging.DEBUG
     assert log_level(" Warning ") == logging.WARNING
     assert log_level("chatty") == logging.INFO
+
+
+def test_saved_room_sensors_are_picked_up_without_a_heat_pump(tmp_path, monkeypatch):
+    """Without NIBE_HOST the collector must still reload the profile when the settings page saves sensors."""
+    import time
+
+    from heatzie.collector import service
+    from heatzie.collector.service import EXAMPLE_ROOMS
+
+    rooms = _cache_rooms()
+    rooms.handle("zigbee2mqtt", "zigbee2mqtt/Woonkamer", b'{"temperature": 21.5, "humidity": 50}')
+    settings = Settings.from_env({"HEATZIE_DATA_DIR": str(tmp_path), "HEATZIE_PROFILE_DIR": str(PROFILE_DIR)})
+    store = Store(settings.db_path)
+    collector = Collector(settings, load_profiles(["nibe/smo_s40"], PROFILE_DIR), store, None, rooms=rooms)
+    with_rooms = load_profiles(["nibe/smo_s40", EXAMPLE_ROOMS], PROFILE_DIR)
+    monkeypatch.setattr(service, "load_profile", lambda _settings: with_rooms)
+    store.set_meta(profile_reload_requested=time.time())  # what the settings page does on save
+    waits = []
+
+    def pause(seconds):
+        waits.append(collector.pending())
+        collector.stop()
+
+    collector._pause = pause
+    collector.run()
+    assert collector.profile is with_rooms
+    assert waits == [False]  # the request was handled, so the wait does not end at once
+    latest = store.latest()
+    assert any(latest.get(r.id, (0, None))[1] is not None for r in with_rooms.mqtt_registers)
