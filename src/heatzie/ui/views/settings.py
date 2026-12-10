@@ -14,6 +14,7 @@ import streamlit as st
 
 from heatzie.collector.service import NOT_CONFIGURED
 from heatzie.config import Settings, clear_ui_settings, update_ui_settings
+from heatzie.layout import Layout, Place, effective_layout, save_layout
 from heatzie.profiles import ProfileError, available_profiles, load_profiles
 from heatzie.profiles.export import write_override
 from heatzie.profiles.rooms import HUMIDITY, TEMPERATURE, RoomSensor, current_sensors, rooms_path, rooms_yaml
@@ -35,7 +36,7 @@ def render() -> None:
     st.subheader("Kamersensoren (Zigbee2MQTT)")
     st.caption(
         "Optioneel: temperatuur en luchtvochtigheid per kamer uit Zigbee2MQTT. HeatZIE luistert alleen mee op de "
-        "broker en stuurt niets. De sensoren verschijnen op de pagina Kamers."
+        "broker en stuurt niets. De sensoren verschijnen op de pagina Huis."
     )
     mqtt_form(s)
     sensor_picker(s)
@@ -243,6 +244,7 @@ def sensor_picker(s: Settings) -> None:
         if isinstance(info, dict) and {TEMPERATURE, HUMIDITY} & set(info.get("keys") or [])
     }
     current = {x.device: x for x in current_sensors(c.profile())}
+    layout = effective_layout(s.data_dir, s.simulate)
     if not useful and not current:
         if s.mqtt_host or s.simulate:
             st.info(
@@ -256,10 +258,13 @@ def sensor_picker(s: Settings) -> None:
         keys = set((useful.get(name) or {}).get("keys") or [TEMPERATURE, HUMIDITY])
         chosen = current.get(name)
         seen = (useful.get(name) or {}).get("seen")
+        room = chosen.room if chosen else name
         rows.append(
             {
                 "Apparaat": name,
-                "Naam": chosen.room if chosen else name,
+                "Naam": room,
+                "Verdieping": layout.place(room).floor,
+                "Groep": layout.place(room).group,
                 "Temperatuur": chosen.temperature if chosen else False,
                 "Luchtvochtigheid": chosen.humidity if chosen else False,
                 "Velden": ", ".join(sorted(k for k in keys if k in (TEMPERATURE, HUMIDITY))),
@@ -270,16 +275,36 @@ def sensor_picker(s: Settings) -> None:
         )
     st.caption(
         "Vink aan wat je wilt bijhouden en geef elke sensor een naam, bijvoorbeeld de kamer waar hij hangt. De eerste "
-        "sensor met een temperatuur geldt als hoofdkamer (die staat ook op de pagina Stooklijn)."
+        "sensor met een temperatuur geldt als hoofdkamer (die staat ook op de pagina Stooklijn). Met een verdieping "
+        "en een groep per kamer laat de pagina Huis zien welk deel van het huis kouder of warmer is."
     )
+    floors, groups = layout_lists(layout)
+    place_columns = {
+        "Verdieping": st.column_config.SelectboxColumn("Verdieping", options=floors),
+        "Groep": st.column_config.SelectboxColumn("Groep", options=groups, help="Bijvoorbeeld voor- of achterzijde"),
+    }
     edited = st.data_editor(
         pd.DataFrame(rows),
         hide_index=True,
         width="stretch",
         disabled=["Apparaat", "Velden", "Laatst gezien"],
+        column_config=place_columns,
         key="room_sensors",
     )
+    st.caption("Kamers zonder sensor, zodat het overzicht van het huis compleet is (optioneel):")
+    extra_rows = [
+        {"Kamer": n, "Verdieping": layout.place(n).floor, "Groep": layout.place(n).group} for n in layout.extra
+    ]
+    extra = st.data_editor(
+        pd.DataFrame(extra_rows, columns=["Kamer", "Verdieping", "Groep"]),
+        hide_index=True,
+        width="stretch",
+        num_rows="dynamic",
+        column_config={"Kamer": st.column_config.TextColumn("Kamer"), **place_columns},
+        key="rooms_without_sensor",
+    )
     if st.button("Kamersensoren opslaan", type="primary"):
+        save_layout(s.data_dir, edited_layout(edited, extra, floors, groups))
         sensors = [
             RoomSensor(
                 r["Apparaat"], str(r["Naam"] or r["Apparaat"]), bool(r["Temperatuur"]), bool(r["Luchtvochtigheid"])
@@ -288,6 +313,69 @@ def sensor_picker(s: Settings) -> None:
             if r["Temperatuur"] or r["Luchtvochtigheid"]
         ]
         save_sensors(s, sensors)
+
+
+def _text(value: object) -> str | None:
+    return None if value is None or pd.isna(value) or not str(value).strip() else str(value).strip()
+
+
+def layout_lists(layout: Layout) -> tuple[list[str], list[str]]:
+    """Two small editable lists side by side: the floors (top to bottom) and the groups (the grid's columns)."""
+    left, right = st.columns(2)
+    with left:
+        floors = st.data_editor(
+            pd.DataFrame({"Verdieping": list(layout.floors)}),
+            hide_index=True,
+            width="stretch",
+            num_rows="dynamic",
+            column_config={"Verdieping": st.column_config.TextColumn("Verdiepingen, van boven naar beneden")},
+            key="layout_floors",
+        )
+    with right:
+        groups = st.data_editor(
+            pd.DataFrame({"Groep": list(layout.groups)}),
+            hide_index=True,
+            width="stretch",
+            num_rows="dynamic",
+            column_config={
+                "Groep": st.column_config.TextColumn(
+                    "Groepen, van links naar rechts",
+                    help="Bijvoorbeeld voorzijde en achterzijde, noord en zuid, of een vleugel van het huis",
+                )
+            },
+            key="layout_groups",
+        )
+    return names(floors["Verdieping"]), names(groups["Groep"])
+
+
+def names(column: pd.Series) -> list[str]:
+    """The filled-in names of an edited list, in order and without duplicates."""
+    return list(dict.fromkeys(t for t in (_text(v) for v in column) if t))
+
+
+def edited_layout(
+    sensors: pd.DataFrame, extra: pd.DataFrame, floors: list[str] | None = None, groups: list[str] | None = None
+) -> Layout:
+    """Floor and group per room from the sensor table (sensors that record something) and the extra rooms, with
+    the lists of floors and groups."""
+    places: dict[str, Place] = {}
+    for r in sensors.to_dict("records"):
+        if r.get("Temperatuur") or r.get("Luchtvochtigheid"):
+            name = _text(r.get("Naam")) or str(r["Apparaat"])
+            places[name] = Place(_text(r.get("Verdieping")), _text(r.get("Groep")))
+    extra_names = []
+    for r in extra.to_dict("records"):
+        name = _text(r.get("Kamer"))
+        if name and name not in places:
+            places[name] = Place(_text(r.get("Verdieping")), _text(r.get("Groep")))
+            extra_names.append(name)
+    base = Layout()
+    return Layout(
+        places,
+        tuple(extra_names),
+        tuple(floors) if floors is not None else base.floors,
+        tuple(groups) if groups is not None else base.groups,
+    )
 
 
 def save_sensors(s: Settings, sensors: list[RoomSensor]) -> None:
