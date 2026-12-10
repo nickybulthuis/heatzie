@@ -88,3 +88,20 @@ def test_retention_keeps_newest_change(store):
     # Old changes go, but the newest per register stays: it is still the current state.
     assert store.last_changes() == {"mode": 1.0, "prio": 20.0}
     assert store.changes(["prio"], 0, NOW) == [(NOW - 799 * DAY, "prio", 20.0)]
+
+
+def test_series_with_a_step_averages_in_the_database(tmp_path):
+    """A period with very many samples (say ten per second) must come back as one row per step and register."""
+    store = Store(tmp_path / "db.sqlite")
+    for ts in range(1000, 1120):
+        store.insert_samples(ts, [("a", float(ts % 60 < 30)), ("a", None), ("b", 20.0)])
+    rows = store.series(["a", "b"], 1000, 1120, step=60)
+    assert sorted(rows) == [
+        (960, "a", 0.0),
+        (960, "b", 20.0),
+        (1020, "a", 0.5),
+        (1020, "b", 20.0),
+        (1080, "a", 0.75),  # 30 of the 40 seconds in this last bucket
+        (1080, "b", 20.0),
+    ]
+    assert len(store.series(["a", "b"], 1000, 1120)) == 360  # without a step: every sample

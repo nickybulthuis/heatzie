@@ -291,6 +291,8 @@ class Collector:
         for reg in self.active:
             try:
                 _, decoded = read_register(self.driver, self.profile, reg, self.rooms)
+                if reg.is_mqtt and decoded.value is None:
+                    continue  # no recent message: store nothing, so the last real value stays the latest
                 values.append((reg.id, decoded.value))
             except DriverError as exc:
                 errors += 1
@@ -411,9 +413,11 @@ class Collector:
         values = []
         for reg in self.profile.mqtt_registers:
             _, decoded = read_register(None, self.profile, reg, self.rooms)
-            values.append((reg.id, decoded.value))
-        self.store.insert_samples(ts, values)
-        log.debug("rooms: %d of %d sensor values", sum(v is not None for _, v in values), len(values))
+            if decoded.value is not None:  # no recent message: store nothing (see poll_once)
+                values.append((reg.id, decoded.value))
+        if values:
+            self.store.insert_samples(ts, values)
+        log.debug("rooms: %d of %d sensor values", len(values), len(self.profile.mqtt_registers))
         self._rooms_meta()
         return len(values)
 
