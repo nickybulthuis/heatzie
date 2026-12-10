@@ -15,7 +15,7 @@ All notable changes to this project are documented here. The format follows
 - Energie: kWh and compressor runtime split into heating and hot water.
 - Room sensors from Zigbee2MQTT: temperature and humidity per room, set up on
   the Instellingen page (`MQTT_*` settings), each room with a floor and a
-  side (front or back); rooms without a sensor can be added too. The Kamers
+  side (front or back); rooms without a sensor can be added too. The Huis
   page shows outdoor, supply and return at the top, then the house as a grid
   (floors as rows, front and back as columns) with a card per room, tinted by
   temperature, with its trend over the last hour and humidity on a small bar

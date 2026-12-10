@@ -53,7 +53,7 @@ def test_grid_rows_by_floor_and_columns_by_side():
     rooms = [RoomNow("Slaapkamer", 17.0, has_temp=True), RoomNow("Woonkamer", 21.0, has_temp=True)]
     html = house_grid(rooms, LAYOUT)
     assert html.index("Eerste verdieping") < html.index("Begane grond")  # top floor first
-    assert "Voorzijde" in html and "Achterzijde" in html and "gemiddeld" in html
+    assert "Voorzijde" in html and "Achterzijde" in html and "gemiddeld" in html and "1fr" not in html
     assert html.index("Slaapkamer") < html.index("Woonkamer")
     plain = house_grid(rooms, Layout())  # nothing placed: one row of cards, no floor names
     assert "Begane grond" not in plain and "Woonkamer" in plain

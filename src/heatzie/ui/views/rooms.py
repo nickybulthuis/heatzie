@@ -1,4 +1,4 @@
-"""Kamers: temperature and humidity per room, where in the house it is warmer or colder, and over time.
+"""Huis: temperature and humidity per room, where in the house it is warmer or colder, and over time.
 
 Room sensors come from Zigbee2MQTT (role ``room_temp`` and ``room_humidity``,
 grouped by ``room``; chosen on Instellingen, where each room also gets a floor
@@ -175,51 +175,87 @@ def card(room: RoomNow) -> str:
         )
     opacity = 0.55 if room.stale else 1
     return (
-        f'<div style="flex:1 1 170px;max-width:280px;background:{bg};border:1px solid {border};border-radius:12px;'
+        f'<div style="flex:0 0 auto;width:{CARD_W}px;box-sizing:border-box;background:{bg};'
+        f"border:1px solid {border};border-radius:12px;"
         f'padding:.55rem .8rem .6rem;opacity:{opacity};min-width:0">{"".join(parts)}</div>'
     )
 
 
+CARD_W, GAP = 178, 8  # px
+MAX_PER_LANE = 3  # cards side by side per side of a floor before they wrap
+
+
 def house_grid(rooms: list[RoomNow], layout: Layout) -> str:
-    """Floors as rows (top floor first), front and back as columns, a card per room and the mean per floor.
-    Without any floors or sides set, all cards in one row."""
+    """Floors as bands (top floor first) with the floor's name and mean on the left, then front and back as
+    columns that line up over all floors; a card per room. Without floors or sides set, the cards in one row."""
     by_floor: dict[str, dict[str, list[RoomNow]]] = {}
     for r in rooms:
         place = layout.place(r.name)
-        floor = place.floor or UNPLACED
-        by_floor.setdefault(floor, {}).setdefault(place.side or "", []).append(r)
-    lanes = [s for s in (FRONT, BACK) if any(s in sides for sides in by_floor.values())]
+        by_floor.setdefault(place.floor or UNPLACED, {}).setdefault(place.side or "", []).append(r)
+    lanes = [x for x in (FRONT, BACK) if any(x in sides for sides in by_floor.values())]
     if any("" in sides for sides in by_floor.values()) or not lanes:
         lanes.append("")
-    means = floor_means({r.name: r.temp for r in rooms}, layout)
     floors = [f for f in (*FLOORS, UNPLACED) if f in by_floor]
-    show_rows = floors != [UNPLACED]
-    cols = (["150px"] if show_rows else []) + ["minmax(0,1fr)"] * len(lanes) + (["80px"] if show_rows else [])
-    head = {FRONT: "Voorzijde", BACK: "Achterzijde", "": "Overig" if len(lanes) > 1 else ""}
+    if floors == [UNPLACED] and lanes == [""]:  # nothing placed yet
+        cards = "".join(card(r) for r in rooms)
+        return f'<div style="display:flex;flex-wrap:wrap;gap:{GAP}px">{cards}</div>'
+    means = floor_means({r.name: r.temp for r in rooms}, layout)
+    # A lane is as wide as the most cards it holds on any floor (at most MAX_PER_LANE), so columns line up.
+    widths = []
+    for lane in lanes:
+        n = min(MAX_PER_LANE, max(len(sides.get(lane, [])) for sides in by_floor.values()) or 1)
+        widths.append(n * CARD_W + (n - 1) * GAP)
+    head = {FRONT: "Voorzijde", BACK: "Achterzijde", "": "Overig"}
+    cols = "150px " + " ".join(f"{w}px" for w in widths)
     cells = []
-    if len(lanes) > 1:
-        cells += ["<div></div>"] if show_rows else []
-        cells += [f'<div style="font-size:.78rem;color:#868e96;padding-left:.2rem">{head[x]}</div>' for x in lanes]
-        cells += ['<div style="font-size:.78rem;color:#868e96;text-align:right">gemiddeld</div>'] if show_rows else []
-    for floor in floors:
-        if show_rows:
-            cells.append(
-                f'<div style="display:flex;align-items:center;font-weight:600;font-size:.85rem;color:#495057;'
-                f'border-right:3px solid {FLOOR_COLORS.get(floor, "#ced4da")};padding-right:.6rem">{floor}</div>'
-            )
-        for lane in lanes:
+    label = "font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:#868e96;padding:0 .2rem"
+    if lanes != [""]:
+        for j, lane in enumerate(lanes):
+            cells.append(f'<div style="grid-row:1;grid-column:{j + 2};{label}">{head[lane]}</div>')
+    for i, floor in enumerate(floors):
+        row = i + 2
+        tint = FLOOR_COLORS.get(floor, "#ced4da")
+        cells.append(  # the band behind the whole row
+            f'<div style="grid-row:{row};grid-column:1/-1;background:#f8f9fa;border:1px solid #f1f3f5;'
+            f'border-left:4px solid {tint};border-radius:0"></div>'
+        )
+        m = means.get(floor)
+        mean = (
+            f'<div style="font-family:{MONO};font-weight:700;font-size:1.15rem;color:{temp_color(m)}">'
+            f"{_num(m)} °C</div>"
+            '<div style="font-size:.7rem;color:#868e96">gemiddeld</div>'
+            if m is not None
+            else ""
+        )
+        cells.append(
+            f'<div style="grid-row:{row};grid-column:1;padding:.6rem .9rem;align-self:center">'
+            f'<div style="font-weight:600;font-size:.9rem;color:#343a40">{floor}</div>{mean}</div>'
+        )
+        for j, lane in enumerate(lanes):
             cards = "".join(card(r) for r in by_floor[floor].get(lane, []))
-            cells.append(f'<div style="display:flex;flex-wrap:wrap;gap:.5rem;align-content:flex-start">{cards}</div>')
-        if show_rows:
-            m = means.get(floor)
             cells.append(
-                f'<div style="display:flex;align-items:center;justify-content:flex-end;font-family:{MONO};'
-                f'font-weight:700;color:{temp_color(m)}">{_num(m) + " °C" if m is not None else "–"}</div>'
+                f'<div style="grid-row:{row};grid-column:{j + 2};display:flex;flex-wrap:wrap;gap:{GAP}px;'
+                f'padding:.55rem 0;align-content:center">{cards}</div>'
             )
     return (
-        f'<div style="display:grid;grid-template-columns:{" ".join(cols)};gap:.6rem .8rem;font-family:'
-        f'Source Sans Pro,sans-serif">{"".join(cells)}</div>'
+        '<div style="overflow-x:auto"><div style="display:inline-grid;'
+        f"grid-template-columns:{cols};column-gap:1rem;row-gap:.45rem;padding-right:1rem;"
+        f'font-family:Source Sans Pro,sans-serif">{"".join(cells)}</div></div>'
     )
+
+
+def comparison_html(diffs: list[tuple[str, float]]) -> str:
+    """The comparisons as small labels: blue when colder, orange when warmer."""
+    chips = []
+    for what, diff in diffs:
+        text = difference_text(diff)
+        color = "#868e96" if text == "even warm" else ("#1971c2" if diff < 0 else "#e8590c")
+        chips.append(
+            '<div style="border:1px solid #e9ecef;border-radius:999px;padding:.25rem .8rem;font-size:.85rem;'
+            f'color:#495057;white-space:nowrap">{html.escape(what)} '
+            f'<b style="color:{color};font-family:{MONO}">{text}</b></div>'
+        )
+    return f'<div style="display:flex;flex-wrap:wrap;gap:.5rem">{"".join(chips)}</div>'
 
 
 def pump_strip(data: c.Data, max_age_s: float, now: float | None = None) -> list[tuple[str, str, str]]:
@@ -244,7 +280,7 @@ def pump_strip(data: c.Data, max_age_s: float, now: float | None = None) -> list
 
 
 def render() -> None:
-    st.header("Kamers")
+    st.header("Huis")
     if not c.Data.load().rooms():
         from heatzie.ui.pages import SETTINGS  # late: pages imports the views
 
@@ -275,7 +311,7 @@ def live() -> None:
             for label, text, color in strip
         )
         st.html(
-            f'<div style="display:flex;flex-wrap:wrap;gap:1.6rem;align-items:flex-end;padding:.5rem .9rem;'
+            f'<div style="display:inline-flex;flex-wrap:wrap;gap:1.6rem;align-items:flex-end;padding:.5rem .9rem;'
             f'border:1px solid #e9ecef;border-radius:10px;background:#fcfcfd">{items}'
             f"{f'<div style=color:#495057>{html.escape(state)}</div>' if state else ''}</div>"
         )
@@ -283,9 +319,7 @@ def live() -> None:
     st.html(house_grid(rooms, layout))
     diffs = comparisons({r.name: r.temp for r in rooms}, layout)
     if diffs:
-        cols = st.columns(min(len(diffs), 4))
-        for i, (what, diff) in enumerate(diffs):
-            cols[i % len(cols)].metric(what, difference_text(diff))
+        st.html(comparison_html(diffs))
     elif not layout.configured:
         st.caption(
             "Geef op de pagina Instellingen elke kamer een verdieping en een zijde (voor of achter); dan zie je hier "

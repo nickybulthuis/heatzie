@@ -2,7 +2,7 @@
 
 Set on the Instellingen page next to the room sensors and stored in
 ``<data dir>/layout.json``; rooms without a sensor can be added so the house
-looks complete. The Kamers page uses it to show the house as a grid (floors as
+looks complete. The Huis page uses it to show the house as a grid (floors as
 rows, front and back as columns) and to compare floors and sides.
 """
 

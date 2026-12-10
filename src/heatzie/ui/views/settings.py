@@ -36,7 +36,7 @@ def render() -> None:
     st.subheader("Kamersensoren (Zigbee2MQTT)")
     st.caption(
         "Optioneel: temperatuur en luchtvochtigheid per kamer uit Zigbee2MQTT. HeatZIE luistert alleen mee op de "
-        "broker en stuurt niets. De sensoren verschijnen op de pagina Kamers."
+        "broker en stuurt niets. De sensoren verschijnen op de pagina Huis."
     )
     mqtt_form(s)
     sensor_picker(s)
@@ -276,7 +276,7 @@ def sensor_picker(s: Settings) -> None:
     st.caption(
         "Vink aan wat je wilt bijhouden en geef elke sensor een naam, bijvoorbeeld de kamer waar hij hangt. De eerste "
         "sensor met een temperatuur geldt als hoofdkamer (die staat ook op de pagina Stooklijn). Met verdieping en "
-        "zijde (voor of achter) laat de pagina Kamers zien welk deel van het huis kouder of warmer is."
+        "zijde (voor of achter) laat de pagina Huis zien welk deel van het huis kouder of warmer is."
     )
     place_columns = {
         "Verdieping": st.column_config.SelectboxColumn("Verdieping", options=list(FLOORS)),
