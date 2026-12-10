@@ -336,8 +336,56 @@ def test_simulator_adds_example_rooms_and_records_them(tmp_path):
     assert set(store.meta()["rooms_devices"]) == {"Woonkamer", "Slaapkamer", "Badkamer"}
 
 
+class _Down:
+    name = "modbus_tcp"
+
+    def connect(self):
+        raise DriverError("cannot connect")
+
+    def close(self):
+        pass
+
+    def read(self, *args):
+        raise DriverError("cannot connect")
+
+
+def _cache_rooms():
+    from heatzie.collector.mqtt import DeviceCache
+
+    class Rooms(DeviceCache):
+        name = "mqtt"
+
+        def connect(self):
+            pass
+
+        def close(self):
+            pass
+
+        def status(self):
+            return "verbonden"
+
+    return Rooms(max_age_s=600)
+
+
+@pytest.mark.parametrize("pump", ["unreachable", "not configured"])
+def test_devices_reach_the_settings_page_before_any_sensor_is_picked(tmp_path, pump):
+    rooms = _cache_rooms()
+    rooms.handle("zigbee2mqtt", "zigbee2mqtt/eetkamer/temp_hum", b'{"temperature": 20.4, "humidity": 55}')
+    env = {"HEATZIE_DATA_DIR": str(tmp_path), "HEATZIE_PROFILE_DIR": str(PROFILE_DIR)}
+    if pump == "unreachable":
+        env["NIBE_HOST"] = "pump.invalid"
+    settings = Settings.from_env(env)
+    profile = load_profiles(["nibe/smo_s40"], PROFILE_DIR)  # no room sensors picked yet
+    store = Store(settings.db_path)
+    collector = Collector(settings, profile, store, _Down() if pump == "unreachable" else None, rooms=rooms)
+    collector._pause = lambda seconds: collector.stop()  # one loop iteration
+    collector.run()
+    meta = store.meta()
+    assert meta["rooms_devices"]["eetkamer/temp_hum"]["keys"] == ["humidity", "temperature"]
+    assert meta["rooms_status"] == "verbonden"
+
+
 def test_rooms_are_measured_while_the_pump_is_unreachable(tmp_path):
-    from heatzie.collector.drivers.base import DriverError
     from heatzie.collector.mqtt import DeviceCache
     from heatzie.collector.service import EXAMPLE_ROOMS
 

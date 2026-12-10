@@ -290,8 +290,13 @@ class Collector:
             self.store.set_meta(rooms_status=self.rooms.status(), rooms_devices=self.rooms.devices())
 
     def poll_rooms(self, ts: int | None = None) -> int:
-        """Read only the room sensors: used while the heat pump cannot be read, so rooms keep being measured."""
-        if self.rooms is None or not self.profile.mqtt_registers:
+        """Read only the room sensors: used while the heat pump cannot be read, so rooms keep being measured.
+
+        The devices seen are reported even when none is picked yet, or the settings page could never offer them."""
+        if self.rooms is None:
+            return 0
+        if not self.profile.mqtt_registers:
+            self._rooms_meta()
             return 0
         ts = int(time.time()) if ts is None else ts
         values = []
