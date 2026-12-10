@@ -123,6 +123,32 @@ def test_edited_tables_become_a_layout():
     assert layout.extra == ("Hal",) and layout.place("Hal") == Place(GROUND, FRONT)
 
 
+def test_sensors_get_unique_default_names():
+    from heatzie.ui.views.settings import unique_names
+
+    devices = ["shelly1/status", "shelly2/status", "zolder/temp", "kelder/Zolder", "hal"]
+    names = unique_names(devices, {"hal": "Woonkamer"})
+    assert names == {
+        "shelly1/status": "shelly1/status",  # same last part: the whole topic
+        "shelly2/status": "shelly2/status",
+        "zolder/temp": "temp",
+        "kelder/Zolder": "Zolder",
+        "hal": "Woonkamer",  # saved name kept
+    }
+    assert unique_names(["a/Woonkamer"], {"x": "Woonkamer"}) == {"a/Woonkamer": "Woonkamer"}  # x not shown
+    assert unique_names(["a/b", "b"], {"b": "B"}) == {"a/b": "a/b", "b": "B"}  # case-insensitive
+
+
+def test_duplicate_names_of_ticked_sensors_are_found():
+    from heatzie.ui.views.settings import duplicate_names
+
+    def row(device, name, ticked=True):
+        return {"Apparaat": device, "Naam": name, "Bijhouden": ticked, "Temperatuur": "t", "Luchtvochtigheid": None}
+
+    edited = pd.DataFrame([row("a", "Kamer"), row("b", "kamer "), row("c", "Hal"), row("d", "Hal", ticked=False)])
+    assert duplicate_names(edited) == ["Kamer"]
+
+
 def test_floors_and_groups_are_free_to_choose():
     layout = Layout(
         {"A": Place("Boven", "Noord"), "B": Place("Boven", "Zuid"), "C": Place("Onder", "Oost"), "D": Place("Kelder")},

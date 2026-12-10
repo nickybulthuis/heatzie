@@ -273,6 +273,7 @@ def sensor_picker(s: Settings) -> None:
         help="Topics zonder veld dat op een temperatuur of luchtvochtigheid lijkt; kies het veld dan zelf.",
     )
     order = [*current, *likely, *(others if show_all else [])]
+    default_names = unique_names(order, {d: x.room for d, x in current.items()})
     rows = []
     fields: set[str] = set()
     for name in order:
@@ -281,7 +282,7 @@ def sensor_picker(s: Settings) -> None:
         temp, hum = (chosen.temperature, chosen.humidity) if chosen else guesses(name)
         fields |= {*keys, *(k for k in (temp, hum) if k)}
         seen = (seen_devices.get(name) or {}).get("seen")
-        room = chosen.room if chosen else name.rsplit("/", 1)[-1]
+        room = default_names[name]
         rows.append(
             {
                 "Bijhouden": chosen is not None,
@@ -340,8 +341,40 @@ def sensor_picker(s: Settings) -> None:
         key="rooms_without_sensor",
     )
     if st.button("Kamersensoren opslaan", type="primary"):
+        if dups := duplicate_names(edited):
+            st.error(
+                "Elke sensor die je bijhoudt heeft een eigen naam nodig: verdieping, groep en metingen horen bij de "
+                f"naam. Dubbel: {', '.join(dups)}. Niets opgeslagen."
+            )
+            return
         save_layout(s.data_dir, edited_layout(edited, extra, floors, groups))
         save_sensors(s, edited_sensors(edited))
+
+
+def unique_names(devices: list[str], chosen: dict[str, str]) -> dict[str, str]:
+    """A name per device: the saved one, else the topic's last part, else (when that is taken) the whole topic."""
+    out = {d: chosen[d] for d in devices if d in chosen}
+    taken = {n.casefold() for n in out.values()}
+    short = [d.rsplit("/", 1)[-1] for d in devices]
+    for device, name in zip(devices, short, strict=True):
+        if device in out:
+            continue
+        if name.casefold() in taken or short.count(name) > 1:
+            name = device
+        base, i = name, 2
+        while name.casefold() in taken:
+            name, i = f"{base} {i}", i + 1
+        out[device] = name
+        taken.add(name.casefold())
+    return out
+
+
+def duplicate_names(edited: pd.DataFrame) -> list[str]:
+    """Names used by more than one ticked sensor (ignoring case): they would share their place and values."""
+    seen: dict[str, list[str]] = {}
+    for s in edited_sensors(edited):
+        seen.setdefault(s.room.casefold(), []).append(s.room)
+    return [names[0] for names in seen.values() if len(names) > 1]
 
 
 def edited_sensors(edited: pd.DataFrame) -> list[RoomSensor]:
