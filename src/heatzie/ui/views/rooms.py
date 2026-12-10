@@ -20,7 +20,17 @@ import streamlit as st
 from plotly.subplots import make_subplots
 
 from heatzie import analysis as a
-from heatzie.layout import BACK, FLOORS, FRONT, Layout, comparisons, difference_text, effective_layout, floor_means
+from heatzie.layout import (
+    BACK,
+    FLOORS,
+    FRONT,
+    Layout,
+    comparisons,
+    difference_text,
+    effective_layout,
+    floor_means,
+    mean,
+)
 from heatzie.profiles import Register
 from heatzie.ui import common as c
 from heatzie.ui.schematic import MONO
@@ -200,18 +210,33 @@ def house_grid(rooms: list[RoomNow], layout: Layout) -> str:
         cards = "".join(card(r) for r in rooms)
         return f'<div style="display:flex;flex-wrap:wrap;gap:{GAP}px">{cards}</div>'
     means = floor_means({r.name: r.temp for r in rooms}, layout)
+    temps = [r.temp for r in rooms if r.temp is not None]
+    lane_means = {
+        lane: mean([r.temp for r in rooms if r.temp is not None and (layout.place(r.name).side or "") == lane])
+        for lane in lanes
+    }
     # A lane is as wide as the most cards it holds on any floor (at most MAX_PER_LANE), so columns line up.
     widths = []
     for lane in lanes:
         n = min(MAX_PER_LANE, max(len(sides.get(lane, [])) for sides in by_floor.values()) or 1)
         widths.append(n * CARD_W + (n - 1) * GAP)
     head = {FRONT: "Voorzijde", BACK: "Achterzijde", "": "Overig"}
-    cols = "150px " + " ".join(f"{w}px" for w in widths)
+    total_col = len(lanes) + 2
+    cols = "150px " + " ".join(f"{w}px" for w in widths) + " 90px"
     cells = []
     label = "font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:#868e96;padding:0 .2rem"
     if lanes != [""]:
         for j, lane in enumerate(lanes):
             cells.append(f'<div style="grid-row:1;grid-column:{j + 2};{label}">{head[lane]}</div>')
+    cells.append(f'<div style="grid-row:1;grid-column:{total_col};{label};text-align:right">Gemiddeld</div>')
+
+    def avg(value: float | None, size: str = "1.1rem") -> str:
+        text = f"{_num(value)} °C" if value is not None else "–"
+        return (
+            f'<div style="font-family:{MONO};font-weight:700;font-size:{size};color:{temp_color(value)};'
+            f'white-space:nowrap">{text}</div>'
+        )
+
     for i, floor in enumerate(floors):
         row = i + 2
         tint = FLOOR_COLORS.get(floor, "#ced4da")
@@ -219,17 +244,13 @@ def house_grid(rooms: list[RoomNow], layout: Layout) -> str:
             f'<div style="grid-row:{row};grid-column:1/-1;background:#f8f9fa;border:1px solid #f1f3f5;'
             f'border-left:4px solid {tint};border-radius:0"></div>'
         )
-        m = means.get(floor)
-        mean = (
-            f'<div style="font-family:{MONO};font-weight:700;font-size:1.15rem;color:{temp_color(m)}">'
-            f"{_num(m)} °C</div>"
-            '<div style="font-size:.7rem;color:#868e96">gemiddeld</div>'
-            if m is not None
-            else ""
+        cells.append(
+            f'<div style="grid-row:{row};grid-column:1;padding:.6rem .9rem;align-self:center;font-weight:600;'
+            f'font-size:.9rem;color:#343a40">{floor}</div>'
         )
         cells.append(
-            f'<div style="grid-row:{row};grid-column:1;padding:.6rem .9rem;align-self:center">'
-            f'<div style="font-weight:600;font-size:.9rem;color:#343a40">{floor}</div>{mean}</div>'
+            f'<div style="grid-row:{row};grid-column:{total_col};align-self:center;justify-self:end;'
+            f'padding-right:.9rem">{avg(means.get(floor))}</div>'
         )
         for j, lane in enumerate(lanes):
             cards = "".join(card(r) for r in by_floor[floor].get(lane, []))
@@ -237,6 +258,20 @@ def house_grid(rooms: list[RoomNow], layout: Layout) -> str:
                 f'<div style="grid-row:{row};grid-column:{j + 2};display:flex;flex-wrap:wrap;gap:{GAP}px;'
                 f'padding:.55rem 0;align-content:center">{cards}</div>'
             )
+    # The totals row: the mean per side, and of the whole house in the corner.
+    last = len(floors) + 2
+    line = "padding-top:.55rem"
+    cells.append(f'<div style="grid-row:{last};grid-column:1/-1;border-top:2px solid #dee2e6"></div>')
+    cells.append(
+        f'<div style="grid-row:{last};grid-column:1;{line};padding-left:.9rem;font-weight:600;font-size:.9rem;'
+        f'color:#343a40">Gemiddeld</div>'
+    )
+    for j, lane in enumerate(lanes):
+        cells.append(f'<div style="grid-row:{last};grid-column:{j + 2};{line}">{avg(lane_means[lane])}</div>')
+    cells.append(
+        f'<div style="grid-row:{last};grid-column:{total_col};{line};text-align:right;padding-right:.9rem" '
+        f'title="hele huis">{avg(mean(temps), "1.25rem")}</div>'
+    )
     return (
         '<div style="overflow-x:auto"><div style="display:inline-grid;'
         f"grid-template-columns:{cols};column-gap:1rem;row-gap:.45rem;padding-right:1rem;"
