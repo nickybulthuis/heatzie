@@ -425,7 +425,7 @@ def test_rooms_are_measured_while_the_pump_is_unreachable(tmp_path):
     collector.run()
     latest = store.latest()
     assert latest["room_woonkamer_temp"][1] == 21.5
-    assert latest["room_slaapkamer_temp"][1] is None  # no message from that sensor
+    assert "room_slaapkamer_temp" not in latest  # no message from that sensor: nothing stored
     assert store.meta()["status"].startswith("error")
 
 
@@ -488,3 +488,17 @@ def test_saved_room_sensors_are_picked_up_without_a_heat_pump(tmp_path, monkeypa
     assert waits == [False]  # the request was handled, so the wait does not end at once
     latest = store.latest()
     assert any(latest.get(r.id, (0, None))[1] is not None for r in with_rooms.mqtt_registers)
+
+
+def test_a_silent_sensor_keeps_its_last_value_as_the_latest(tmp_path):
+    """After a restart the cache is empty until a sensor reports again (Zigbee sensors report on change only);
+    polling then must not bury the last real value under empty samples."""
+    from heatzie.collector.service import EXAMPLE_ROOMS
+
+    settings = Settings.from_env({"HEATZIE_DATA_DIR": str(tmp_path), "HEATZIE_PROFILE_DIR": str(PROFILE_DIR)})
+    store = Store(settings.db_path)
+    profile = load_profiles(["nibe/smo_s40", EXAMPLE_ROOMS], PROFILE_DIR)
+    store.insert_samples(1000, [("room_woonkamer_temp", 21.5)])  # stored before the restart
+    collector = Collector(settings, profile, store, None, rooms=_cache_rooms())  # nothing heard yet
+    assert collector.poll_rooms(ts=2000) == 0
+    assert store.latest()["room_woonkamer_temp"] == (1000, 21.5)
