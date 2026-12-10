@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Huis page draws your own house in 3D: floors and rooms (with their kind,
+  width and sensor) arranged on the Instellingen page, exploded so every floor
+  stays in view, each room tinted by its temperature; replaces the fixed
+  built-in house.
+
 - Events: the collector stores every compressor run, hot water charge and
   estimated defrost with a summary, so they outlive the week of raw samples.
 - Compressor page: run length, pauses and short cycling; requested against

@@ -146,15 +146,18 @@ example in a `.env` file next to `docker-compose.yml` (see `.env.example`):
 Temperature and humidity sensors paired with
 [Zigbee2MQTT](https://www.zigbee2mqtt.io/) can be shown per room:
 
-1. On **Instellingen → Kamersensoren**, fill in the MQTT broker (the one
-   Zigbee2MQTT publishes to) and save.
-2. Sensors appear in the table below as soon as they report (they send a
-   message when a value changes, so this can take a few minutes). Give each a
-   name (for example the room it is in), tick temperature and/or humidity,
-   and save.
-3. The choice is written to `profiles/user/zigbee2mqtt.yaml`, and the
-   **Kamers** page shows the rooms. The first room with a temperature is the
-   main room; its temperature is also used on the Stooklijn page.
+1. On **Instellingen → Huis en kamersensoren**, fill in the MQTT broker (the
+   one Zigbee2MQTT publishes to) and save.
+2. Under **Indeling van het huis**, make the floors (level 0 is the ground
+   floor, 1 the first floor, -1 a basement) and the rooms on them, left to
+   right: a name (for example "Slaapkamer Jan"), a kind (woonkamer,
+   slaapkamer, badkamer, garage, zolder, ...), the floor, the sensor if it
+   has one, and a width relative to the other rooms on that floor. Sensors
+   appear in the list as soon as they report (they send a message when a
+   value changes, so this can take a few minutes).
+3. Save. The house is stored as `house.json` in the data directory and the
+   sensors are written to `profiles/user/zigbee2mqtt.yaml`. The main room's
+   temperature is also used on the Stooklijn page.
 
 The file is an ordinary profile with MQTT registers (`device` is the friendly
 name in Zigbee2MQTT, `key` the field in its JSON message, `room` the room), so it
@@ -163,23 +166,26 @@ simulator uses that example when no room sensors are configured.
 
 ### The house view
 
-The **Huis** page shows the house with the heat pump and its sensors on it,
-in a dark, glassy style: a label per sensor, light running along the pipes
-while the pump heats (supply and return) or makes hot water, and the pump's
-state. Out of the box this is a built-in isometric house on which HeatZIE
-places the outdoor, supply, return, hot water and compressor values and up to
-five room sensors by itself.
+The **Huis** page draws your house in 3D, in a dark, glassy style: every
+floor as a plate with its rooms on it as glass blocks, the floors floating
+apart so none hides another, the outdoor unit and hot water cylinder beside
+the ground floor. Each room is tinted by its temperature against what suits
+its kind (a bedroom may be cooler than the living room; a garage or attic is
+not judged) and labelled with temperature and humidity. Light runs along the
+pipes, up the side of the house and along every floor, while the pump heats,
+and into the cylinder while it makes hot water; a chip shows what the pump is
+doing.
 
-Under **Instellingen → Plaat van het huis** you can arrange it yourself:
+Prefer a picture of your own house (a 3D render, cut-away, floor plan or
+photo)? Upload it under **Instellingen → Plaat van het huis** (PNG, JPG,
+WebP or SVG, at most 10 MB; large pictures are scaled down to 2000 px) and
+place on it:
 
-- upload a picture of your own house instead (a 3D render, cut-away, floor
-  plan or photo; PNG, JPG, WebP or SVG, at most 10 MB; large pictures are
-  scaled down to 2000 px);
-- place sensors: any register of the heat pump, or a Zigbee2MQTT sensor
+- sensors: any register of the heat pump, or a Zigbee2MQTT sensor
   (temperature and humidity together), at a position in percent of the
   picture's width (X) and height (Y), 0, 0 being the top left;
-- draw pipes as a few points (`X, Y; X, Y; ...`) from the heat pump onwards,
-  each of a kind: supply, return or hot water.
+- pipes as a few points (`X, Y; X, Y; ...`) from the heat pump onwards, each
+  of a kind: supply, return or hot water.
 
 A preview with a 10 % grid shows the result while you edit. The picture and
 positions are stored in the data directory (`plan.json`, `plan.<ext>`).
