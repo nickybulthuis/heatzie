@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from heatzie.layout import GROUND, Layout, Place, comparisons, difference_text, floor_means
+from heatzie.layout import GROUND, Layout, Place, floor_means
 from heatzie.profiles import load_profiles
 from heatzie.ui import common as c
 from heatzie.ui.views.rooms import RoomNow, card, floor_series, house_grid, humidity_note, rooms_now, temp_color
@@ -63,13 +63,9 @@ def test_grid_rows_by_floor_and_columns_by_side():
     assert "Begane grond" not in plain and "Woonkamer" in plain
 
 
-def test_floors_and_sides_are_compared():
+def test_floor_means():
     temps = {"Woonkamer": 21.0, "Keuken": 22.0, "Slaapkamer": 18.0, "Badkamer": 20.0}
     assert floor_means(temps, LAYOUT) == {"Eerste verdieping": 19.0, GROUND: 21.5}
-    diffs = dict(comparisons(temps, LAYOUT))
-    assert diffs["Eerste verdieping t.o.v. begane grond"] == -2.5
-    assert diffs["Voorzijde t.o.v. achterzijde"] == -0.5  # front (22 + 18) / 2 against back (21 + 20) / 2
-    assert difference_text(-2.5) == "2,5 °C kouder" and difference_text(0.1) == "even warm"
 
 
 def test_floor_series_averages_rooms_per_floor():
@@ -136,9 +132,6 @@ def test_floors_and_groups_are_free_to_choose():
     html = house_grid(rooms, layout)
     assert html.index("Noord") < html.index("Zuid") < html.index("Oost")
     assert html.index("Boven") < html.index("Onder") < html.index("Kelder")
-    diffs = dict(comparisons({r.name: r.temp for r in rooms}, layout))
-    assert diffs["Noord t.o.v. het hele huis"] == 18.0 - 18.0  # three groups: each against the whole house
-    assert "Boven t.o.v. kelder" in diffs  # no ground floor: the lowest floor is the reference
 
 
 def test_old_layout_files_still_read():

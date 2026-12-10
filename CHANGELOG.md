@@ -22,8 +22,7 @@ All notable changes to this project are documented here. The format follows
   temperature, with its trend over the last hour and humidity on a small bar
   with the 40–60 % band, all cards the same size; the mean per floor, per
   group and of the whole house in labelled boxes beside and below the rooms;
-  how much colder or warmer each floor is than
-  the ground floor, and the groups against each other; the mean temperature
+  the mean temperature
   per floor over time with supply and return; and the history and a summary
   per room. The simulator simulates three rooms in an example layout.
 

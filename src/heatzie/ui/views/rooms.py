@@ -22,8 +22,6 @@ from plotly.subplots import make_subplots
 from heatzie import analysis as a
 from heatzie.layout import (
     Layout,
-    comparisons,
-    difference_text,
     effective_layout,
     floor_means,
     mean,
@@ -256,8 +254,8 @@ def house_grid(rooms: list[RoomNow], layout: Layout) -> str:
     for i, floor in enumerate(floors):
         row = i + 2
         tint = floor_color(floor, layout)
-        cells.append(  # the band behind the whole row
-            f'<div style="grid-row:{row};grid-column:1/-1;background:#f8f9fa;border:1px solid #f1f3f5;'
+        cells.append(  # the band behind the floor, not behind its mean
+            f'<div style="grid-row:{row};grid-column:1/{total_col};background:#f8f9fa;border:1px solid #f1f3f5;'
             f'border-left:4px solid {tint};border-radius:0"></div>'
         )
         cells.append(
@@ -291,20 +289,6 @@ def house_grid(rooms: list[RoomNow], layout: Layout) -> str:
         f"grid-template-columns:{cols};column-gap:1rem;row-gap:.45rem;"
         f'font-family:Source Sans Pro,sans-serif">{"".join(cells)}</div></div>'
     )
-
-
-def comparison_html(diffs: list[tuple[str, float]]) -> str:
-    """The comparisons as small labels: blue when colder, orange when warmer."""
-    chips = []
-    for what, diff in diffs:
-        text = difference_text(diff)
-        color = "#868e96" if text == "even warm" else ("#1971c2" if diff < 0 else "#e8590c")
-        chips.append(
-            '<div style="border:1px solid #e9ecef;border-radius:999px;padding:.25rem .8rem;font-size:.85rem;'
-            f'color:#495057;white-space:nowrap">{html.escape(what)} '
-            f'<b style="color:{color};font-family:{MONO}">{text}</b></div>'
-        )
-    return f'<div style="display:flex;flex-wrap:wrap;gap:.5rem">{"".join(chips)}</div>'
 
 
 def pump_strip(data: c.Data, max_age_s: float, now: float | None = None) -> list[tuple[str, str, str]]:
@@ -366,13 +350,10 @@ def live() -> None:
         )
     rooms = rooms_now(data, max_age, layout=layout)
     st.html(house_grid(rooms, layout))
-    diffs = comparisons({r.name: r.temp for r in rooms}, layout)
-    if diffs:
-        st.html(comparison_html(diffs))
-    elif not layout.configured:
+    if not layout.configured:
         st.caption(
-            "Geef op de pagina Instellingen elke kamer een verdieping en een zijde (voor of achter); dan zie je hier "
-            "welk deel van het huis kouder of warmer is."
+            "Geef op de pagina Instellingen elke kamer een verdieping en een groep (bijvoorbeeld voor- of "
+            "achterzijde); dan zie je hier welk deel van het huis kouder of warmer is."
         )
     stale = [r.name for r in rooms if r.stale]
     if stale:

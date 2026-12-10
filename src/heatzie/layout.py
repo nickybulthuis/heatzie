@@ -4,7 +4,7 @@ Set on the Instellingen page: the floors (top to bottom) and the groups are
 lists you fill in yourself, and every room gets one of each next to its
 sensor; rooms without a sensor can be added so the house looks complete.
 Stored in ``<data dir>/layout.json``. The Huis page uses it to show the house
-as a grid (floors as rows, groups as columns) and to compare floors and groups.
+as a grid (floors as rows, groups as columns) with the mean per floor and group.
 """
 
 from __future__ import annotations
@@ -149,37 +149,3 @@ def floor_means(temps: dict[str, float | None], layout: Layout) -> dict[str, flo
         if m is not None:
             out[floor] = m
     return out
-
-
-def group_means(temps: dict[str, float | None], layout: Layout) -> dict[str, float]:
-    out = {}
-    for group in layout.group_order():
-        m = mean([t for room, t in temps.items() if t is not None and layout.place(room).group == group])
-        if m is not None:
-            out[group] = m
-    return out
-
-
-def comparisons(temps: dict[str, float | None], layout: Layout) -> list[tuple[str, float]]:
-    """(what, difference in °C): every floor against the reference floor (the ground floor, or else the lowest
-    floor with a value); with two groups the first against the second, with more each against the whole house."""
-    floors = floor_means(temps, layout)
-    out: list[tuple[str, float]] = []
-    if len(floors) > 1:
-        ref = GROUND if GROUND in floors else list(floors)[-1]
-        out += [(f"{floor} t.o.v. {ref.lower()}", t - floors[ref]) for floor, t in floors.items() if floor != ref]
-    groups = group_means(temps, layout)
-    if len(groups) == 2:
-        (a, ta), (b, tb) = groups.items()
-        out.append((f"{a} t.o.v. {b.lower()}", ta - tb))
-    elif len(groups) > 2:
-        house = mean([t for t in temps.values() if t is not None])
-        if house is not None:
-            out += [(f"{g} t.o.v. het hele huis", t - house) for g, t in groups.items()]
-    return out
-
-
-def difference_text(diff: float) -> str:
-    if abs(diff) < 0.25:
-        return "even warm"
-    return f"{abs(diff):.1f} °C {'warmer' if diff > 0 else 'kouder'}".replace(".", ",")

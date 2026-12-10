@@ -196,7 +196,7 @@ def test_rooms_page_shows_a_card_per_room_and_their_history(filled, monkeypatch)
     assert "°C" in html and "💧" in html
     assert "Begane grond" in html and "Voorzijde" in html and "Keuken" in html  # the simulator's example layout
     assert "Aanvoer" in html and "Retour" in html
-    assert "t.o.v." in html and ("kouder" in html or "warmer" in html or "even warm" in html)  # comparisons
+    assert "gem. begane grond" in html and "hele huis" in html  # the means
     summary = at.dataframe[0].value
     assert list(summary["Kamer"]) == ["Woonkamer", "Slaapkamer", "Badkamer"]
     assert summary["Gem. (°C)"].between(15, 25).all()
