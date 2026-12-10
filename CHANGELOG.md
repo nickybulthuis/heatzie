@@ -20,8 +20,9 @@ All notable changes to this project are documented here. The format follows
   page shows outdoor, supply and return at the top, then the house as a grid
   (floors as rows, groups as columns) with a card per room, tinted by
   temperature, with its trend over the last hour and humidity on a small bar
-  with the 40–60 % band; a totals column and row with the mean per floor, per
-  group and of the whole house; how much colder or warmer each floor is than
+  with the 40–60 % band, all cards the same size; the mean per floor, per
+  group and of the whole house in labelled boxes beside and below the rooms;
+  how much colder or warmer each floor is than
   the ground floor, and the groups against each other; the mean temperature
   per floor over time with supply and return; and the history and a summary
   per room. The simulator simulates three rooms in an example layout.

@@ -182,13 +182,14 @@ def card(room: RoomNow) -> str:
         )
     opacity = 0.55 if room.stale else 1
     return (
-        f'<div style="flex:0 0 auto;width:{CARD_W}px;box-sizing:border-box;background:{bg};'
+        f'<div style="flex:0 0 auto;width:{CARD_W}px;height:{CARD_H}px;overflow:hidden;box-sizing:border-box;'
+        f"background:{bg};"
         f"border:1px solid {border};border-radius:12px;"
         f'padding:.55rem .8rem .6rem;opacity:{opacity};min-width:0">{"".join(parts)}</div>'
     )
 
 
-CARD_W, GAP = 178, 8  # px
+CARD_W, CARD_H, GAP = 178, 96, 8  # px: every card and every box with a mean is this size
 MAX_PER_LANE = 3  # cards side by side per side of a floor before they wrap
 
 
@@ -197,9 +198,30 @@ def floor_color(floor: str, layout: Layout) -> str:
     return FLOOR_COLORS[order.index(floor) % len(FLOOR_COLORS)] if floor in order else "#ced4da"
 
 
+TOTAL_W = CARD_W  # px, the column with the mean per floor
+
+
+def total_box(what: str, value: float | None, whole: bool = False) -> str:
+    """A mean, set apart from the room cards: white with a dashed border and what it is the mean of; the mean of
+    the whole house has a solid border. Nothing without a value."""
+    if value is None:
+        return ""
+    border = "2px solid #495057" if whole else "1.5px dashed #adb5bd"
+    text = f"{_num(value)} °C" if value is not None else "–"
+    return (
+        f'<div style="box-sizing:border-box;width:{CARD_W}px;height:{CARD_H}px;background:#fff;border:{border};'
+        'border-radius:12px;padding:.55rem .8rem;display:flex;flex-direction:column;justify-content:center">'
+        '<div style="font-size:.74rem;color:#868e96;line-height:1.2">'
+        f"{html.escape(what)}</div>"
+        f'<div style="font-family:{MONO};font-weight:700;font-size:{"1.3rem" if whole else "1.1rem"};'
+        f'color:{temp_color(value) if value is not None else "#868e96"};white-space:nowrap">{text}</div></div>'
+    )
+
+
 def house_grid(rooms: list[RoomNow], layout: Layout) -> str:
-    """Floors as bands (top floor first) with the floor's name and mean on the left, then front and back as
-    columns that line up over all floors; a card per room. Without floors or sides set, the cards in one row."""
+    """Floors as bands (top floor first) with the floor's name on the left, the groups as columns that line up
+    over all floors, a card per room, and the means in boxes of their own: per floor on the right, per group in
+    the bottom row, the whole house in the corner. Without floors or groups set, the cards in one row."""
     by_floor: dict[str, dict[str, list[RoomNow]]] = {}
     for r in rooms:
         place = layout.place(r.name)
@@ -224,20 +246,12 @@ def house_grid(rooms: list[RoomNow], layout: Layout) -> str:
         widths.append(n * CARD_W + (n - 1) * GAP)
     head = {lane: html.escape(lane) for lane in lanes} | {"": "Overig"}
     total_col = len(lanes) + 2
-    cols = "150px " + " ".join(f"{w}px" for w in widths) + " 90px"
+    cols = "150px " + " ".join(f"{w}px" for w in widths) + f" {TOTAL_W + 16}px"
     cells = []
     label = "font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:#868e96;padding:0 .2rem"
     if lanes != [""]:
         for j, lane in enumerate(lanes):
             cells.append(f'<div style="grid-row:1;grid-column:{j + 2};{label}">{head[lane]}</div>')
-    cells.append(f'<div style="grid-row:1;grid-column:{total_col};{label};text-align:right">Gemiddeld</div>')
-
-    def avg(value: float | None, size: str = "1.1rem") -> str:
-        text = f"{_num(value)} °C" if value is not None else "–"
-        return (
-            f'<div style="font-family:{MONO};font-weight:700;font-size:{size};color:{temp_color(value)};'
-            f'white-space:nowrap">{text}</div>'
-        )
 
     for i, floor in enumerate(floors):
         row = i + 2
@@ -251,8 +265,8 @@ def house_grid(rooms: list[RoomNow], layout: Layout) -> str:
             f'font-size:.9rem;color:#343a40">{floor}</div>'
         )
         cells.append(
-            f'<div style="grid-row:{row};grid-column:{total_col};align-self:center;justify-self:end;'
-            f'padding-right:.9rem">{avg(means.get(floor))}</div>'
+            f'<div style="grid-row:{row};grid-column:{total_col};align-self:center">'
+            f"{total_box(f'gem. {floor.lower()}', means.get(floor))}</div>"
         )
         for j, lane in enumerate(lanes):
             cards = "".join(card(r) for r in by_floor[floor].get(lane, []))
@@ -260,23 +274,21 @@ def house_grid(rooms: list[RoomNow], layout: Layout) -> str:
                 f'<div style="grid-row:{row};grid-column:{j + 2};display:flex;flex-wrap:wrap;gap:{GAP}px;'
                 f'padding:.55rem 0;align-content:center">{cards}</div>'
             )
-    # The totals row: the mean per side, and of the whole house in the corner.
+    # The totals row: the mean per group under its column, and of the whole house in the corner.
     last = len(floors) + 2
-    line = "padding-top:.55rem"
-    cells.append(f'<div style="grid-row:{last};grid-column:1/-1;border-top:2px solid #dee2e6"></div>')
-    cells.append(
-        f'<div style="grid-row:{last};grid-column:1;{line};padding-left:.9rem;font-weight:600;font-size:.9rem;'
-        f'color:#343a40">Gemiddeld</div>'
-    )
     for j, lane in enumerate(lanes):
-        cells.append(f'<div style="grid-row:{last};grid-column:{j + 2};{line}">{avg(lane_means[lane])}</div>')
+        what = f"gem. {lane.lower()}" if lane else "gem. overig"
+        cells.append(
+            f'<div style="grid-row:{last};grid-column:{j + 2};padding-top:.2rem">'
+            f"{total_box(what, lane_means[lane])}</div>"
+        )
     cells.append(
-        f'<div style="grid-row:{last};grid-column:{total_col};{line};text-align:right;padding-right:.9rem" '
-        f'title="hele huis">{avg(mean(temps), "1.25rem")}</div>'
+        f'<div style="grid-row:{last};grid-column:{total_col};padding-top:.2rem">'
+        f"{total_box('hele huis', mean(temps), whole=True)}</div>"
     )
     return (
         '<div style="overflow-x:auto"><div style="display:inline-grid;'
-        f"grid-template-columns:{cols};column-gap:1rem;row-gap:.45rem;padding-right:1rem;"
+        f"grid-template-columns:{cols};column-gap:1rem;row-gap:.45rem;"
         f'font-family:Source Sans Pro,sans-serif">{"".join(cells)}</div></div>'
     )
 
