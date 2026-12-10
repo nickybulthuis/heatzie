@@ -1,4 +1,4 @@
-"""Instellingen: the connection to the heat pump, and room sensors from Zigbee2MQTT.
+"""Instellingen: the connection to the heat pump, and room sensors over MQTT.
 
 Saved to <data dir>/settings.json, which takes precedence over the environment
 (.env). The collector notices the change (meta 'settings_saved_at'), reconnects
@@ -12,12 +12,21 @@ import time
 import pandas as pd
 import streamlit as st
 
+from heatzie.collector.mqtt import base_topics
 from heatzie.collector.service import NOT_CONFIGURED
 from heatzie.config import Settings, clear_ui_settings, update_ui_settings
 from heatzie.layout import Layout, Place, effective_layout, save_layout
 from heatzie.profiles import ProfileError, available_profiles, load_profiles
 from heatzie.profiles.export import write_override
-from heatzie.profiles.rooms import HUMIDITY, TEMPERATURE, RoomSensor, current_sensors, rooms_path, rooms_yaml
+from heatzie.profiles.rooms import (
+    HUMIDITY,
+    TEMPERATURE,
+    RoomSensor,
+    current_sensors,
+    guess_field,
+    rooms_path,
+    rooms_yaml,
+)
 from heatzie.ui import common as c
 
 SOURCES = {"pump": "Warmtepomp (Modbus TCP)", "sim": "Simulator (zonder pomp)"}
@@ -33,9 +42,10 @@ def render() -> None:
     status()
     form(s)
     st.divider()
-    st.subheader("Kamersensoren (Zigbee2MQTT)")
+    st.subheader("Kamersensoren (MQTT)")
     st.caption(
-        "Optioneel: temperatuur en luchtvochtigheid per kamer uit Zigbee2MQTT. HeatZIE luistert alleen mee op de "
+        "Optioneel: temperatuur en luchtvochtigheid per kamer via MQTT, bijvoorbeeld uit Zigbee2MQTT, ESPHome, Tasmota "
+        "of Shelly. HeatZIE luistert alleen mee op de "
         "broker en stuurt niets. De sensoren verschijnen op de pagina Huis."
     )
     mqtt_form(s)
@@ -198,11 +208,14 @@ def mqtt_form(s: Settings) -> None:
             "Adres van de MQTT-broker",
             value=s.mqtt_host or "",
             placeholder="bijv. 192.168.1.20 (leeg: geen kamersensoren)",
-            help="De broker waar Zigbee2MQTT naartoe publiceert, bijvoorbeeld Mosquitto.",
+            help="De broker waar je sensoren naartoe publiceren, bijvoorbeeld Mosquitto.",
         )
         port = col[1].number_input("Poort", min_value=1, max_value=65535, value=s.mqtt_port, step=1, key="mqtt_port")
         base = col[2].text_input(
-            "Basistopic", value=s.mqtt_base_topic, help="mqtt.base_topic in Zigbee2MQTT; standaard zigbee2mqtt"
+            "Basistopics",
+            value=s.mqtt_base_topic,
+            help="Waaronder je sensoren publiceren, gescheiden door komma's, bijvoorbeeld zigbee2mqtt, esphome, tele. "
+            "Leeg: alle topics op de broker.",
         )
         col = st.columns(2)
         user = col[0].text_input("Gebruiker", value=s.mqtt_user or "", help="Leeg als de broker geen login vraagt")
@@ -223,7 +236,7 @@ def mqtt_form(s: Settings) -> None:
             {
                 "MQTT_HOST": host,
                 "MQTT_PORT": str(int(port)),
-                "MQTT_BASE_TOPIC": base.strip().strip("/") or "zigbee2mqtt",
+                "MQTT_BASE_TOPIC": ", ".join(base_topics(base)),
                 "MQTT_USER": user.strip(),
                 "MQTT_PASSWORD": password,
             },
@@ -233,48 +246,60 @@ def mqtt_form(s: Settings) -> None:
 
 
 def sensor_picker(s: Settings) -> None:
-    """Zigbee2MQTT devices the collector has seen: give each a room and choose what to record."""
+    """MQTT devices (topics) the collector has seen: give each a room and choose the fields to record."""
     meta = c.store().meta()
     devices = meta.get("rooms_devices") if isinstance(meta.get("rooms_devices"), dict) else {}
     if meta.get("rooms_status"):
         st.caption(f"Broker: {meta['rooms_status']}")
-    useful = {
-        name: info
-        for name, info in (devices or {}).items()
-        if isinstance(info, dict) and {TEMPERATURE, HUMIDITY} & set(info.get("keys") or [])
-    }
+    seen_devices = {name: info for name, info in (devices or {}).items() if isinstance(info, dict) and info.get("keys")}
     current = {x.device: x for x in current_sensors(c.profile())}
     layout = effective_layout(s.data_dir, s.simulate)
-    if not useful and not current:
+
+    def guesses(name: str) -> tuple[str | None, str | None]:
+        keys = list((seen_devices.get(name) or {}).get("keys") or [])
+        return guess_field(keys, TEMPERATURE, name), guess_field(keys, HUMIDITY, name)
+
+    likely = [n for n in seen_devices if n not in current and any(guesses(n))]
+    others = [n for n in seen_devices if n not in current and n not in likely]
+    if not current and not likely and not others:
         if s.mqtt_host or s.simulate:
             st.info(
-                "Nog geen sensoren met temperatuur of luchtvochtigheid gezien. Sensoren melden zich pas als een "
-                "waarde verandert; dat kan een paar minuten duren."
+                "Nog geen sensoren gezien. Sensoren melden zich pas als een waarde verandert; dat kan een paar "
+                "minuten duren."
             )
         return
-    order = [*current, *(n for n in useful if n not in current)]
+    show_all = bool(others) and st.toggle(
+        f"Ook de {len(others)} andere topics tonen",
+        help="Topics zonder veld dat op een temperatuur of luchtvochtigheid lijkt; kies het veld dan zelf.",
+    )
+    order = [*current, *likely, *(others if show_all else [])]
     rows = []
+    fields: set[str] = set()
     for name in order:
-        keys = set((useful.get(name) or {}).get("keys") or [TEMPERATURE, HUMIDITY])
+        keys = list((seen_devices.get(name) or {}).get("keys") or [])
         chosen = current.get(name)
-        seen = (useful.get(name) or {}).get("seen")
-        room = chosen.room if chosen else name
+        temp, hum = (chosen.temperature, chosen.humidity) if chosen else guesses(name)
+        fields |= {*keys, *(k for k in (temp, hum) if k)}
+        seen = (seen_devices.get(name) or {}).get("seen")
+        room = chosen.room if chosen else name.rsplit("/", 1)[-1]
         rows.append(
             {
+                "Bijhouden": chosen is not None,
                 "Apparaat": name,
                 "Naam": room,
                 "Verdieping": layout.place(room).floor,
                 "Groep": layout.place(room).group,
-                "Temperatuur": chosen.temperature if chosen else False,
-                "Luchtvochtigheid": chosen.humidity if chosen else False,
-                "Velden": ", ".join(sorted(k for k in keys if k in (TEMPERATURE, HUMIDITY))),
+                "Temperatuur": temp,
+                "Luchtvochtigheid": hum,
+                "Velden": ", ".join(keys),
                 "Laatst gezien": pd.Timestamp(seen, unit="s", tz="UTC").tz_convert(c.tz()).strftime("%d-%m %H:%M")
                 if isinstance(seen, (int, float))
                 else "",
             }
         )
     st.caption(
-        "Vink aan wat je wilt bijhouden en geef elke sensor een naam, bijvoorbeeld de kamer waar hij hangt. De eerste "
+        "Vink aan wat je wilt bijhouden, geef elke sensor een naam (bijvoorbeeld de kamer waar hij hangt) en kies "
+        "welk veld de temperatuur en welk de luchtvochtigheid is; HeatZIE vult een voorstel in. De eerste "
         "sensor met een temperatuur geldt als hoofdkamer (die staat ook op de pagina Stooklijn). Met een verdieping "
         "en een groep per kamer laat de pagina Huis zien welk deel van het huis kouder of warmer is."
     )
@@ -283,12 +308,23 @@ def sensor_picker(s: Settings) -> None:
         "Verdieping": st.column_config.SelectboxColumn("Verdieping", options=floors),
         "Groep": st.column_config.SelectboxColumn("Groep", options=groups, help="Bijvoorbeeld voor- of achterzijde"),
     }
+    field_options = sorted(fields)
     edited = st.data_editor(
         pd.DataFrame(rows),
         hide_index=True,
         width="stretch",
         disabled=["Apparaat", "Velden", "Laatst gezien"],
-        column_config=place_columns,
+        column_config={
+            "Bijhouden": st.column_config.CheckboxColumn("Bijhouden"),
+            "Apparaat": st.column_config.TextColumn("Apparaat", help="Het topic na het basistopic"),
+            "Temperatuur": st.column_config.SelectboxColumn(
+                "Temperatuur", options=field_options, help="Het veld met de temperatuur; leeg: niet bijhouden"
+            ),
+            "Luchtvochtigheid": st.column_config.SelectboxColumn(
+                "Luchtvochtigheid", options=field_options, help="Het veld met de luchtvochtigheid; leeg: niet bijhouden"
+            ),
+            **place_columns,
+        },
         key="room_sensors",
     )
     st.caption("Kamers zonder sensor, zodat het overzicht van het huis compleet is (optioneel):")
@@ -305,14 +341,17 @@ def sensor_picker(s: Settings) -> None:
     )
     if st.button("Kamersensoren opslaan", type="primary"):
         save_layout(s.data_dir, edited_layout(edited, extra, floors, groups))
-        sensors = [
-            RoomSensor(
-                r["Apparaat"], str(r["Naam"] or r["Apparaat"]), bool(r["Temperatuur"]), bool(r["Luchtvochtigheid"])
-            )
-            for r in edited.to_dict("records")
-            if r["Temperatuur"] or r["Luchtvochtigheid"]
-        ]
-        save_sensors(s, sensors)
+        save_sensors(s, edited_sensors(edited))
+
+
+def edited_sensors(edited: pd.DataFrame) -> list[RoomSensor]:
+    """The ticked rows of the sensor table with at least one field chosen."""
+    out = []
+    for r in edited.to_dict("records"):
+        temp, hum = _text(r.get("Temperatuur")), _text(r.get("Luchtvochtigheid"))
+        if r.get("Bijhouden") and (temp or hum):
+            out.append(RoomSensor(str(r["Apparaat"]), _text(r.get("Naam")) or str(r["Apparaat"]), temp, hum))
+    return out
 
 
 def _text(value: object) -> str | None:
@@ -360,7 +399,7 @@ def edited_layout(
     the lists of floors and groups."""
     places: dict[str, Place] = {}
     for r in sensors.to_dict("records"):
-        if r.get("Temperatuur") or r.get("Luchtvochtigheid"):
+        if r.get("Bijhouden") and (_text(r.get("Temperatuur")) or _text(r.get("Luchtvochtigheid"))):
             name = _text(r.get("Naam")) or str(r["Apparaat"])
             places[name] = Place(_text(r.get("Verdieping")), _text(r.get("Groep")))
     extra_names = []

@@ -95,7 +95,7 @@ class Settings:
     timezone: str = "Europe/Amsterdam"
     sim_history_days: float = 0  # simulator: fill this many days of history on first start
     from_ui: tuple[str, ...] = ()  # keys whose value comes from the settings page
-    # Room sensors via Zigbee2MQTT (optional)
+    # Room sensors via MQTT (optional); base topics separated by commas, empty: every topic
     mqtt_host: str | None = None
     mqtt_port: int = 1883
     mqtt_user: str | None = None
@@ -152,7 +152,10 @@ class Settings:
             mqtt_port=int(num("MQTT_PORT", 1883)),
             mqtt_user=(env.get("MQTT_USER") or "").strip() or None,
             mqtt_password=env.get("MQTT_PASSWORD") or None,
-            mqtt_base_topic=(env.get("MQTT_BASE_TOPIC") or "zigbee2mqtt").strip().strip("/") or "zigbee2mqtt",
+            # Unset: Zigbee2MQTT's default. Set but empty: listen to every topic on the broker.
+            mqtt_base_topic=(
+                "zigbee2mqtt" if env.get("MQTT_BASE_TOPIC") is None else env["MQTT_BASE_TOPIC"].strip().strip("/")
+            ),
             mqtt_max_age_s=num("MQTT_MAX_AGE", 7200),
         )
         if settings.poll_interval < 5:

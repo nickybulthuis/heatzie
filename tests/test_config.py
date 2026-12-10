@@ -5,7 +5,14 @@ from pathlib import Path
 import pytest
 
 from heatzie.collector.service import NOT_CONFIGURED, build
-from heatzie.config import ConfigError, Settings, clear_ui_settings, load_ui_settings, save_ui_settings
+from heatzie.config import (
+    ConfigError,
+    Settings,
+    clear_ui_settings,
+    load_ui_settings,
+    save_ui_settings,
+    update_ui_settings,
+)
 from heatzie.db.store import Store
 
 PROFILE_DIR = Path(__file__).resolve().parents[1] / "profiles"
@@ -127,3 +134,11 @@ def test_settings_forms_keep_each_others_values(tmp_path):
     }
     s = Settings.from_env({"HEATZIE_DATA_DIR": str(tmp_path)})
     assert (s.nibe_host, s.mqtt_host, s.mqtt_base_topic, s.mqtt_port) == ("pump.local", "broker.local", "z2m", 1883)
+
+
+def test_mqtt_base_topic_defaults_to_zigbee2mqtt_and_may_be_empty(tmp_path):
+    base = {"HEATZIE_DATA_DIR": str(tmp_path), "HEATZIE_SIMULATE": "true"}
+    assert Settings.from_env(base).mqtt_base_topic == "zigbee2mqtt"  # unset
+    assert Settings.from_env({**base, "MQTT_BASE_TOPIC": " "}).mqtt_base_topic == ""  # every topic
+    update_ui_settings(tmp_path, {"MQTT_BASE_TOPIC": "zigbee2mqtt, esphome"})
+    assert Settings.from_env(base).mqtt_base_topic == "zigbee2mqtt, esphome"

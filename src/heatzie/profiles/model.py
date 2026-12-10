@@ -7,8 +7,9 @@ it changes (for example ``address`` and ``verified``). ``disabled: true`` drops
 a register from the merged result.
 
 A register is read either over Modbus (``address``, ``function``, ``type``) or
-from a Zigbee2MQTT device (``device``: its friendly name, ``key``: the field in
-its JSON message), for example a room sensor. ``room`` groups sensors by room.
+from an MQTT device (``device``: the topic after the base topic, such as a
+Zigbee2MQTT friendly name; ``key``: the field in its message, ``value`` for a
+bare number), for example a room sensor. ``room`` groups sensors by room.
 """
 
 from __future__ import annotations
@@ -69,7 +70,7 @@ class Register(BaseModel):
     address: int | None = Field(default=None, ge=0, le=65535)
     function: Function | None = None
     type: RegType | None = None
-    # Zigbee2MQTT
+    # MQTT
     device: str | None = None
     key: str | None = None
     room: str | None = None

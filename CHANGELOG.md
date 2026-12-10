@@ -13,8 +13,12 @@ All notable changes to this project are documented here. The format follows
 - Aanvoer en retour page: ΔT with the circulation pump speed.
 - Boiler: a table of every charge, and standing loss told apart from tapping.
 - Energie: kWh and compressor runtime split into heating and hot water.
-- Room sensors from Zigbee2MQTT: temperature and humidity per room, set up on
-  the Instellingen page (`MQTT_*` settings). You list your own floors (top to
+- Room sensors over MQTT: temperature and humidity per room from Zigbee2MQTT,
+  ESPHome, Tasmota, Shelly or any other source, set up on the Instellingen
+  page (`MQTT_*` settings). Several base topics, or none to hear every topic;
+  JSON messages (nested ones flattened to `a.b`) and bare numbers; you pick
+  which field is the temperature and which the humidity, with a guess filled
+  in. You list your own floors (top to
   bottom) and groups (front and back, north and south, a wing, ...), and give
   every room one of each; rooms without a sensor can be added too. The Huis
   page shows outdoor, supply and return at the top, then the house as a grid

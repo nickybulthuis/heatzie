@@ -52,8 +52,9 @@ collector (pymodbus)          ──> SQLite (./data) ──> Streamlit UI
 - **Profiles** (YAML) describe the registers. The UI asks for a *role* such as
   `outdoor_temp` or `degree_minutes`, never for an address, so the same UI works
   for any pump whose profile provides that role.
-- Optionally the collector also listens to **Zigbee2MQTT** for room
-  temperature and humidity sensors (see [Room sensors](#room-sensors-zigbee2mqtt)).
+- Optionally the collector also listens to an **MQTT** broker for room
+  temperature and humidity sensors, such as Zigbee2MQTT, ESPHome or Tasmota
+  (see [Room sensors](#room-sensors-mqtt)).
   It only subscribes; nothing is published. Rooms keep being measured when
   the heat pump cannot be reached.
 - Raw samples are kept for 7 days and then folded into 5-minute averages,
@@ -135,35 +136,54 @@ example in a `.env` file next to `docker-compose.yml` (see `.env.example`):
 | `HEATZIE_RAW_RETENTION_DAYS` | 7 | Days of raw samples to keep. |
 | `HEATZIE_AGG_RETENTION_DAYS` | 730 | Days of 5-minute averages to keep. |
 | `TZ` | `Europe/Amsterdam` | Time zone for days and clock times in the UI. |
-| `MQTT_HOST` | – | MQTT broker that Zigbee2MQTT publishes to, for room sensors (or set it in the UI). Empty: no room sensors. |
+| `MQTT_HOST` | – | MQTT broker your room sensors publish to (or set it in the UI). Empty: no room sensors. |
 | `MQTT_PORT` | 1883 | Broker port. |
 | `MQTT_USER` / `MQTT_PASSWORD` | – | Broker login, if it asks for one. |
-| `MQTT_BASE_TOPIC` | `zigbee2mqtt` | Zigbee2MQTT's `mqtt.base_topic`. |
+| `MQTT_BASE_TOPIC` | `zigbee2mqtt` | Base topics the sensors publish under, separated by commas. Set but empty: every topic on the broker. |
 | `MQTT_MAX_AGE` | 7200 | Seconds after which a sensor's last message counts as missing. |
 
-## Room sensors (Zigbee2MQTT)
+## Room sensors (MQTT)
 
-Temperature and humidity sensors paired with
-[Zigbee2MQTT](https://www.zigbee2mqtt.io/) can be shown per room:
+Temperature and humidity sensors that publish to an MQTT broker can be shown
+per room: [Zigbee2MQTT](https://www.zigbee2mqtt.io/), ESPHome, Tasmota,
+Shelly or anything else. HeatZIE only listens; it never publishes.
 
-1. On **Instellingen → Kamersensoren**, fill in the MQTT broker (the one
-   Zigbee2MQTT publishes to) and save.
+1. On **Instellingen → Kamersensoren**, fill in the MQTT broker and the base
+   topics your sensors publish under, separated by commas (for example
+   `zigbee2mqtt, esphome, tele`; the default is `zigbee2mqtt`; leave it empty
+   to hear every topic on the broker), and save.
 2. Sensors appear in the table below as soon as they report (they send a
-   message when a value changes, so this can take a few minutes). Give each a
-   name (for example the room it is in), tick temperature and/or humidity,
-   choose its floor and group, and save. The floors (top to bottom) and the
-   groups (for example front and back, or north and south) are two lists
-   above the table that you fill in yourself. Rooms without a sensor can be
-   added in the table below it, so the house looks complete.
+   message when a value changes, so this can take a few minutes). Each topic
+   under a base topic is a device, named by the rest of the topic. Tick the
+   ones to record, give each a name (for example the room it is in), check
+   which field holds the temperature and which the humidity (HeatZIE fills in
+   a guess), choose its floor and group, and save. Topics without a field that
+   looks like a temperature or humidity are behind a switch. The floors (top
+   to bottom) and the groups (for example front and back, or north and south)
+   are two lists above the table that you fill in yourself. Rooms without a
+   sensor can be added in the table below it, so the house looks complete.
 3. The choice is written to `profiles/user/zigbee2mqtt.yaml`, and the
    **Huis** page shows the rooms. The first room with a temperature is the
    main room; its temperature is also used on the Stooklijn page. Floors and
    groups are stored in the data directory (`layout.json`).
 
-The file is an ordinary profile with MQTT registers (`device` is the friendly
-name in Zigbee2MQTT, `key` the field in its JSON message, `room` the room), so it
-can also be written by hand; see `profiles/zigbee2mqtt/example_rooms.yaml`. The
-simulator uses that example when no room sensors are configured.
+Messages are read like this:
+
+| Source | Topic | Message | Field |
+|---|---|---|---|
+| Zigbee2MQTT | `zigbee2mqtt/Woonkamer` | `{"temperature": 20.8, "humidity": 54}` | `temperature`, `humidity` |
+| ESPHome | `esphome/sensor/hal_temp/state` | `20.5` | `value` |
+| Tasmota | `tele/kamer/SENSOR` | `{"AM2301": {"Temperature": 20.5}}` | `AM2301.Temperature` |
+
+A temperature and a humidity on separate topics (as ESPHome sends them) are two
+sensors with the same room name. Zigbee2MQTT's own `bridge/` topics, Home
+Assistant discovery topics and `/set`, `/get` and `/availability` topics are
+skipped.
+
+The file is an ordinary profile with MQTT registers (`device` is the topic after
+the base topic, `key` the field, `room` the room), so it can also be written by
+hand; see `profiles/zigbee2mqtt/example_rooms.yaml`. The simulator uses that
+example when no room sensors are configured.
 
 ## Profiles
 
