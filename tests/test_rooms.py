@@ -91,3 +91,58 @@ def test_rooms_yaml_loads_and_reads_back(tmp_path: Path):
         "room_woonkamer_0x00158d0002_temp",
     ]
     assert current_sensors(merged) == sensors
+
+
+def test_any_mqtt_message_becomes_fields():
+    from heatzie.collector.mqtt import base_topics, parse
+
+    assert parse(b'{"temperature": 20.8, "humidity": 54}') == {"temperature": 20.8, "humidity": 54}
+    assert parse(b"20.5") == {"value": 20.5} and parse(b" 20,5 ") == {"value": 20.5}
+    assert parse(b'{"AM2301": {"Temperature": 20.5, "Humidity": 48}}') == {
+        "AM2301.Temperature": 20.5,
+        "AM2301.Humidity": 48,
+    }
+    assert parse(b"online") is None and parse(b"true") is None and parse(b"\xff") is None
+    assert base_topics("zigbee2mqtt, esphome/ ;tele") == ("zigbee2mqtt", "esphome", "tele") and base_topics(" ") == ()
+
+
+def test_devices_under_several_base_topics_or_none():
+    from heatzie.collector.mqtt import DeviceCache
+    from heatzie.profiles.model import Register
+
+    cache = DeviceCache(600, clock=lambda: 100.0)
+    assert cache.handle(("zigbee2mqtt", "esphome"), "zigbee2mqtt/Woonkamer", b'{"temperature": 21}')
+    assert cache.handle(("zigbee2mqtt", "esphome"), "esphome/sensor/hal_temp/state", b"19.5")
+    assert not cache.handle(("zigbee2mqtt", "esphome"), "zigbee2mqtt/bridge/info", b'{"version": 2}')
+    assert not cache.handle(("zigbee2mqtt",), "other/topic", b"1")
+    assert not cache.handle((), "homeassistant/sensor/x/config", b'{"expire_after": 60}')
+    assert cache.handle((), "tele/kamer/SENSOR", b'{"AM2301": {"Temperature": 18.2}}')  # no base: every topic
+    assert set(cache.devices()) == {"Woonkamer", "sensor/hal_temp/state", "tele/kamer/SENSOR"}
+    reg = Register(
+        id="x", name="x", device="sensor/hal_temp/state", key="value", unit="°C", group="rooms", role="room_temp"
+    )
+    assert cache.value(reg) == 19.5
+
+
+def test_the_temperature_and_humidity_fields_are_guessed():
+    from heatzie.profiles.rooms import HUMIDITY, TEMPERATURE, guess_field
+
+    assert guess_field(["battery", "humidity", "temperature"], TEMPERATURE) == "temperature"
+    assert guess_field(["AM2301.Humidity", "AM2301.Temperature", "TempUnit"], TEMPERATURE) == "AM2301.Temperature"
+    assert guess_field(["AM2301.Humidity", "AM2301.Temperature"], HUMIDITY) == "AM2301.Humidity"
+    assert guess_field(["tC", "tF"], TEMPERATURE) == "tC" and guess_field(["rh"], HUMIDITY) == "rh"
+    assert guess_field(["value"], TEMPERATURE, "sensor/hal_temp/state") == "value"
+    assert guess_field(["value"], HUMIDITY, "sensor/hal_temp/state") is None
+    assert guess_field(["battery", "linkquality"], TEMPERATURE) is None
+    assert RoomSensor("d", "r", "AM2301.Temperature", "").humidity is None
+
+
+def test_any_field_can_be_a_room_sensor(tmp_path: Path):
+    sensors = [RoomSensor("tele/kamer/SENSOR", "Kamer", "AM2301.Temperature", "AM2301.Humidity")]
+    path = tmp_path / "rooms.yaml"
+    path.write_text(rooms_yaml(sensors))
+    pump = tmp_path / "pump.yaml"
+    pump.write_text("profile: {id: test/pump, name: pump, driver: modbus_tcp}\nregisters: []\n")
+    merged = merge_profiles([pump, path])
+    assert [r.key for r in merged.registers] == ["AM2301.Temperature", "AM2301.Humidity"]
+    assert current_sensors(merged) == sensors

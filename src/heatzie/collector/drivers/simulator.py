@@ -383,7 +383,7 @@ class SimulatorDriver:
 
 
 class SimulatedRooms:
-    """Room sensors for the simulator, in the shape of the Zigbee2MQTT source.
+    """Room sensors for the simulator, in the shape of the MQTT source.
 
     Answers every MQTT register in the profile from the simulated house: rooms
     follow the supply temperature a little and the time of day, bedrooms are

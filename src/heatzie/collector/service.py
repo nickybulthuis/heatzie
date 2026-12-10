@@ -55,7 +55,7 @@ def load_profile(settings: Settings) -> MergedProfile:
 
 
 def make_rooms(settings: Settings, driver: Driver | None) -> RoomSource | None:
-    """The room sensor source: simulated rooms with the simulator, Zigbee2MQTT when a broker is set."""
+    """The room sensor source: simulated rooms with the simulator, MQTT when a broker is set."""
     if settings.simulate and isinstance(driver, SimulatorDriver):
         return SimulatedRooms(driver)
     if settings.mqtt_host:
@@ -285,7 +285,7 @@ class Collector:
         return saved
 
     def _rooms_meta(self) -> None:
-        """Tell the UI which Zigbee2MQTT devices were seen, so sensors can be picked on the settings page."""
+        """Tell the UI which MQTT devices were seen, so sensors can be picked on the settings page."""
         if self.rooms is not None:
             self.store.set_meta(rooms_status=self.rooms.status(), rooms_devices=self.rooms.devices())
 

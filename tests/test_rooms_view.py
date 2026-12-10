@@ -101,23 +101,25 @@ def test_edited_tables_become_a_layout():
                 "Naam": "Woonkamer",
                 "Verdieping": GROUND,
                 "Groep": BACK,
-                "Temperatuur": True,
-                "Luchtvochtigheid": True,
+                "Bijhouden": True,
+                "Temperatuur": "temperature",
+                "Luchtvochtigheid": "humidity",
             },
             {
                 "Apparaat": "s2",
                 "Naam": "Kast",
                 "Verdieping": GROUND,
                 "Groep": None,
-                "Temperatuur": False,
-                "Luchtvochtigheid": False,
+                "Bijhouden": False,
+                "Temperatuur": "temperature",
+                "Luchtvochtigheid": None,
             },
         ]
     )
     extra = pd.DataFrame([{"Kamer": "Hal", "Verdieping": GROUND, "Groep": FRONT}, {"Kamer": None}])
     layout = edited_layout(sensors, extra)
     assert layout.place("Woonkamer") == Place(GROUND, BACK)
-    assert "Kast" not in layout.places  # records nothing
+    assert "Kast" not in layout.places  # not ticked
     assert layout.extra == ("Hal",) and layout.place("Hal") == Place(GROUND, FRONT)
 
 

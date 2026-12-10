@@ -1,11 +1,20 @@
-"""Room sensors from Zigbee2MQTT: a second source next to the heat pump.
+"""Room sensors over MQTT: a second source next to the heat pump.
 
-Zigbee2MQTT publishes each device's state as JSON on ``<base>/<friendly name>``,
-for example ``zigbee2mqtt/Woonkamer`` with ``{"temperature": 20.8, "humidity": 54}``.
-Sensors push a message when a value changes, so this source subscribes and keeps
-the latest message per device; the collector reads from that cache at each poll,
-just like it reads a Modbus register. A message older than ``max_age_s`` counts as
-missing (the sensor dropped off, or its battery is empty).
+Any MQTT source works. Each topic under one of the base topics is a "device",
+named by the rest of the topic:
+
+- Zigbee2MQTT: ``zigbee2mqtt/Woonkamer`` with ``{"temperature": 20.8, "humidity": 54}``,
+  device ``Woonkamer``, fields ``temperature`` and ``humidity``;
+- a plain number, as ESPHome sends it: ``esphome/sensor/woonkamer_temp/state`` with
+  ``20.5``, device ``sensor/woonkamer_temp/state``, field ``value``;
+- nested JSON, as Tasmota sends it: ``tele/kamer/SENSOR`` with
+  ``{"AM2301": {"Temperature": 20.5}}``, field ``AM2301.Temperature``.
+
+Without a base topic everything on the broker is heard, and a device is named by
+its whole topic. Sensors push a message when a value changes, so this source
+subscribes and keeps the latest message per device; the collector reads from that
+cache at each poll, just like it reads a Modbus register. A message older than
+``max_age_s`` counts as missing (the sensor dropped off, or its battery is empty).
 
 Read-only: nothing is ever published.
 """
@@ -23,8 +32,46 @@ from heatzie.profiles.model import Register
 
 log = logging.getLogger(__name__)
 
-# Topics under the base topic that are not device states.
+# Topics that are not sensor states: commands, availability, Zigbee2MQTT's own bridge topics, Home Assistant
+# discovery and the broker's own statistics.
 _SKIP_SUFFIXES = ("/set", "/get", "/availability")
+_SKIP_PREFIXES = ("bridge/", "zigbee2mqtt/bridge/", "homeassistant/", "$SYS/")
+VALUE = "value"  # the field of a message that is just a number
+
+
+def base_topics(text: str) -> tuple[str, ...]:
+    """'zigbee2mqtt, esphome/' -> ('zigbee2mqtt', 'esphome'); empty: listen to everything."""
+    return tuple(dict.fromkeys(t.strip().strip("/") for t in text.replace(";", ",").split(",") if t.strip("/ ")))
+
+
+def flatten(data: dict[str, Any], prefix: str = "") -> dict[str, Any]:
+    """Nested JSON objects as dotted fields: {"AM2301": {"Temperature": 20}} -> {"AM2301.Temperature": 20}."""
+    out: dict[str, Any] = {}
+    for key, value in data.items():
+        name = f"{prefix}{key}"
+        if isinstance(value, dict):
+            out.update(flatten(value, f"{name}."))
+        else:
+            out[name] = value
+    return out
+
+
+def parse(payload: bytes) -> dict[str, Any] | None:
+    """A message as fields: a JSON object (flattened), or a bare number as the field ``value``."""
+    try:
+        text = payload.decode("utf-8").strip()
+    except UnicodeDecodeError:
+        return None
+    try:
+        data = json.loads(text)
+    except ValueError:
+        try:
+            return {VALUE: float(text.replace(",", "."))}
+        except ValueError:
+            return None
+    if isinstance(data, dict):
+        return flatten(data)
+    return {VALUE: data} if number(data) is not None and not isinstance(data, bool) else None
 
 
 class RoomSource(Protocol):
@@ -63,19 +110,21 @@ class DeviceCache:
         self._lock = threading.Lock()
         self._latest: dict[str, tuple[dict[str, Any], float]] = {}
 
-    def handle(self, base: str, topic: str, payload: bytes) -> bool:
-        """Store a message if it is a device state; returns whether it was kept."""
-        prefix = base.rstrip("/") + "/"
-        if not topic.startswith(prefix):
+    def handle(self, bases: str | tuple[str, ...], topic: str, payload: bytes) -> bool:
+        """Store a message if it is a sensor state; returns whether it was kept. The device is the topic after the
+        base topic it falls under, or the whole topic without base topics."""
+        bases = base_topics(bases) if isinstance(bases, str) else bases
+        name = topic if not bases else None
+        for base in bases:
+            if topic.startswith(base + "/"):
+                name = topic[len(base) + 1 :]
+                break
+        if not name or name.startswith(_SKIP_PREFIXES) or topic.startswith(_SKIP_PREFIXES[1:]):
             return False
-        name = topic[len(prefix) :]
-        if not name or name.startswith("bridge/") or name.endswith(_SKIP_SUFFIXES):
+        if name.endswith(_SKIP_SUFFIXES):
             return False
-        try:
-            data = json.loads(payload)
-        except (ValueError, UnicodeDecodeError):
-            return False
-        if not isinstance(data, dict):
+        data = parse(payload)
+        if not data:
             return False
         with self._lock:
             # Zigbee2MQTT may send partial updates: keep fields from earlier messages.
@@ -103,9 +152,9 @@ class DeviceCache:
 
 
 class MqttSource:
-    """Subscribes to a Zigbee2MQTT broker in a background thread (paho-mqtt)."""
+    """Subscribes to an MQTT broker in a background thread (paho-mqtt), under the base topics or to everything."""
 
-    name = "zigbee2mqtt"
+    name = "mqtt"
 
     def __init__(
         self,
@@ -118,7 +167,7 @@ class MqttSource:
     ):
         import paho.mqtt.client as mqtt  # imported here so the rest works without a broker
 
-        self.host, self.port, self.base = host, port, base_topic.strip("/") or "zigbee2mqtt"
+        self.host, self.port, self.bases = host, port, base_topics(base_topic)
         self.cache = DeviceCache(max_age_s)
         self._state = "verbinden"
         self._client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="", clean_session=True)
@@ -150,14 +199,16 @@ class MqttSource:
             log.warning("mqtt %s:%s refused the connection: %s", self.host, self.port, reason_code)
             return
         self._state = "verbonden"
-        client.subscribe(f"{self.base}/#")
-        log.info("mqtt: connected to %s:%s, listening to %s/#", self.host, self.port, self.base)
+        topics = [f"{b}/#" for b in self.bases] or ["#"]
+        for topic in topics:
+            client.subscribe(topic)
+        log.info("mqtt: connected to %s:%s, listening to %s", self.host, self.port, ", ".join(topics))
 
     def _on_disconnect(self, _client, _userdata, _flags, reason_code, _properties) -> None:
         self._state = f"verbinding verbroken: {reason_code}"
 
     def _on_message(self, _client, _userdata, message) -> None:
-        self.cache.handle(self.base, message.topic, message.payload)
+        self.cache.handle(self.bases, message.topic, message.payload)
 
     def value(self, reg: Register) -> float | None:
         return self.cache.value(reg)

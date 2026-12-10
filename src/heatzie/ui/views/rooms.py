@@ -1,6 +1,6 @@
 """Huis: temperature and humidity per room, where in the house it is warmer or colder, and over time.
 
-Room sensors come from Zigbee2MQTT (role ``room_temp`` and ``room_humidity``,
+Room sensors come from MQTT (role ``room_temp`` and ``room_humidity``,
 grouped by ``room``; chosen on Instellingen, where each room also gets a floor
 and a side, see ``heatzie.layout``). At the top what the heat pump delivers
 (outdoor, supply and return); then the house as a grid, floors as rows and
@@ -319,7 +319,7 @@ def render() -> None:
         from heatzie.ui.pages import SETTINGS  # late: pages imports the views
 
         st.info(
-            "Nog geen kamersensoren. Stel op de pagina Instellingen de MQTT-broker van Zigbee2MQTT in en kies welke "
+            "Nog geen kamersensoren. Stel op de pagina Instellingen de MQTT-broker in en kies welke "
             "sensoren je wilt bijhouden."
         )
         st.page_link(SETTINGS, label="Naar Instellingen", icon=":material/arrow_forward:")
