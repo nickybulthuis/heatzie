@@ -13,7 +13,7 @@ NOW = 1_000_000
 
 
 class _Store:
-    def series(self, ids, since):
+    def series(self, ids, since, until=None, step=None):
         return []
 
 
@@ -186,3 +186,10 @@ def test_room_sensors_added_after_the_last_probe_are_shown():
     assert room not in rejected.regs_usable()
     other_pump = next(r for r in profile.registers if not r.is_mqtt and r.id != pump.id)
     assert other_pump not in d.regs_usable()  # Modbus registers still follow the probe
+
+
+def test_chart_step_keeps_long_periods_to_about_2000_points():
+    from heatzie.ui.views.rooms import chart_step
+
+    assert chart_step(NOW - 3600, now=NOW) == 60  # at least a minute
+    assert chart_step(NOW - 30 * 86400, now=NOW) == 30 * 86400 // 2000

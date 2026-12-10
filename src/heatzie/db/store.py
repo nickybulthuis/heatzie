@@ -263,10 +263,21 @@ class Store:
         with self._connect() as con:
             return con.execute("SELECT MIN(ts) FROM samples").fetchone()[0]
 
-    def series(self, ids: list[str], since: int, until: int | None = None) -> list[tuple[int, str, float | None]]:
-        """Samples for ``ids`` between ``since`` and ``until``: aggregates where raw data is gone."""
+    def series(
+        self, ids: list[str], since: int, until: int | None = None, step: int | None = None
+    ) -> list[tuple[int, str, float | None]]:
+        """Samples for ``ids`` between ``since`` and ``until``: aggregates where raw data is gone.
+
+        With ``step`` (seconds) the raw samples are averaged per step in the database, so a long period costs
+        one row per step instead of every sample; empty samples are left out then."""
         if not ids:
             return []
+        raw = (
+            f"SELECT (ts / {int(step)}) * {int(step)} AS ts, id, AVG(value) FROM samples "
+            f"WHERE id IN ({{marks}}) AND ts >= ? AND ts < ? AND value IS NOT NULL GROUP BY 1, id"
+            if step and step > 1
+            else "SELECT ts, id, value FROM samples WHERE id IN ({marks}) AND ts >= ? AND ts < ?"
+        )
         until = until if until is not None else int(time.time()) + 1
         marks = ",".join("?" * len(ids))
         with self._connect() as con:
@@ -274,8 +285,7 @@ class Store:
             agg_until = min(until, oldest_raw) if oldest_raw is not None else until
             rows = con.execute(
                 f"SELECT ts, id, avg FROM samples_5m WHERE id IN ({marks}) AND ts >= ? AND ts < ? "
-                f"UNION ALL "
-                f"SELECT ts, id, value FROM samples WHERE id IN ({marks}) AND ts >= ? AND ts < ? "
+                f"UNION ALL {raw.format(marks=marks)} "
                 f"ORDER BY ts",
                 [*ids, since, agg_until, *ids, since, until],
             ).fetchall()

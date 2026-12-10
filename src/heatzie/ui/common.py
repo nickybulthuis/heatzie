@@ -157,11 +157,12 @@ class Data:
         """Time and value of the latest sample of one register."""
         return self.latest_values.get(reg.id, (None, None))
 
-    def reg_series(self, regs: dict[str, Register], since: int) -> pd.DataFrame:
-        """Like ``series``, for registers chosen by the caller; columns are the keys of ``regs``."""
+    def reg_series(self, regs: dict[str, Register], since: int, step: int | None = None) -> pd.DataFrame:
+        """Like ``series``, for registers chosen by the caller; columns are the keys of ``regs``. With ``step``
+        (seconds) the database averages the samples per step first (see ``Store.series``)."""
         if not regs:
             return pd.DataFrame()
-        rows = self.store.series([r.id for r in regs.values()], since)
+        rows = self.store.series([r.id for r in regs.values()], since, step=step)
         if not rows:
             return pd.DataFrame(columns=list(regs), index=pd.DatetimeIndex([], tz=tz()), dtype=float)
         df = pd.DataFrame(rows, columns=["ts", "id", "value"]).pivot_table(

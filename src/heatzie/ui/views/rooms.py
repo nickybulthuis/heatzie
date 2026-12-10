@@ -101,7 +101,7 @@ def rooms_now(data: c.Data, max_age_s: float, now: float | None = None, layout: 
     now = time.time() if now is None else now
     rooms = data.rooms()
     temps = {name: regs["temp"] for name, regs in rooms.items() if "temp" in regs}
-    hour = data.reg_series(temps, int(now - 3900)) if temps else pd.DataFrame()
+    hour = data.reg_series(temps, int(now - 3900), step=60) if temps else pd.DataFrame()
     out = []
     for name, regs in rooms.items():
         t_reg, h_reg = regs.get("temp"), regs.get("humidity")
@@ -373,8 +373,9 @@ def history(since: int) -> None:
     temps = {name: regs["temp"] for name, regs in rooms.items() if "temp" in regs}
     hums = {name: regs["humidity"] for name, regs in rooms.items() if "humidity" in regs}
     colors = {name: ROOM_COLORS[i % len(ROOM_COLORS)] for i, name in enumerate(rooms)}
-    temp_df = a.thin(data.reg_series(temps, since))
-    hum_df = a.thin(data.reg_series(hums, since))
+    step = chart_step(since)
+    temp_df = a.thin(data.reg_series(temps, since, step))
+    hum_df = a.thin(data.reg_series(hums, since, step))
     if temp_df.empty and hum_df.empty:
         st.info("Nog geen metingen in deze periode.")
         return
@@ -385,7 +386,15 @@ def history(since: int) -> None:
         temperature_chart(data, temp_df, colors, since)
     if not hum_df.empty:
         humidity_chart(hum_df, colors)
-    summary(temps, hums, data, since)
+    summary(temps, hums, data, temp_df, hum_df)
+
+
+def chart_step(since: int, now: float | None = None, max_points: int = 2000) -> int:
+    """Seconds per point for the room charts: about ``max_points`` points over the period, at least a minute.
+
+    The database averages per step, so a period with very many samples stays fast to load."""
+    now = time.time() if now is None else now
+    return max(60, int((now - since) / max_points))
 
 
 def floor_series(temp_df: pd.DataFrame, layout: Layout) -> pd.DataFrame:
@@ -474,10 +483,11 @@ def humidity_chart(df: pd.DataFrame, colors: dict[str, str]) -> None:
     )
 
 
-def summary(temps: dict[str, Register], hums: dict[str, Register], data: c.Data, since: int) -> None:
+def summary(
+    temps: dict[str, Register], hums: dict[str, Register], data: c.Data, temp_df: pd.DataFrame, hum_df: pd.DataFrame
+) -> None:
+    """Mean, minimum and maximum per room over the period, from the series the charts show."""
     rows = []
-    temp_df = data.reg_series(temps, since)
-    hum_df = data.reg_series(hums, since)
     for name in dict.fromkeys([*temps, *hums]):
         row: dict[str, object] = {"Kamer": name}
         if name in temp_df:
