@@ -24,7 +24,7 @@ from heatzie.collector.drivers.base import Driver, DriverError
 from heatzie.collector.drivers.modbus_tcp import ModbusTcpDriver
 from heatzie.collector.drivers.simulator import SimulatedRooms, SimulatorDriver
 from heatzie.collector.mqtt import MqttSource, RoomSource
-from heatzie.collector.probe import ERROR, FOUND, MISSING, probe, read_register
+from heatzie.collector.probe import ERROR, FOUND, MISSING, NOT_FOUND, probe, read_register
 from heatzie.config import Settings
 from heatzie.db.store import Store
 from heatzie.profiles.model import MergedProfile, Register, load_profiles
@@ -44,6 +44,47 @@ def is_state(reg: Register) -> bool:
 REPROBE_AFTER_FAILED_POLLS = 10
 EXAMPLE_ROOMS = "zigbee2mqtt/example_rooms"  # room sensors for the simulator when none are configured
 NOT_CONFIGURED = "not configured"
+SUMMARY_EVERY_S = 300  # how often the log gets a line with the main values
+# Roles in that line, in this order; whatever the profile does not have is left out.
+SUMMARY_ROLES = (
+    "priority",
+    "compressor_hz",
+    "degree_minutes",
+    "outdoor_temp",
+    "supply_temp",
+    "supply_target",
+    "return_temp",
+    "dhw_top",
+    "sg_ready_state",
+    "aux_heater",
+    "alarm",
+)
+
+
+def show(reg: Register, value: float | None) -> str:
+    """A value for the log: the enum label, or the number with its unit; '-' when missing."""
+    if value is None:
+        return "-"
+    if reg.enum is not None:
+        return reg.enum.get(int(value), f"onbekend ({value:g})")
+    return f"{value:g}{' ' + reg.unit if reg.unit else ''}"
+
+
+def describe(settings: Settings, driver: Driver | None, rooms: RoomSource | None) -> str:
+    """Where the collector reads from, for the log; never the password."""
+    if driver is None:
+        pump = NOT_CONFIGURED
+    elif settings.simulate:
+        pump = "simulator"
+    else:
+        pump = f"modbus {settings.nibe_host}"
+    if rooms is None:
+        room_text = "none"
+    elif settings.mqtt_host and not settings.simulate:
+        room_text = f"mqtt {settings.mqtt_host}:{settings.mqtt_port}"
+    else:
+        room_text = getattr(rooms, "name", "?")
+    return f"heat pump: {pump}; room sensors: {room_text}"
 
 
 def load_profile(settings: Settings) -> MergedProfile:
@@ -108,6 +149,7 @@ class Collector:
         self._stop = threading.Event()
         self._last_downsample = 0.0
         self._failed_polls = 0
+        self._last_summary = 0.0
         self._last_state: dict[str, float | None] = store.last_changes()
         self._last_probe = 0.0
         saved = store.meta().get("settings_saved_at")
@@ -126,7 +168,31 @@ class Collector:
         keep = {r.id for r in rows if r.status in (FOUND, MISSING, ERROR)}
         self.active = [r for r in self.profile.registers if r.id in keep]
         found = sum(r.status == FOUND for r in rows)
-        log.info("probe: %d of %d registers found", found, len(rows))
+        by_status = {s: [r for r in rows if r.status == s] for s in (FOUND, MISSING, NOT_FOUND, ERROR)}
+        log.info(
+            "probe: %d of %d registers found, %d without sensor, %d not on this device, %d errors",
+            found,
+            len(rows),
+            len(by_status[MISSING]),
+            len(by_status[NOT_FOUND]),
+            len(by_status[ERROR]),
+        )
+        if by_status[NOT_FOUND]:
+            log.info("probe: not on this device: %s", ", ".join(r.id for r in by_status[NOT_FOUND]))
+        if by_status[MISSING]:
+            log.info("probe: answered without a value (no sensor): %s", ", ".join(r.id for r in by_status[MISSING]))
+        if by_status[ERROR]:
+            first = by_status[ERROR][0]
+            log.warning(
+                "probe: %d registers gave an error, for example %s: %s",
+                len(by_status[ERROR]),
+                first.id,
+                first.error,
+            )
+        for r in rows:
+            log.debug(
+                "probe: %-8s %-32s %s %s", r.status, r.id, "-" if r.value is None else f"{r.value:g}", r.error or ""
+            )
         self._last_probe = time.time()
         self.store.set_meta(probe_at=int(self._last_probe), probe_found=found, probe_total=len(rows))
 
@@ -191,7 +257,7 @@ class Collector:
             poll_interval=settings.poll_interval,
             status=NOT_CONFIGURED if self.driver is None else "connecting",
         )
-        log.info("settings applied: %s", self.driver.name if self.driver else NOT_CONFIGURED)
+        log.info("settings applied: %s", describe(settings, self.driver, self.rooms))
 
     def _pause(self, seconds: float) -> None:
         """Wait, but wake up early when stopped or when the UI asks for something."""
@@ -217,6 +283,7 @@ class Collector:
 
     def poll_once(self, ts: int | None = None) -> int:
         ts = int(time.time()) if ts is None else ts
+        started = time.monotonic()
         values: list[tuple[str, float | None]] = []
         errors = 0
         for reg in self.active:
@@ -232,10 +299,31 @@ class Collector:
             changed = [(rid, v) for rid, v in values if rid in states and self._last_state.get(rid, object()) != v]
             if changed:
                 self.store.insert_changes(ts, changed)
+                by_id = {r.id: r for r in self.active}
+                for rid, value in changed:
+                    if rid not in self._last_state:
+                        continue  # the first value seen is no change; the summary line shows it
+                    before = self._last_state[rid]
+                    log.info("change: %s %s -> %s", by_id[rid].name, show(by_id[rid], before), show(by_id[rid], value))
                 self._last_state.update(changed)
         self._rooms_meta()
         ok = bool(values) or not self.active
+        log.debug(
+            "poll: %d values, %d errors of %d registers in %.1f s",
+            len(values),
+            errors,
+            len(self.active),
+            time.monotonic() - started,
+        )
+        if ok and self._failed_polls:
+            log.info("poll: the heat pump answers again, after %d failed polls", self._failed_polls)
+        elif not ok and not self._failed_polls:
+            log.warning("poll: no values from the heat pump (%d errors); retrying", errors)
+        if ok and errors:
+            log.debug("poll: %d of %d registers failed", errors, len(self.active))
         self._failed_polls = 0 if ok else self._failed_polls + 1
+        if ok and values:
+            self._summary(dict(values), ts)
         self.store.set_meta(
             last_poll=ts,
             last_poll_values=len(values),
@@ -284,6 +372,25 @@ class Collector:
             saved += self.store.save_events(kind, ev.to_rows(found))
         return saved
 
+    def _summary(self, values: dict[str, float | None], ts: float) -> None:
+        """Every SUMMARY_EVERY_S, one log line with the main values, so the log shows what the pump is doing."""
+        if ts - self._last_summary < SUMMARY_EVERY_S:
+            return
+        self._last_summary = ts
+        by_role = {}
+        for reg in self.active:
+            if reg.role in SUMMARY_ROLES and reg.role not in by_role and reg.id in values:
+                by_role[reg.role] = reg
+        parts = [f"{r} {show(by_role[r], values[by_role[r].id])}" for r in SUMMARY_ROLES if r in by_role]
+        rooms = [
+            f"{reg.room or reg.device} {show(reg, values.get(reg.id))}"
+            for reg in self.active
+            if reg.role == "room_temp" and reg.id in values
+        ]
+        log.info("now: %s", ", ".join(parts) or "no main values in this profile")
+        if rooms:
+            log.info("rooms: %s", ", ".join(rooms))
+
     def _rooms_meta(self) -> None:
         """Tell the UI which MQTT devices were seen, so sensors can be picked on the settings page."""
         if self.rooms is not None:
@@ -304,6 +411,7 @@ class Collector:
             _, decoded = read_register(None, self.profile, reg, self.rooms)
             values.append((reg.id, decoded.value))
         self.store.insert_samples(ts, values)
+        log.debug("rooms: %d of %d sensor values", sum(v is not None for _, v in values), len(values))
         self._rooms_meta()
         return len(values)
 
@@ -318,6 +426,14 @@ class Collector:
                 log.info("downsampled %d raw samples, pruned %d aggregates", folded, pruned)
 
     def run(self) -> None:
+        log.info(
+            "collector started: %s; profiles %s (%d registers, %d room sensors); poll every %g s",
+            describe(self.settings, self.driver, self.rooms),
+            " + ".join(self.profile.profile_ids),
+            len(self.profile.registers),
+            len(self.profile.mqtt_registers),
+            self.settings.poll_interval,
+        )
         if self.rooms is not None:
             self.rooms.connect()
         self.store.set_meta(
@@ -334,6 +450,8 @@ class Collector:
                     self.apply_settings()
                     backoff = 5.0
                 if self.driver is None:
+                    if self.store.meta().get("status") != NOT_CONFIGURED:
+                        log.info("no heat pump set: waiting for NIBE_HOST or the Instellingen page")
                     self.store.set_meta(status=NOT_CONFIGURED)
                     self.poll_rooms()
                     self._pause(self.settings.poll_interval)
@@ -360,6 +478,7 @@ class Collector:
             self.driver.close()
         if self.rooms is not None:
             self.rooms.close()
+        log.info("collector stopped")
 
     def _recover(self, exc: Exception, backoff: float) -> None:
         """Report the error, drop the connection and wait before the next attempt."""
@@ -383,12 +502,19 @@ def backfill_simulation(settings: Settings, days: float, step_s: float = 60.0, e
     clock_t = [end - days * 86400]
     driver = SimulatorDriver(profile, clock=lambda: clock_t[0])
     collector = Collector(settings, profile, store, driver, rooms=SimulatedRooms(driver))
-    collector.run_probe()
-    polls = 0
-    while clock_t[0] < end:
-        collector.poll_once(ts=int(clock_t[0]))
-        clock_t[0] += step_s
-        polls += 1
+    # Days of history in seconds: a summary every five simulated minutes would flood the log.
+    level = log.level
+    log.setLevel(logging.WARNING)
+    try:
+        collector.run_probe()
+        polls = 0
+        while clock_t[0] < end:
+            collector.poll_once(ts=int(clock_t[0]))
+            clock_t[0] += step_s
+            polls += 1
+    finally:
+        log.setLevel(level)
+    log.info("simulated history: %d polls over %g days", polls, days)
     collector.record_events()
     store.downsample(int(end), settings.raw_retention_days, settings.agg_retention_days)
     return polls

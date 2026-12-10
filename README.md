@@ -141,6 +141,18 @@ example in a `.env` file next to `docker-compose.yml` (see `.env.example`):
 | `MQTT_USER` / `MQTT_PASSWORD` | – | Broker login, if it asks for one. |
 | `MQTT_BASE_TOPIC` | `zigbee2mqtt` | Base topics the sensors publish under, separated by commas. Set but empty: every topic on the broker. |
 | `MQTT_MAX_AGE` | 7200 | Seconds after which a sensor's last message counts as missing. |
+| `HEATZIE_LOG_LEVEL` | `info` | `debug`, `info`, `warning` or `error`; see below. |
+
+### Logs
+
+`docker compose logs -f heatzie` shows what the collector is doing. At `info`
+it logs connecting to the heat pump and the broker, the probe result (which
+registers answer, which are not on your device), every change of a state
+(priority, SG Ready, defrost, ...), every new MQTT device and a sensor that
+falls silent or comes back, and every five minutes one line with the main
+values and the room temperatures. At `debug` it adds every Modbus read, every
+MQTT message (and why one is ignored) and every poll. Passwords are never
+logged.
 
 ## Room sensors (MQTT)
 
