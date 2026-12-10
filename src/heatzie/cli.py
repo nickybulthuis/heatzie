@@ -122,9 +122,13 @@ def cmd_run(settings: Settings, args: argparse.Namespace) -> int:
     collector = subprocess.Popen([sys.executable, "-m", "heatzie", "collect"])
     ui = subprocess.Popen(_streamlit_cmd(args.port))
 
+    stopping: set[int] = set()  # children we sent SIGTERM; each gets it once
+
     def shutdown(*_: object) -> None:
+        # A second SIGTERM while Streamlit is already shutting down kills it outright (exit -15), so never repeat it.
         for proc in (ui, collector):
-            if proc.poll() is None:
+            if proc.pid not in stopping and proc.poll() is None:
+                stopping.add(proc.pid)
                 proc.terminate()
 
     signal.signal(signal.SIGTERM, shutdown)
@@ -137,13 +141,18 @@ def cmd_run(settings: Settings, args: argparse.Namespace) -> int:
         shutdown()
         for proc in (ui, collector):
             proc.wait(timeout=10)
-    return exit_code({"collector": collector.returncode, "ui": ui.returncode})
+    stopped = {name for name, proc in (("collector", collector), ("ui", ui)) if proc.pid in stopping}
+    return exit_code({"collector": collector.returncode, "ui": ui.returncode}, stopped)
 
 
-def exit_code(returncodes: dict[str, int | None]) -> int:
+def exit_code(returncodes: dict[str, int | None], stopped: set[str] | frozenset[str] = frozenset()) -> int:
     """The first non-zero child exit code, after reporting every child that did not exit cleanly.
 
-    A negative code means the child was killed by that signal number."""
+    A negative code means the child was killed by that signal number. A child in ``stopped`` was sent SIGTERM by
+    us, so ending on that signal is a clean stop, not a failure."""
+    returncodes = {
+        name: 0 if name in stopped and code == -signal.SIGTERM else code for name, code in returncodes.items()
+    }
     for name, code in returncodes.items():
         if code:
             print(f"heatzie: {name} exited with code {code}", file=sys.stderr, flush=True)
