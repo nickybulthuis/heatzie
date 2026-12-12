@@ -339,13 +339,13 @@ def pump_strip(data: c.Data, max_age_s: float, now: float | None = None) -> list
 def render() -> None:
     st.header("Huis")
     if not c.Data.load().rooms():
-        from heatzie.ui.pages import SETTINGS  # late: pages imports the views
+        from heatzie.ui.pages import link  # late: pages imports the views
 
         st.info(
             "Nog geen kamersensoren. Stel op de pagina Instellingen de MQTT-broker in en kies welke "
             "sensoren je wilt bijhouden."
         )
-        st.page_link(SETTINGS, label="Naar Instellingen", icon=":material/arrow_forward:")
+        link("instellingen", "Naar Instellingen", ":material/arrow_forward:")
         return
     live()
     curve_check()
@@ -401,7 +401,7 @@ def curve_check() -> None:
     temperature: indoors following the weather means the curve is too flat or too steep, a level line away from
     the wanted temperature means the shift is off. The pump regulates on outdoor temperature only, so this is the
     feedback it does not have itself."""
-    from heatzie.ui.pages import CURVE  # late: pages imports the views
+    from heatzie.ui.pages import link  # late: pages imports the views
 
     st.subheader("Past de stooklijn bij het huis?")
     data = c.Data.load()
@@ -441,7 +441,7 @@ def curve_check() -> None:
         "thermostaatkranen beïnvloeden dit ook: lees het als een richting, niet als een meting. Verander één ding "
         "tegelijk en kijk een week later opnieuw."
     )
-    st.page_link(CURVE, label="Naar de stooklijn van de pomp", icon=":material/arrow_forward:")
+    link("stooklijn", "Naar de stooklijn van de pomp", ":material/arrow_forward:")
 
 
 @st.cache_data(ttl=900, show_spinner="Stookdagen berekenen…")

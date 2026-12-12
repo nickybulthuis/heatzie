@@ -58,11 +58,11 @@ def curve_changes(data: c.Data, since: int) -> None:
     changes = data.setting_changes(since, SETTINGS)
     if changes.empty:
         return
-    from heatzie.ui.pages import CHANGES  # late: pages imports the views
+    from heatzie.ui.pages import link  # late: pages imports the views
 
     listed = "; ".join(f"{t:%d-%m} {text}" for t, text in changes[["time", "text"]].itertuples(index=False))
     st.caption(f"In deze periode gewijzigd: {listed}. De grafiek toont oude en nieuwe instelling door elkaar.")
-    st.page_link(CHANGES, label="Voor en na vergelijken", icon=":material/history:")
+    link("wijzigingen", "Voor en na vergelijken", ":material/history:")
 
 
 def settings_tiles(data: c.Data) -> None:

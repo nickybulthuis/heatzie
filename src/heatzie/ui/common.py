@@ -332,9 +332,9 @@ def collector_status() -> bool:
     meta = store().meta()
     if meta.get("status") == "not configured" or not settings().configured:
         st.warning("Er is nog geen warmtepomp ingesteld.", icon=":material/settings:")
-        from heatzie.ui.pages import SETTINGS  # late: pages imports the views, which import this module
+        from heatzie.ui.pages import link  # late: pages imports the views, which import this module
 
-        st.page_link(SETTINGS, label="Verbinding instellen", icon=":material/arrow_forward:")
+        link("instellingen", "Verbinding instellen", ":material/arrow_forward:")
         return False
     last = meta.get("last_poll")
     if not isinstance(last, (int, float)):
