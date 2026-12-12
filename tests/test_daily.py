@@ -84,3 +84,19 @@ def test_collector_stores_finished_days_and_keeps_exact_values(tmp_path):
     collector.record_daily(end)
     again = daily.from_rows(store.daily("2026-01-01"), TZ)
     assert again.loc[ts("2026-12-03"), "kwh"] == 999.0
+
+
+def test_summarize_counts_short_runs_step_hours_and_heating_supply():
+    idx = pd.date_range(ts("2026-12-01 00:00"), ts("2026-12-01 23:59"), freq="60s")
+    hz = pd.Series(0.0, index=idx)
+    hz[(idx.hour == 2) & (idx.minute < 5)] = 30.0  # a five-minute run
+    hz[(idx.hour >= 4) & (idx.hour < 6)] = 50.0  # a two-hour run, hot water from 5:00
+    supply = pd.Series(30.0, index=idx).where(idx.hour != 5, 55.0)
+    df = pd.DataFrame({"compressor_hz": hz, "supply_temp": supply})
+    prio = pd.Series([0.0, 20.0, 0.0], index=[ts("2026-11-30 12:00"), ts("2026-12-01 05:00"), ts("2026-12-01 06:00")])
+    aux = pd.Series([0.0, 2.0, 0.0], index=[ts("2026-11-30 12:00"), ts("2026-12-01 04:00"), ts("2026-12-01 04:30")])
+    out = daily.summarize(df, {"priority": prio, "aux_heater": aux}, ts("2026-12-01"), ts("2026-12-02"), 600)
+    row = out.iloc[0]
+    assert row["runs"] == 2 and row["short_runs"] == 1
+    assert row["aux_h"] == pytest.approx(0.5) and row["aux_step_h"] == pytest.approx(1.0)
+    assert row["supply_heating_mean"] == pytest.approx(30.0)  # the hot water hour does not count

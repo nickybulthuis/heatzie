@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Overzicht page: the main efficiency indicators of the last week or month
+  against the period before: kWh for heating per degree day, compressor hours
+  per degree day, lift (supply minus outdoor while heating), share of hot
+  water, share of additional heat (estimated in kWh when the power per step
+  is set), short runs, starts per running hour and defrost time; and per
+  week kWh per degree day with the lift. Indicators, not a COP.
+- Energie: an energy signature line through the heating days, with how much
+  more each degree colder costs and what is left at the heating limit.
+- Graadminuten: hours past the compressor and additional heat thresholds per
+  day, and how the degree minutes spread.
+- Boiler: standing loss in W and heat lost and tapped in kWh, once the
+  cylinder content is set; charges for the periodic increase (legionella)
+  are recognised, not counting charges raised by SG Ready.
+- Instellingen: an Installatie section for the cylinder content, the power
+  per additional heat step and the degree day base
+  (`HEATZIE_DHW_VOLUME`, `HEATZIE_AUX_STEP_KW`, `HEATZIE_DEGREE_DAY_BASE`).
+- Day summaries also hold additional heat step-hours, compressor runs and
+  short runs, defrost time and the supply while heating.
 - Wijzigingen page: every change of a pump setting with when, what it was
   and what it became, each changed setting as a line over time, and a
   comparison of the days before a change with the days after it (kWh and

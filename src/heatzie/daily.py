@@ -18,7 +18,7 @@ from heatzie import events as ev
 
 # Raise when a key is added or computed differently: the collector then summarises every day again. Days whose
 # raw samples are gone keep the values they had and only get the keys they lacked (aggregates are coarser).
-VERSION = 1
+VERSION = 2
 
 # Sampled roles and logged states a summary uses; each is optional.
 SAMPLED = (
@@ -39,18 +39,35 @@ KEYS: dict[str, str] = {
     "compressor_h": "Compressor (uur)",
     "compressor_dhw_h": "Compressor warm water (uur)",
     "aux_h": "Bijverwarming (uur)",
+    "aux_step_h": "Bijverwarming (trap-uren)",
     "starts": "Compressorstarts",
+    "runs": "Compressorruns",
+    "short_runs": "Korte runs (< 10 min)",
     "dhw_charges": "Warmwaterladingen",
     "defrosts": "Ontdooiingen",
+    "defrost_h": "Ontdooien (uur)",
     "outdoor_mean": "Buiten gemiddeld (°C)",
     "outdoor_min": "Buiten min (°C)",
     "outdoor_max": "Buiten max (°C)",
     "supply_mean": "Aanvoer gemiddeld (°C)",
+    "supply_heating_mean": "Aanvoer tijdens verwarmen (°C)",
     "return_mean": "Retour gemiddeld (°C)",
     "coverage": "Dekking (0-1)",
 }
 # Durations and counts are 0 on a day with data but nothing running; means stay empty without data.
-ZERO_WHEN_IDLE = ("kwh_dhw", "compressor_h", "compressor_dhw_h", "aux_h", "dhw_charges", "defrosts")
+ZERO_WHEN_IDLE = (
+    "kwh_dhw",
+    "compressor_h",
+    "compressor_dhw_h",
+    "aux_h",
+    "aux_step_h",
+    "runs",
+    "short_runs",
+    "dhw_charges",
+    "defrosts",
+    "defrost_h",
+)
+SHORT_RUN_MIN = 10.0  # a compressor run shorter than this counts as short cycling
 
 COMPLETE = 0.9  # a day with at least this share of its hours measured counts as complete
 
@@ -106,6 +123,21 @@ def summarize(
         if hw is not None:
             dhw = steps[(hz > 0) & a.in_spans(hz.index, hw)]
             columns["compressor_dhw_h"] = dhw.groupby(dhw.index.normalize()).sum() / a.HOUR
+        runs = ev.compressor_runs(df[["compressor_hz"]], None, max_gap_s)
+        runs = runs[runs["start"] > hz.index[0]] if not runs.empty else runs  # not one cut off by the window
+        if not runs.empty:
+            day = runs["start"].dt.normalize()
+            columns["runs"] = runs.groupby(day).size().astype(float)
+            columns["short_runs"] = (runs["minutes"] < SHORT_RUN_MIN).groupby(day).sum().astype(float)
+        if "supply_temp" in df:
+            # Supply while the compressor heats the house (not hot water): with the outdoor temperature this is
+            # the lift the compressor works against.
+            heats = hz > 0
+            if hw is not None:
+                heats &= ~a.in_spans(hz.index, hw)
+            heating = df.loc[hz.index, "supply_temp"][heats]
+            heating = heating.dropna()
+            columns["supply_heating_mean"] = heating.groupby(heating.index.normalize()).mean()
     if "compressor_dhw_h" not in columns and "compressor_hours_dhw" in df:
         # Without a priority log: the pump's own counter (whole hours, so coarse per day).
         columns["compressor_dhw_h"] = a.counter_per_day(df["compressor_hours_dhw"])
@@ -114,9 +146,11 @@ def summarize(
     if "aux_heater" in states:
         aux = a.intervals_from_changes(states["aux_heater"], start, end)
         columns["aux_h"] = a.hours_per_day(a.where(aux, lambda v: v > 0))
+        columns["aux_step_h"] = a.value_hours_per_day(aux)
     if "defrosting" in states:
         defrost = a.intervals_from_changes(states["defrosting"], start, end)
         columns["defrosts"] = a.entries_per_day(defrost[defrost["start"] > start], 1).astype(float)
+        columns["defrost_h"] = a.hours_per_day(a.where(defrost, lambda v: v >= 1))
     for role, key in (("outdoor_temp", "outdoor"), ("supply_temp", "supply"), ("return_temp", "return")):
         if role in df:
             series = df[role].dropna()

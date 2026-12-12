@@ -145,6 +145,15 @@ def hours_per_day(spans: pd.DataFrame) -> pd.Series:
     return hours.groupby(pieces["start"].dt.normalize()).sum().rename("hours")
 
 
+def value_hours_per_day(intervals: pd.DataFrame) -> pd.Series:
+    """Per local day the sum of value × hours: for additional heat steps, step-hours (× kW per step = kWh)."""
+    if intervals.empty:
+        return pd.Series(dtype=float)
+    pieces = split_at_midnight(intervals)
+    weighted = (pieces["end"] - pieces["start"]).dt.total_seconds() / HOUR * pieces["value"].clip(lower=0)
+    return weighted.groupby(pieces["start"].dt.normalize()).sum()
+
+
 def time_below(series: pd.Series, threshold: float, max_gap_s: float) -> float:
     """Hours the series spent at or below ``threshold``."""
     series = series.dropna()
@@ -152,6 +161,16 @@ def time_below(series: pd.Series, threshold: float, max_gap_s: float) -> float:
         return 0.0
     secs = step_durations(series.index, max_gap_s)
     return float(secs[series <= threshold].sum() / HOUR)
+
+
+def hours_below_per_day(series: pd.Series, threshold: float, max_gap_s: float) -> pd.Series:
+    """Per local day the hours the series spent at or below ``threshold``."""
+    series = series.dropna()
+    if series.empty:
+        return pd.Series(dtype=float)
+    secs = step_durations(series.index, max_gap_s)
+    below = secs.where(series <= threshold, 0.0)
+    return below.groupby(series.index.normalize()).sum() / HOUR
 
 
 def thin(df: pd.DataFrame, max_points: int = 2000) -> pd.DataFrame:
@@ -466,41 +485,114 @@ def _per(numerator: float, denominator: float) -> float:
     return numerator / denominator if denominator and denominator > 0 else float("nan")
 
 
-def period_figures(days: pd.DataFrame, base: float = DEGREE_DAY_BASE) -> dict[str, float]:
+def period_figures(
+    days: pd.DataFrame, base: float = DEGREE_DAY_BASE, aux_step_kw: float | None = None
+) -> dict[str, float]:
     """Figures for one stretch of day summaries (``heatzie.daily`` keys), made comparable across weather:
-    per day and per degree day. Empty values where the data lacks what a figure needs."""
+    per day, per degree day and as shares. Empty (NaN) where the data lacks what a figure needs.
+
+    ``aux_step_kw`` (power of one additional heat step) turns step-hours into an estimated kWh."""
     n = len(days)
-    col = lambda key: days[key] if key in days else pd.Series(float("nan"), index=days.index)  # noqa: E731
-    hdd = degree_days(col("outdoor_mean"), base).sum(min_count=1)
-    kwh = col("kwh").sum(min_count=1)
-    comp = col("compressor_h").sum(min_count=1)
-    starts = col("starts").sum(min_count=1)
+    nan = float("nan")
+
+    def total(key: str) -> float:
+        return float(days[key].sum(min_count=1)) if key in days else nan
+
+    def mean(key: str) -> float:
+        return float(days[key].mean()) if key in days else nan
+
+    hdd = float(degree_days(days["outdoor_mean"], base).sum(min_count=1)) if "outdoor_mean" in days else nan
+    kwh, kwh_dhw = total("kwh"), total("kwh_dhw")
+    kwh_heat = kwh - kwh_dhw if pd.notna(kwh_dhw) else kwh
+    comp, comp_dhw = total("compressor_h"), total("compressor_dhw_h")
+    aux_h, starts = total("aux_h"), total("starts")
+    aux_kwh = total("aux_step_h") * aux_step_kw if aux_step_kw else nan
+    lift = nan
+    if {"supply_heating_mean", "outdoor_mean", "compressor_h"} <= set(days.columns):
+        hours = days["compressor_h"] - (days["compressor_dhw_h"].fillna(0) if "compressor_dhw_h" in days else 0)
+        d = pd.DataFrame({"lift": days["supply_heating_mean"] - days["outdoor_mean"], "w": hours.clip(lower=0)})
+        d = d.dropna()
+        lift = float((d["lift"] * d["w"]).sum() / d["w"].sum()) if d["w"].sum() > 0 else nan
     return {
         "days": float(n),
-        "outdoor_mean": col("outdoor_mean").mean(),
+        "outdoor_mean": mean("outdoor_mean"),
+        "degree_days": hdd,
         "degree_days_per_day": _per(hdd, n),
         "kwh_per_day": _per(kwh, n),
         "kwh_per_degree_day": _per(kwh, hdd),
+        "kwh_heat_per_degree_day": _per(kwh_heat, hdd),
         "compressor_h_per_degree_day": _per(comp, hdd),
+        "dhw_share": _per(kwh_dhw, kwh),
+        "aux_share_time": _per(aux_h, comp + aux_h if pd.notna(aux_h) else nan),
+        "aux_kwh_per_day": _per(aux_kwh, n),
+        "aux_share_energy": _per(aux_kwh, kwh),
         "starts_per_day": _per(starts, n),
+        "starts_per_hour": _per(starts, comp),
         "minutes_per_start": _per(comp * 60, starts),
-        "aux_h_per_day": _per(col("aux_h").sum(min_count=1), n),
-        "supply_mean": col("supply_mean").mean(),
-        "dhw_charges_per_day": _per(col("dhw_charges").sum(min_count=1), n),
+        "short_run_share": _per(total("short_runs"), total("runs")),
+        "defrost_share": _per(total("defrost_h"), comp),
+        "aux_h_per_day": _per(aux_h, n),
+        "supply_mean": mean("supply_mean"),
+        "supply_heating_mean": mean("supply_heating_mean"),
+        "lift": lift,
+        "dhw_charges_per_day": _per(total("dhw_charges"), n),
+        "compressor_dhw_share": _per(comp_dhw, comp),
     }
 
 
+def complete_days(days: pd.DataFrame, min_coverage: float = 0.9) -> pd.DataFrame:
+    """Only days measured (almost) completely."""
+    return days[days["coverage"] >= min_coverage] if "coverage" in days else days
+
+
+def per_week(
+    days: pd.DataFrame, base: float = DEGREE_DAY_BASE, aux_step_kw: float | None = None, min_days: int = 4
+) -> pd.DataFrame:
+    """``period_figures`` per week (Monday to Sunday) of complete days; weeks with fewer than ``min_days`` such
+    days are left out. Indexed by the Monday."""
+    days = complete_days(days)
+    if days.empty:
+        return pd.DataFrame()
+    monday = days.index.normalize() - pd.to_timedelta(days.index.day_of_week, unit="D")
+    rows = {
+        week: period_figures(group, base, aux_step_kw) for week, group in days.groupby(monday) if len(group) >= min_days
+    }
+    return pd.DataFrame.from_dict(rows, orient="index")
+
+
 def before_after(
-    days: pd.DataFrame, at: pd.Timestamp, n_days: int = 7, min_coverage: float = 0.9, base: float = DEGREE_DAY_BASE
+    days: pd.DataFrame,
+    at: pd.Timestamp,
+    n_days: int = 7,
+    min_coverage: float = 0.9,
+    base: float = DEGREE_DAY_BASE,
+    aux_step_kw: float | None = None,
 ) -> pd.DataFrame:
     """Figures of the ``n_days`` whole days before the day of ``at`` against the ``n_days`` after it.
 
     The day of the change itself is left out (half old, half new), and so are days with gaps in the data.
     Rows: figures (``period_figures`` keys); columns: before, after, change (after - before)."""
     day = at.normalize()
-    usable = days[days["coverage"] >= min_coverage] if "coverage" in days else days
+    usable = complete_days(days, min_coverage)
     before = usable[(usable.index < day) & (usable.index >= day - pd.DateOffset(days=n_days))]
     after = usable[(usable.index > day) & (usable.index <= day + pd.DateOffset(days=n_days))]
-    out = pd.DataFrame({"before": period_figures(before, base), "after": period_figures(after, base)})
+    out = pd.DataFrame(
+        {"before": period_figures(before, base, aux_step_kw), "after": period_figures(after, base, aux_step_kw)}
+    )
     out["change"] = out["after"] - out["before"]
     return out
+
+
+def energy_signature(
+    outdoor: pd.Series, per_day: pd.Series, max_outdoor: float = HEATING_SEASON_MAX, min_days: int = 7
+) -> tuple[float, float] | None:
+    """(slope, value at ``max_outdoor``) of a straight line through a daily figure (kWh, hours) against the mean
+    outdoor temperature, over heating days only. The slope is negative: how much more per day for every degree
+    colder. The value at the heating limit is what is left without heating (hot water, standby).
+    None with fewer than ``min_days`` days or too small a spread of temperatures."""
+    d = pd.DataFrame({"x": outdoor, "y": per_day}).dropna()
+    d = d[d["x"] <= max_outdoor]
+    if len(d) < min_days or d["x"].max() - d["x"].min() < 4.0:
+        return None
+    slope, intercept = np.polyfit(d["x"], d["y"], 1)
+    return float(slope), float(slope * max_outdoor + intercept)

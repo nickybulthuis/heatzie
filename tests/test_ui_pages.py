@@ -12,6 +12,7 @@ from heatzie.config import Settings
 PROFILE_DIR = Path(__file__).resolve().parents[1] / "profiles"
 VIEWS = [
     "now",
+    "overview",
     "degree_minutes",
     "compressor",
     "flow",
