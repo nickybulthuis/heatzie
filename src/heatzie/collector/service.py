@@ -22,7 +22,8 @@ from heatzie import analysis, daily
 from heatzie import events as ev
 from heatzie.collector.drivers.base import Driver, DriverError
 from heatzie.collector.drivers.modbus_tcp import ModbusTcpDriver
-from heatzie.collector.drivers.simulator import SimulatedRooms, SimulatorDriver
+from heatzie.collector.drivers.simulator import SimulatedMeter, SimulatedRooms, SimulatorDriver
+from heatzie.collector.meter import METER_PROFILE, HomeWizardMeter, Sources
 from heatzie.collector.mqtt import MqttSource, RoomSource
 from heatzie.collector.probe import ERROR, FOUND, MISSING, NOT_FOUND, probe, read_register
 from heatzie.config import Settings
@@ -92,17 +93,30 @@ def describe(settings: Settings, driver: Driver | None, rooms: RoomSource | None
 
 
 def load_profile(settings: Settings) -> MergedProfile:
-    """The selected profiles plus user overrides; the simulator adds example room sensors if there are none."""
-    profile = load_profiles(settings.profiles, settings.profile_dir)
-    if settings.simulate and not profile.mqtt_registers and EXAMPLE_ROOMS not in settings.profiles:
-        profile = load_profiles([*settings.profiles, EXAMPLE_ROOMS], settings.profile_dir)
+    """The selected profiles plus user overrides; the kWh meter's registers when one is set; the simulator adds
+    example room sensors if there are none, and a simulated kWh meter."""
+    profiles = list(settings.profiles)
+    if (settings.meter_host or settings.simulate) and METER_PROFILE not in profiles:
+        profiles.append(METER_PROFILE)
+    profile = load_profiles(profiles, settings.profile_dir)
+    has_rooms = any(r.role == "room_temp" for r in profile.registers)
+    if settings.simulate and not has_rooms and EXAMPLE_ROOMS not in profiles:
+        profile = load_profiles([*profiles, EXAMPLE_ROOMS], settings.profile_dir)
     return profile
 
 
 def make_rooms(settings: Settings, driver: Driver | None) -> RoomSource | None:
-    """The room sensor source: simulated rooms with the simulator, MQTT when a broker is set."""
+    """The sources next to the heat pump: room sensors and the kWh meter, behind one interface."""
     if settings.simulate and isinstance(driver, SimulatorDriver):
-        return SimulatedRooms(driver)
+        return Sources(SimulatedRooms(driver), SimulatedMeter(driver))
+    rooms = _make_room_sensors(settings)
+    meter = HomeWizardMeter(settings.meter_host) if settings.meter_host else None
+    if meter is None:
+        return rooms
+    return Sources(rooms, meter)
+
+
+def _make_room_sensors(settings: Settings) -> RoomSource | None:
     if settings.mqtt_host:
         return MqttSource(
             settings.mqtt_host,
@@ -472,7 +486,10 @@ class Collector:
     def _rooms_meta(self) -> None:
         """Tell the UI which MQTT devices were seen, so sensors can be picked on the settings page."""
         if self.rooms is not None:
-            self.store.set_meta(rooms_status=self.rooms.status(), rooms_devices=self.rooms.devices())
+            meter = self.rooms.meter_status() if isinstance(self.rooms, Sources) else None
+            self.store.set_meta(
+                rooms_status=self.rooms.status(), rooms_devices=self.rooms.devices(), meter_status=meter
+            )
 
     def poll_rooms(self, ts: int | None = None) -> int:
         """Read only the room sensors: used while the heat pump cannot be read, so rooms keep being measured.
@@ -587,7 +604,9 @@ def backfill_simulation(settings: Settings, days: float, step_s: float = 60.0, e
     end = time.time() if end is None else end
     clock_t = [end - days * 86400]
     driver = SimulatorDriver(profile, clock=lambda: clock_t[0])
-    collector = Collector(settings, profile, store, driver, rooms=SimulatedRooms(driver))
+    collector = Collector(
+        settings, profile, store, driver, rooms=Sources(SimulatedRooms(driver), SimulatedMeter(driver))
+    )
     # Days of history in seconds: a summary every five simulated minutes would flood the log.
     level = log.level
     log.setLevel(logging.WARNING)

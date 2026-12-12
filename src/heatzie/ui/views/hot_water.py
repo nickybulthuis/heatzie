@@ -141,12 +141,19 @@ def charges(data: c.Data, since: int, stop_t: float | None) -> None:
         return
     st.subheader("Ladingen")
     df = df.assign(rise=df["top_end"] - df["top_start"])
-    has_kwh = df["kwh"].notna().any() and data.has("electric_power")
+    has_kwh = df["kwh"].notna().any() and (data.has("electric_power") or data.has("meter_power"))
+    tariff = c.settings().tariff_eur_kwh
     col = st.columns(4)
     col[0].metric("Gemiddelde duur", f"{c.nl(df['minutes'].mean(), 0)} min", help="Over de gekozen periode")
     col[1].metric("Gemiddelde opwarming", f"{c.nl(df['rise'].mean())} K", help="Boiler boven, voor en na de lading")
     if has_kwh:
-        col[2].metric("Gemiddeld per lading", f"{c.nl(df['kwh'].mean(), 2)} kWh")
+        col[2].metric(
+            "Gemiddeld per lading",
+            f"{c.nl(df['kwh'].mean(), 2)} kWh",
+            delta=c.euro(df["kwh"].mean() * tariff) if tariff else None,
+            delta_color="off",
+            delta_arrow="off",
+        )
         per_k = df["kwh"].sum() / df["rise"][df["rise"] > 0].sum() if (df["rise"] > 0).any() else None
         col[3].metric(
             "Per graad opwarming",

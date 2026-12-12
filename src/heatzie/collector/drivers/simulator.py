@@ -87,6 +87,7 @@ class SimState:
     defrosting: bool = False
     defrost_left: float = 0.0  # seconds
     dhw_start: dict[int, float] = field(default_factory=lambda: {0: 42.0, 1: 46.0, 2: 49.0})
+    meter_wh: float = 1_850_000.0  # the external kWh meter's running total
     periodic_stop: float = 55.0  # periodic increase (legionella), once a week at night
     periodic_interval_days: int = 7
     periodic_active: bool = False
@@ -111,6 +112,11 @@ class SimState:
     def electric_power_w(self) -> float:
         compressor = 0.0 if self.compressor_hz <= 0 else 150 + self.compressor_hz / 90 * 1800
         return 15 + compressor + self.aux_steps * 3000
+
+    @property
+    def meter_power_w(self) -> float:
+        """What a kWh meter in the supply measures: a little more than the pump reports (controls, pumps)."""
+        return self.electric_power_w * 1.04 + 12
 
     @property
     def sg_inputs(self) -> tuple[int, int]:
@@ -248,6 +254,7 @@ class Simulation:
             s.aux_steps = 0
         if s.aux_steps:
             s.aux_seconds += dt
+        s.meter_wh += s.meter_power_w * dt / 3600
 
         # Supply temperature moves towards an equilibrium.
         target = s.supply_target
@@ -436,7 +443,7 @@ class SimulatedRooms:
 
     def devices(self) -> dict[str, dict[str, object]]:
         now = int(self.driver.sim_time())
-        names = sorted({r.device for r in self.driver.profile.mqtt_registers if r.device})
+        names = sorted({r.device for r in self.driver.profile.mqtt_registers if r.device and not r.is_meter})
         return {name: {"keys": list(self.FIELDS), "seen": now} for name in names}
 
     def value(self, reg: Register) -> float | None:
@@ -467,3 +474,27 @@ class SimulatedRooms:
         values = {"temperature": round(temp, 2), "humidity": round(humidity, 1), "battery": 87.0, "linkquality": 120.0}
         raw = values.get(reg.key)
         return None if raw is None else raw / reg.factor
+
+
+class SimulatedMeter:
+    """A HomeWizard kWh meter in the supply of the simulated pump (``meter.HomeWizardMeter`` shape)."""
+
+    name = "simulator"
+
+    def __init__(self, driver: SimulatorDriver):
+        self.driver = driver
+
+    def value(self, key: str) -> float | None:
+        sim = self.driver.sim
+        sim.advance_to(self.driver.sim_time())
+        if key == "active_power_w":
+            return round(sim.state.meter_power_w, 1)
+        if key == "total_power_import_kwh":
+            return round(sim.state.meter_wh / 1000, 3)
+        return None
+
+    def status(self) -> str:
+        return "simulator"
+
+    def close(self) -> None:
+        pass

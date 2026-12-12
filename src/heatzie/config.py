@@ -46,9 +46,11 @@ UI_KEYS = (
     "HEATZIE_DHW_VOLUME",
     "HEATZIE_AUX_STEP_KW",
     "HEATZIE_DEGREE_DAY_BASE",
+    "HEATZIE_TARIFF",
+    "HOMEWIZARD_HOST",
 )
 # Of those, the ones that only describe the installation for the UI: saving them needs no reconnect.
-INSTALLATION_KEYS = ("HEATZIE_DHW_VOLUME", "HEATZIE_AUX_STEP_KW", "HEATZIE_DEGREE_DAY_BASE")
+INSTALLATION_KEYS = ("HEATZIE_DHW_VOLUME", "HEATZIE_AUX_STEP_KW", "HEATZIE_DEGREE_DAY_BASE", "HEATZIE_TARIFF")
 UI_SETTINGS_FILE = "settings.json"
 
 
@@ -112,6 +114,9 @@ class Settings:
     dhw_volume_l: float | None = None  # hot water cylinder content, litres
     aux_step_kw: float | None = None  # electric power of one additional heat (ELK) step, kW
     degree_day_base: float = 18.0  # °C, base for heating degree days
+    tariff_eur_kwh: float | None = None  # fixed electricity price per kWh, all-in
+    # External kWh meter (HomeWizard, local API); None: none
+    meter_host: str | None = None
 
     @property
     def configured(self) -> bool:
@@ -182,6 +187,8 @@ class Settings:
             dhw_volume_l=optional_num("HEATZIE_DHW_VOLUME"),
             aux_step_kw=optional_num("HEATZIE_AUX_STEP_KW"),
             degree_day_base=num("HEATZIE_DEGREE_DAY_BASE", 18),
+            tariff_eur_kwh=optional_num("HEATZIE_TARIFF"),
+            meter_host=(env.get("HOMEWIZARD_HOST") or "").strip() or None,
         )
         if settings.poll_interval < 5:
             raise ConfigError("POLL_INTERVAL below 5 s is too aggressive for a NIBE controller")

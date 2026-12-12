@@ -26,6 +26,9 @@ from heatzie.profiles.roles import ROLES, SETTING_ROLES
 ALLOWED_UNITS = {"", "°C", "K", "Hz", "W", "kW", "kWh", "A", "V", "%", "h", "min", "s", "days", "DM", "l/min", "bar"}
 
 
+METER_DEVICE = "homewizard"  # device of the registers read from the external kWh meter, not from MQTT
+
+
 class ProfileError(ValueError):
     """Raised when a profile cannot be loaded or is inconsistent."""
 
@@ -119,6 +122,11 @@ class Register(BaseModel):
     @property
     def is_setting(self) -> bool:
         return self.setting or self.role in SETTING_ROLES
+
+    @property
+    def is_meter(self) -> bool:
+        """Read from the external kWh meter (a device/key register like a room sensor, but over HTTP)."""
+        return self.device == METER_DEVICE
 
     @property
     def is_mqtt(self) -> bool:

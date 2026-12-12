@@ -324,7 +324,7 @@ def test_simulator_adds_example_rooms_and_records_them(tmp_path):
         {"HEATZIE_SIMULATE": "true", "HEATZIE_DATA_DIR": str(tmp_path), "HEATZIE_PROFILE_DIR": str(PROFILE_DIR)}
     )
     profile = load_profile(settings)
-    assert {r.room for r in profile.mqtt_registers} == {"Woonkamer", "Slaapkamer", "Badkamer"}
+    assert {r.room for r in profile.mqtt_registers if not r.is_meter} == {"Woonkamer", "Slaapkamer", "Badkamer"}
     backfill_simulation(settings, days=0.5, step_s=300)
     store = Store(settings.db_path)
     latest = store.latest()

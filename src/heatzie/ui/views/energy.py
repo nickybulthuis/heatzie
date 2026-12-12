@@ -1,7 +1,8 @@
 """Energie: electricity per day against outdoor temperature, and running time of compressor and additional heat.
 
-There is no external kWh meter yet (phase 4). Electricity comes from the
-pump's own power register when it has one, and is labelled as such.
+Electricity comes from the external kWh meter (HomeWizard) when there is one,
+else from the pump's own power register, labelled as such. With a tariff set,
+the page also shows what it cost.
 HeatZIE is not a COP tool: without a heat source there is no COP here.
 """
 
@@ -52,13 +53,17 @@ def render() -> None:
     if "ELK (uur)" in daily:
         col[3].metric("Bijverwarming vandaag", f"{daily['ELK (uur)'].iloc[-1]:.1f} uur".replace(".", ","))
 
+    tariff = c.settings().tariff_eur_kwh
     if "kWh" in daily:
-        reg = data.reg("electric_power")
-        note = "" if reg is None or reg.verified else " Het register is nog niet geverifieerd."
-        st.caption(
-            f"Elektra volgens de warmtepomp zelf (register '{reg.name if reg else ''}'), niet van een kWh-meter.{note} "
-            "Een externe kWh-meter (P1, Shelly, Modbus) komt in een latere versie."
-        )
+        if data.has("meter_energy") or data.has("meter_power"):
+            st.caption("Elektra gemeten door de kWh-meter (HomeWizard) in de voeding van de warmtepomp.")
+        else:
+            reg = data.reg("electric_power")
+            note = "" if reg is None or reg.verified else " Het register is nog niet geverifieerd."
+            st.caption(
+                f"Elektra volgens de warmtepomp zelf (register '{reg.name if reg else ''}'), niet van een kWh-meter."
+                f"{note} Met een HomeWizard kWh-meter (Instellingen) wordt het gemeten."
+            )
         if KWH_DHW in daily:
             fig = go.Figure()
             fig.add_trace(
@@ -92,6 +97,14 @@ def render() -> None:
             fig.update_yaxes(title_text="kWh")
             c.mark(fig, marks, on_day)
             c.show(c.layout(fig, height=300, title="Elektra per dag"))
+        if tariff and len(complete):
+            kwh = complete["kWh"]
+            dhw = f", waarvan warm water {c.euro(complete[KWH_DHW].sum() * tariff, 0)}" if KWH_DHW in complete else ""
+            st.caption(
+                f"Kosten bij {c.euro(tariff, 3)} per kWh: {c.euro(kwh.sum() * tariff, 0)} over {len(kwh)} volledige "
+                f"dagen{dhw}, gemiddeld {c.euro(kwh.mean() * tariff)} per dag. Vandaag tot nu: "
+                f"{c.euro(daily['kWh'].iloc[-1] * tariff)}."
+            )
     else:
         st.info(
             "Geen elektrameting beschikbaar. Hieronder staat de looptijd van compressor en bijverwarming; "

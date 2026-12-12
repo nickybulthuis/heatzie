@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- HomeWizard kWh meter: set its address on the Instellingen page
+  (`HOMEWIZARD_HOST`) and HeatZIE reads its local API at every poll. Energie,
+  Overzicht, hot water charges and compressor runs use the measured
+  electricity instead of the pump's power register; kWh per day comes from the
+  meter's running total. The simulator has a simulated meter.
+- Fixed tariff (`HEATZIE_TARIFF`, or on the Instellingen page): costs on
+  Energie (per period, per day, hot water), Overzicht (per day), Boiler (per
+  charge) and Wijzigingen (per degree day before and after a change).
+- Running totals (starts, hours, kWh) per day add up the steps between
+  samples, so a counter that is reset does not hide the day.
 - Overzicht page: the main efficiency indicators of the last week or month
   against the period before: kWh for heating per degree day, compressor hours
   per degree day, lift (supply minus outdoor while heating), share of hot

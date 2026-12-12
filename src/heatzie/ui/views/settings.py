@@ -51,6 +51,14 @@ def render() -> None:
     mqtt_form(s)
     sensor_picker(s)
     st.divider()
+    st.subheader("kWh-meter (HomeWizard)")
+    st.caption(
+        "Optioneel: een HomeWizard kWh-meter in de voeding van de warmtepomp meet de elektra echt, in plaats van "
+        "het vermogensregister van de pomp. Zet eerst in de HomeWizard Energy-app de lokale API aan voor de meter. "
+        "HeatZIE leest alleen."
+    )
+    meter_form(s)
+    st.divider()
     st.subheader("Installatie")
     st.caption(
         "Gegevens over je installatie die de pomp niet doorgeeft. HeatZIE gebruikt ze alleen voor schattingen "
@@ -183,9 +191,34 @@ def save(s: Settings, simulate: bool, host: str, port: int, unit: int, poll: int
     st.success("Opgeslagen. De collector verbindt opnieuw; de status hierboven ververst vanzelf.")
 
 
+def meter_form(s: Settings) -> None:
+    with st.form("meter"):
+        host = st.text_input(
+            "IP-adres van de kWh-meter",
+            value=s.meter_host or "",
+            placeholder="bijv. 192.168.1.30 (leeg: geen kWh-meter)",
+            help="Te vinden in de HomeWizard Energy-app of in je router. Geef de meter een vast IP-adres.",
+        )
+        submitted = st.form_submit_button("Opslaan en verbinden", key="meter_save")
+    status = c.store().meta().get("meter_status")
+    if s.meter_host and isinstance(status, str):
+        if status.startswith("error"):
+            st.error(f"kWh-meter niet bereikbaar: {status.removeprefix('error: ')}", icon=":material/error:")
+        elif status == "ok":
+            st.caption("kWh-meter: verbonden.")
+    if submitted:
+        host = clean_host(host)
+        if " " in host or "/" in host:
+            st.error("Vul alleen het IP-adres of de hostnaam van de meter in.")
+            return
+        update_ui_settings(s.data_dir, {"HOMEWIZARD_HOST": host})
+        applied()
+        st.success("Opgeslagen. De collector leest de meter vanaf de volgende meting.")
+
+
 def installation_form(s: Settings) -> None:
     with st.form("installation"):
-        col = st.columns(3)
+        col = st.columns(4)
         volume = col[0].number_input(
             "Inhoud boiler (liter)",
             min_value=0,
@@ -211,6 +244,16 @@ def installation_form(s: Settings) -> None:
             step=0.5,
             help="Een dag telt (basis − gemiddelde buitentemperatuur) graaddagen. 18 °C is in Nederland gebruikelijk.",
         )
+        tariff = col[3].number_input(
+            "Stroomprijs (€ per kWh)",
+            min_value=0.0,
+            max_value=2.0,
+            value=float(s.tariff_eur_kwh or 0.0),
+            step=0.01,
+            format="%.3f",
+            help="0: geen kosten tonen. Je vaste tarief per kWh inclusief belastingen; vaste kosten per maand en de "
+            "teruggave van energiebelasting tellen niet mee.",
+        )
         submitted = st.form_submit_button("Opslaan", key="installation_save")
     if submitted:
         update_ui_settings(
@@ -219,6 +262,7 @@ def installation_form(s: Settings) -> None:
                 "HEATZIE_DHW_VOLUME": str(int(volume)) if volume else "",
                 "HEATZIE_AUX_STEP_KW": f"{step_kw:g}" if step_kw else "",
                 "HEATZIE_DEGREE_DAY_BASE": f"{base:g}",
+                "HEATZIE_TARIFF": f"{tariff:g}" if tariff else "",
             },
         )
         c.settings.clear()  # only the UI uses these: no reconnect needed
