@@ -194,13 +194,18 @@ def test_settings_page_offers_seen_room_sensors(filled, monkeypatch):
 
 def test_rooms_page_shows_a_card_per_room_and_their_history(filled, monkeypatch):
     at = run_view("rooms", filled, monkeypatch)
+    import base64
+    import re
+
     html = "".join(h.proto.body for h in at.get("html"))
-    for room in ("Woonkamer", "Slaapkamer", "Badkamer"):
-        assert room in html
-    assert "°C" in html and "💧" in html
-    assert "Begane grond" in html and "Voorzijde" in html and "Keuken" in html  # the simulator's example layout
-    assert "Aanvoer" in html and "Retour" in html
-    assert "gem. begane grond" in html and "hele huis" in html  # the means
+    assert "Aanvoer" in html and "Retour" in html  # the strip with what the pump delivers
+    drawing = re.search(r'src="data:image/svg\+xml;base64,([^"]+)" alt="Het huis"', html)
+    svg = base64.b64decode(drawing.group(1)).decode()
+    for room in ("Woonkamer", "Slaapkamer", "Badkamer", "Keuken"):
+        assert room in svg
+    assert "°C" in svg and "💧" in svg
+    assert "Begane grond" in svg and "VOORZIJDE" in svg  # the simulator's example layout
+    assert "HELE HUIS" in svg and "gem." in svg  # the means
     summary = at.dataframe[0].value
     assert list(summary["Kamer"]) == ["Woonkamer", "Slaapkamer", "Badkamer"]
     assert summary["Gem. (°C)"].between(15, 25).all()
