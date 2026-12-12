@@ -476,13 +476,16 @@ def house_svg(rooms: list[RoomNow], layout: Layout, pump: PumpNow | None = None)
     # Heating: in from the pump under the ground, up the risers, along each floor.
     sx, rx_ = x0 + 14, x0 + 28
     ys = ground + GROUND_H - 4
-    p.append(_pipe(f"M14 {ys - 26} H{sx} V{top + 10}", SUPPLY, heat, 3.5))
-    p.append(_pipe(f"M{rx_} {top + 10} V{ys - 16} H14", RETURN, heat, 3.5))
+    # The risers go only as high as the highest branch, not up to the ceiling.
+    highest = floor_y[floors[0]] + ROOM_H
+    p.append(_pipe(f"M14 {ys - 26} H{sx} V{highest - 12}", SUPPLY, heat, 3.5))
+    p.append(_pipe(f"M{rx_} {highest - 30} V{ys - 16} H14", RETURN, heat, 3.5))
     for f in floors:
         for r in range(rows[f]):
             fb = floor_y[f] + (r + 1) * ROOM_H
-            p.append(_pipe(f"M{sx} {fb - 12} H{x1 - 10}", SUPPLY, heat, 2))
-            p.append(_pipe(f"M{x1 - 10} {fb - 30} H{rx_}", RETURN, heat, 2))
+            # Supply along the floor; at the far end it turns up into the return, which runs back to its riser.
+            p.append(_pipe(f"M{sx} {fb - 12} H{x1 - 12}", SUPPLY, heat, 2))
+            p.append(_pipe(f"M{x1 - 12} {fb - 12} V{fb - 30} H{rx_}", RETURN, heat, 2))
             p.append(_dot(sx, fb - 12, SUPPLY if heat else IDLE))
             p.append(_dot(rx_, fb - 30, RETURN if heat else IDLE))
     p.extend(emitters)
