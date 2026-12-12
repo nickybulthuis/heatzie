@@ -594,3 +594,48 @@ def energy_signature(
         return None
     slope, intercept = np.polyfit(d["x"], d["y"], 1)
     return float(slope), float(slope * max_outdoor + intercept)
+
+
+# --- seasons and months ----------------------------------------------------------------------------------------------
+
+SEASON_START_MONTH = 7  # a season runs from 1 July to 30 June: one whole heating season with the summer before it
+
+
+def season_start(day: pd.Timestamp) -> pd.Timestamp:
+    """Local midnight of 1 July on or before ``day``."""
+    year = day.year if day.month >= SEASON_START_MONTH else day.year - 1
+    return pd.Timestamp(year=year, month=SEASON_START_MONTH, day=1, tz=day.tz)
+
+
+def season_label(start: pd.Timestamp) -> str:
+    return f"{start.year}/{start.year + 1}"
+
+
+def per_month(days: pd.DataFrame, base: float = DEGREE_DAY_BASE, aux_step_kw: float | None = None) -> pd.DataFrame:
+    """``period_figures`` per calendar month over complete days, plus totals (kWh, degree days, hours, counts).
+    Indexed by the first day of the month."""
+    days = complete_days(days)
+    if days.empty:
+        return pd.DataFrame()
+    first = pd.DatetimeIndex([d.replace(day=1) for d in days.index])  # local midnight, DST-safe
+    rows = {}
+    for month, group in days.groupby(first):
+        row = period_figures(group, base, aux_step_kw)
+        for key in ("kwh", "kwh_dhw", "compressor_h", "aux_h", "starts", "defrosts", "dhw_charges"):
+            row[key] = float(group[key].sum(min_count=1)) if key in group else float("nan")
+        rows[month] = row
+    return pd.DataFrame.from_dict(rows, orient="index")
+
+
+def totals(days: pd.DataFrame, base: float = DEGREE_DAY_BASE, aux_step_kw: float | None = None) -> dict[str, float]:
+    """``period_figures`` over complete days plus the sums a season report needs."""
+    days = complete_days(days)
+    out = period_figures(days, base, aux_step_kw)
+    for key in ("kwh", "kwh_dhw", "compressor_h", "aux_h", "starts", "defrosts", "dhw_charges"):
+        out[key] = float(days[key].sum(min_count=1)) if key in days else float("nan")
+    out["aux_kwh"] = (
+        float(days["aux_step_h"].sum(min_count=1)) * aux_step_kw
+        if aux_step_kw and "aux_step_h" in days
+        else float("nan")
+    )
+    return out

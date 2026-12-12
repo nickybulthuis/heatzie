@@ -349,8 +349,18 @@ class Store:
 
     # --- housekeeping ---------------------------------------------------------
 
-    def downsample(self, now: int | None = None, raw_days: float = 7, agg_days: float = 730) -> tuple[int, int]:
+    def downsample(
+        self,
+        now: int | None = None,
+        raw_days: float = 7,
+        agg_days: float = 730,
+        event_days: float | None = None,
+        keep_changes: tuple[str, ...] = (),
+    ) -> tuple[int, int]:
         """Fold raw samples older than ``raw_days`` into 5-minute buckets; prune old aggregates.
+
+        Events go after ``event_days`` (default: as long as the aggregates). The change log of the registers in
+        ``keep_changes`` (settings) is kept forever: it is small and the history of a setting stays useful.
 
         Only whole buckets are folded, so a bucket is never split between tables.
         Returns (raw rows folded, aggregate rows deleted).
@@ -358,6 +368,8 @@ class Store:
         now = int(now if now is not None else time.time())
         cutoff = (now - int(raw_days * 86400)) // BUCKET_S * BUCKET_S
         agg_cutoff = now - int(agg_days * 86400)
+        event_cutoff = now - int((agg_days if event_days is None else event_days) * 86400)
+        keep = ",".join("?" * len(keep_changes))
         with self._connect() as con:
             con.execute(
                 f"""
@@ -374,10 +386,11 @@ class Store:
             )
             folded = con.execute("DELETE FROM samples WHERE ts < ?", (cutoff,)).rowcount
             pruned = con.execute("DELETE FROM samples_5m WHERE ts < ?", (agg_cutoff,)).rowcount
-            con.execute("DELETE FROM events WHERE start < ?", (agg_cutoff,))
+            con.execute("DELETE FROM events WHERE start < ?", (event_cutoff,))
             # Keep the newest change per register even if it is old: it is still the current state.
             con.execute(
-                "DELETE FROM changes WHERE ts < ? AND ts < (SELECT MAX(ts) FROM changes c WHERE c.id = changes.id)",
-                (agg_cutoff,),
+                "DELETE FROM changes WHERE ts < ? AND ts < (SELECT MAX(ts) FROM changes c WHERE c.id = changes.id)"
+                + (f" AND id NOT IN ({keep})" if keep_changes else ""),
+                (agg_cutoff, *keep_changes),
             )
         return folded, pruned

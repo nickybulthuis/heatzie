@@ -517,7 +517,11 @@ class Collector:
             self.record_events()
             self.record_daily(now)
             folded, pruned = self.store.downsample(
-                int(now), self.settings.raw_retention_days, self.settings.agg_retention_days
+                int(now),
+                self.settings.raw_retention_days,
+                self.settings.agg_retention_days,
+                self.settings.event_retention_days,
+                keep_changes=tuple(r.id for r in self.profile.registers if r.is_setting),
             )
             self._last_downsample = now
             if folded or pruned:

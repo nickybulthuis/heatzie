@@ -12,6 +12,7 @@ from heatzie.ui.views import (
     energy,
     flow,
     heating_curve,
+    history,
     hot_water,
     now,
     overview,
@@ -41,6 +42,7 @@ PAGES = [
     st.Page(sg_ready.render, title="SG Ready", icon=":material/electric_meter:", url_path="sg-ready"),
     st.Page(energy.render, title="Energie", icon=":material/bolt:", url_path="energie"),
     CHANGES,
+    st.Page(history.render, title="Historie", icon=":material/calendar_month:", url_path="historie"),
     st.Page(registers.render, title="Registers", icon=":material/list_alt:", url_path="registers"),
     SETTINGS,
 ]

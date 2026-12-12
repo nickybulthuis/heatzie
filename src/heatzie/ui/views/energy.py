@@ -24,7 +24,7 @@ HOURS_DHW, HOURS_HEAT = "Compressor warm water (uur)", "Compressor verwarming (u
 
 def render() -> None:
     st.header("Energie")
-    _, since, _, _ = c.period_picker("energy_period", ["7 dagen", "30 dagen", "1 jaar"], "30 dagen")
+    _, since, _, _ = c.period_picker("energy_period", ["7 dagen", "30 dagen", "1 jaar", "alles"], "30 dagen")
     data = c.Data.load()
     daily = per_day(data, since // 300 * 300)  # round so the cache can hit
 

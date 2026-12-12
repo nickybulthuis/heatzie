@@ -17,6 +17,8 @@ from heatzie import analysis as a
 from heatzie.ui import common as c
 
 PERIODS = {"Week": 7, "Maand": 30}
+PREVIOUS = "periode ervoor"
+AGAINST = {PREVIOUS: 0, "vorig jaar": 1}  # years back
 ABSOLUTE = ("outdoor_mean", "lift")  # temperatures: the change in K says more than a percentage
 
 
@@ -128,33 +130,48 @@ def render() -> None:
     )
     data = c.Data.load()
     s = c.settings()
-    choice = st.segmented_control("Periode", list(PERIODS), default="Week", key="overview_period") or "Week"
+    left, right = st.columns(2)
+    with left:
+        choice = st.segmented_control("Periode", list(PERIODS), default="Week", key="overview_period") or "Week"
+    with right:
+        against = (
+            st.segmented_control("Vergelijk met", list(AGAINST), default=PREVIOUS, key="overview_against") or PREVIOUS
+        )
     n = PERIODS[choice]
     now = time.time()
     today = pd.Timestamp(now, unit="s", tz="UTC").tz_convert(c.tz()).normalize()
-    days = data.daily(int((today - pd.DateOffset(days=max(2 * n, 7 * 27))).timestamp()))
+    days = data.daily(int((today - pd.DateOffset(days=max(2 * n, 7 * 27), years=AGAINST[against])).timestamp()))
     if days.empty:
         st.info("Nog geen dagoverzichten. Ze verschijnen na de eerste volledige dag met metingen.")
         return
     finished = days[days.index < today]
     current = a.complete_days(finished[finished.index >= today - pd.DateOffset(days=n)])
-    previous = a.complete_days(
-        finished[
-            (finished.index < today - pd.DateOffset(days=n)) & (finished.index >= today - pd.DateOffset(days=2 * n))
-        ]
-    )
+    if AGAINST[against]:  # the same days a year earlier
+        lo, hi = today - pd.DateOffset(days=n, years=1), today - pd.DateOffset(years=1)
+    else:  # the days just before
+        lo, hi = today - pd.DateOffset(days=2 * n), today - pd.DateOffset(days=n)
+    previous = a.complete_days(finished[(finished.index >= lo) & (finished.index < hi)])
+    what = "dezelfde dagen vorig jaar" if AGAINST[against] else f"de {n} dagen ervoor"
+    ref = "t.o.v. vorig jaar" if AGAINST[against] else "t.o.v. ervoor"
     now_f = a.period_figures(current, s.degree_day_base, s.aux_step_kw)
     before_f = a.period_figures(previous, s.degree_day_base, s.aux_step_kw)
     if s.tariff_eur_kwh:
         for f in (now_f, before_f):
             f["cost_per_day"] = f["kwh_per_day"] * s.tariff_eur_kwh
-    st.caption(
-        f"Laatste {n} dagen ({len(current)} volledig gemeten) tegen de {n} dagen ervoor ({len(previous)} volledig). "
-        f"Graaddagen met basis {c.nl(s.degree_day_base, 1)} °C: {c.nl(now_f['degree_days'], 0)} tegen "
-        f"{c.nl(before_f['degree_days'], 0)}."
-        if not current.empty
-        else f"Nog geen volledig gemeten dag in de laatste {n} dagen."
-    )
+    if current.empty:
+        st.caption(f"Nog geen volledig gemeten dag in de laatste {n} dagen.")
+    elif previous.empty:
+        st.caption(
+            f"Laatste {n} dagen ({len(current)} volledig gemeten). Nog geen volledig gemeten dagen om mee te "
+            f"vergelijken ({what}). Graaddagen met basis {c.nl(s.degree_day_base, 1)} °C: "
+            f"{c.nl(now_f['degree_days'], 0)}."
+        )
+    else:
+        st.caption(
+            f"Laatste {n} dagen ({len(current)} volledig gemeten) tegen {what} ({len(previous)} volledig). "
+            f"Graaddagen met basis {c.nl(s.degree_day_base, 1)} °C: {c.nl(now_f['degree_days'], 0)} tegen "
+            f"{c.nl(before_f['degree_days'], 0)}."
+        )
 
     from heatzie.ui.pages import BY_PATH  # late: pages imports the views
 
@@ -166,9 +183,9 @@ def render() -> None:
         value, before = now_f[key], before_f.get(key)
         delta = None
         if key in ABSOLUTE and pd.notna(before):
-            delta = f"{c.nl(value - before, 1, sign=True)} K t.o.v. ervoor"
+            delta = f"{c.nl(value - before, 1, sign=True)} K {ref}"
         elif pd.notna(before) and before:
-            delta = f"{(value - before) / abs(before) * 100:+.0f}% t.o.v. ervoor"
+            delta = f"{(value - before) / abs(before) * 100:+.0f}% {ref}"
         with cols[i % 3]:
             st.metric(
                 label,

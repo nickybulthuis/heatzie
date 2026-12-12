@@ -22,6 +22,7 @@ VIEWS = [
     "sg_ready",
     "energy",
     "changes",
+    "history",
     "registers",
     "rooms",
     "settings",
