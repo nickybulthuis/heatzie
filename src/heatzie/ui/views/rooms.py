@@ -293,9 +293,14 @@ def emitter_svg(kind: str | None, x: float, y: float, w: float, heating: bool) -
     hot = SUPPLY if heating else LINE
     fill = "#fff5f5" if heating else "#fff"
     if kind == "vloer":
-        y0, y1 = y - 30, y - 12
-        pts = " ".join(f"L{x + 16 + i * 13} {y0 if i % 2 else y1}" for i in range(1, int((w - 40) // 13)))
-        return _pipe(f"M{x + 16} {y1} {pts}", SUPPLY, heating, 2)
+        # Supply and return both zigzag between the branches, half a step apart, like the snail-shell
+        # (bifilar) loop of underfloor heating: warm and cooled water side by side.
+        n = int((w - 40) // 13)
+        supply = " ".join(f"L{x + 16 + i * 13} {y - 26 if i % 2 else y - 12}" for i in range(1, n))
+        back = " ".join(f"L{x + 22.5 + i * 13} {y - 16 if i % 2 else y - 30}" for i in range(1, n))
+        return _pipe(f"M{x + 16} {y - 12} {supply}", SUPPLY, heating, 2) + _pipe(
+            f"M{x + 22.5} {y - 30} {back}", RETURN, heating, 2, reverse=True
+        )
     if kind == "radiator":
         rx, top, rw, rh = x + 22, y - 46, 56, 38
         fins = "".join(
@@ -310,11 +315,12 @@ def emitter_svg(kind: str | None, x: float, y: float, w: float, heating: bool) -
             'stroke-width="2"/>'
         )
     if kind == "convector_zonder":
-        # As tall as a radiator: a cabinet with thin lamellae over its full height, closer together than a
-        # radiator's fins, and no fans.
+        # As tall as a radiator: a cabinet with the finned element in its bottom half only (thin lamellae,
+        # closer together than a radiator's fins), nothing in the top half and no fans.
         cx, top, cw, ch = x + 22, y - 46, min(84, w - 44), 38
         lamellae = "".join(
-            f'<line x1="{cx + i}" y1="{top + 5}" x2="{cx + i}" y2="{top + ch - 5}" stroke="{hot}" stroke-width="1"/>'
+            f'<line x1="{cx + i}" y1="{top + ch / 2}" x2="{cx + i}" y2="{top + ch - 5}" stroke="{hot}" '
+            'stroke-width="1"/>'
             for i in range(6, int(cw) - 3, 4)
         )
         return (
@@ -325,15 +331,16 @@ def emitter_svg(kind: str | None, x: float, y: float, w: float, heating: bool) -
             'stroke-width="2"/>'
         )
     if kind == "convector":
-        # As tall as a radiator: a cabinet with a grille on top and the fans in the bottom.
+        # As tall as a radiator: a cabinet with the fans in the top and the lamellae in the bottom.
         cx, top, cw, ch = x + 22, y - 46, min(84, w - 44), 38
-        grille = "".join(
-            f'<line x1="{cx + i}" y1="{top + 5}" x2="{cx + i}" y2="{top + 12}" stroke="{hot}" stroke-width="1.5"/>'
+        lamellae = "".join(
+            f'<line x1="{cx + i}" y1="{top + ch - 12}" x2="{cx + i}" y2="{top + ch - 5}" stroke="{hot}" '
+            'stroke-width="1.5"/>'
             for i in range(7, int(cw) - 4, 6)
         )
         fans = []
         for i in range(2):
-            fx, fy = cx + cw * (0.28 + 0.44 * i), top + 12 + (ch - 12) / 2  # centred under the grille
+            fx, fy = cx + cw * (0.28 + 0.44 * i), top + (ch - 12) / 2 + 1  # centred above the lamellae
             blades = "".join(
                 f'<path d="M{fx} {fy} C {fx - 3} {fy - 4}, {fx - 2} {fy - 8}, {fx} {fy - 8} '
                 f'C {fx + 2} {fy - 8}, {fx + 3} {fy - 4}, {fx} {fy} Z" fill="{INK if heating else LINE}" '
@@ -348,7 +355,7 @@ def emitter_svg(kind: str | None, x: float, y: float, w: float, heating: bool) -
             )
         return (
             f'<rect x="{cx}" y="{top}" width="{cw}" height="{ch}" rx="4" fill="{fill}" stroke="{hot}" '
-            f'stroke-width="2"/>{grille}{"".join(fans)}'
+            f'stroke-width="2"/>{lamellae}{"".join(fans)}'
             f'<line x1="{cx + 6}" y1="{top + ch}" x2="{cx + 6}" y2="{y - 6}" stroke="{hot}" stroke-width="2"/>'
             f'<line x1="{cx + cw - 6}" y1="{top + ch}" x2="{cx + cw - 6}" y2="{y - 6}" stroke="{hot}" '
             'stroke-width="2"/>'
@@ -474,13 +481,16 @@ def house_svg(rooms: list[RoomNow], layout: Layout, pump: PumpNow | None = None)
     # Heating: in from the pump under the ground, up the risers, along each floor.
     sx, rx_ = x0 + 14, x0 + 28
     ys = ground + GROUND_H - 4
-    p.append(_pipe(f"M14 {ys - 26} H{sx} V{top + 10}", SUPPLY, heat, 3.5))
-    p.append(_pipe(f"M{rx_} {top + 10} V{ys - 16} H14", RETURN, heat, 3.5))
+    # The risers go only as high as the highest branch, not up to the ceiling.
+    highest = floor_y[floors[0]] + ROOM_H
+    p.append(_pipe(f"M14 {ys - 26} H{sx} V{highest - 12}", SUPPLY, heat, 3.5))
+    p.append(_pipe(f"M{rx_} {highest - 30} V{ys - 16} H14", RETURN, heat, 3.5))
     for f in floors:
         for r in range(rows[f]):
             fb = floor_y[f] + (r + 1) * ROOM_H
-            p.append(_pipe(f"M{sx} {fb - 12} H{x1 - 10}", SUPPLY, heat, 2))
-            p.append(_pipe(f"M{x1 - 10} {fb - 30} H{rx_}", RETURN, heat, 2))
+            # Supply along the floor; at the far end it turns up into the return, which runs back to its riser.
+            p.append(_pipe(f"M{sx} {fb - 12} H{x1 - 12}", SUPPLY, heat, 2))
+            p.append(_pipe(f"M{x1 - 12} {fb - 12} V{fb - 30} H{rx_}", RETURN, heat, 2))
             p.append(_dot(sx, fb - 12, SUPPLY if heat else IDLE))
             p.append(_dot(rx_, fb - 30, RETURN if heat else IDLE))
     p.extend(emitters)
