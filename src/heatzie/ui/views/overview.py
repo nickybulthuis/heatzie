@@ -173,7 +173,7 @@ def render() -> None:
             f"{c.nl(before_f['degree_days'], 0)}."
         )
 
-    from heatzie.ui.pages import BY_PATH  # late: pages imports the views
+    from heatzie.ui.pages import VIEWS, link  # late: pages imports the views
 
     shown = [f for f in FIGURES if pd.notna(now_f.get(f[0]))]
     if s.aux_step_kw and pd.notna(now_f.get("aux_share_energy")):
@@ -195,8 +195,8 @@ def render() -> None:
                 help=help_,
                 border=True,
             )
-            if page in BY_PATH:
-                st.page_link(BY_PATH[page], label="Meer", icon=":material/arrow_forward:")
+            if page in VIEWS:
+                link(page, "Meer", ":material/arrow_forward:")
     if not s.aux_step_kw and pd.notna(now_f.get("aux_share_time")):
         st.caption("Vul op Instellingen het vermogen per ELK-trap in om de bijverwarming in kWh te schatten.")
 

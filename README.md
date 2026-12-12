@@ -18,6 +18,14 @@ can be added through register profiles.
 
 ## Pages
 
+The menu has nine items in three sections. Related pages share an item and are
+switched at the top of the page: **Overzicht** (Overzicht and Historie),
+**Verwarming** (Stooklijn, Graadminuten, Aanvoer en retour), **Warmtepomp**
+(Compressor, Ontdooien), **Energie** (Energie, SG Ready) and **Instellingen**
+(Instellingen, Registers). The chosen view is in the address
+(`/verwarming?weergave=graadminuten`), and the old addresses such as
+`/stooklijn` still work.
+
 | Page | Shows |
 |---|---|
 | Nu | Priority, compressor frequency, supply vs. calculated supply, return, outdoor, hot water, degree minutes, alarms, last 6 hours; a live schematic of outdoor unit, indoor module, three-way valve, heating and boiler with all sensor values |

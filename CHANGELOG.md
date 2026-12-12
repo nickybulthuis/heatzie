@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- The menu is grouped: nine items in three sections (Dagelijks, Details,
+  Systeem) instead of fifteen. Related pages share an item with a switch at the
+  top; old addresses forward to their new place.
 - Historie page: a season (1 July to 30 June) against the season before,
   month by month, with its setting changes and notes, and the day summaries
   as a CSV that Dutch Excel opens directly.

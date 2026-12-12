@@ -207,10 +207,54 @@ def test_rooms_page_shows_a_card_per_room_and_their_history(filled, monkeypatch)
 
 
 def test_house_page_only_with_room_sensors():
-    from heatzie.ui.pages import HOUSE, PAGES, pages
+    from heatzie.ui.pages import PAGES, menu
 
-    assert HOUSE in pages(True) and HOUSE not in pages(False)
-    assert len(pages(False)) == len(PAGES) - 1
+    def shown(has_rooms):
+        return [p for items in menu(has_rooms).values() for p in items]
+
+    assert PAGES["huis"] in shown(True) and PAGES["huis"] not in shown(False)
+    assert len(shown(False)) == len(PAGES) - 1
+
+
+def test_menu_groups_every_view_once_and_keeps_old_addresses():
+    from heatzie.ui import pages as menu_pages
+    from heatzie.ui.pages import FORWARDS, PAGES, pages
+
+    modules = [v.render.__module__.rsplit(".", 1)[1] for _, v in menu_pages.VIEWS.values()]
+    assert sorted(modules) == sorted(VIEWS)
+    paths = [p.url_path for p in pages(True)]
+    assert len(paths) == len(set(paths))
+    old = {
+        "stooklijn",
+        "graadminuten",
+        "aanvoer-retour",
+        "compressor",
+        "ontdooien",
+        "sg-ready",
+        "historie",
+        "registers",
+    }
+    assert set(FORWARDS) == old and len(PAGES) == 9
+
+
+def test_group_shows_the_view_from_the_url(filled, monkeypatch):
+    for key, value in env(filled).items():
+        monkeypatch.setenv(key, value)
+    st.cache_resource.clear()
+    st.cache_data.clear()
+    at = AppTest.from_string(
+        "from heatzie.ui.pages import PAGES, _render_group, GROUPS\n"
+        "group = next(g for gs in GROUPS.values() for g in gs if g.slug == 'verwarming')\n"
+        "_render_group(group)()\n",
+        default_timeout=30,
+    )
+    at.query_params["weergave"] = "graadminuten"
+    at.run()
+    assert not at.exception
+    assert [h.value for h in at.header] == ["Graadminuten"]
+    at.query_params["weergave"] = "onbekend"
+    at.run()
+    assert [h.value for h in at.header] == ["Graadminuten"]  # the last choice stays
 
 
 def test_setting_changes_and_notes_become_marks(filled, monkeypatch, tmp_path):
