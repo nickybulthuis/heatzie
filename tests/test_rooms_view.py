@@ -61,12 +61,13 @@ def test_rooms_now_with_fresh_stale_missing_and_extra_rooms():
 
 
 def test_drawing_stacks_floors_under_the_roof_with_sides_and_means():
-    rooms = [RoomNow("Slaapkamer", 17.0, has_temp=True), RoomNow("Woonkamer", 21.0, has_temp=True)]
+    rooms = [RoomNow("Slaapkamer", 17.0, has_temp=True, trend=-0.4), RoomNow("Woonkamer", 21.0, has_temp=True)]
     svg, width = house_svg(rooms, LAYOUT, PumpNow(outdoor=3.5, supply=35.0, ret=30.0, heating=True))
     assert width > 0 and svg.startswith("<svg")
     assert svg.index("HELE HUIS") < svg.index("Eerste verdieping") < svg.index("Begane grond")  # roof, then floors
     assert "VOORZIJDE" in svg and "ACHTERZIJDE" in svg
     assert "19,0 °C" in svg  # the whole house
+    assert "°C</tspan><tspan" in svg and "▼ 0,4</tspan></text>" in svg  # the trend right after the temperature
     assert "gem. 17,0 °C" in svg and "gem. 21,0 °C" in svg  # per floor and per side
     assert "BUITEN" in svg and "3,5 °C" in svg and "aanvoer 35,0 °C" in svg and "retour 30,0 °C" in svg
     assert 'class="flow"' in svg and "verwarmt het huis" in svg
