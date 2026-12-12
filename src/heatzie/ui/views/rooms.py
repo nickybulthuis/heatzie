@@ -240,7 +240,7 @@ def pump_now(data: c.Data, max_age_s: float, now: float | None = None) -> PumpNo
 
 
 # The drawing, in the style of the schematic on Nu. All in px of the SVG.
-ROOM_W, ROOM_H = 188, 124  # a room
+ROOM_W, ROOM_H = 188, 136  # a room
 LEFT = 190  # outside on the left: the outdoor temperature and the pipes coming in
 RISER = 44  # inside the left wall: the supply and return risers
 RIGHT = 190  # outside on the right: the floor names and their means
@@ -277,21 +277,63 @@ def _room_svg(room: RoomNow, x: float, y: float, w: float, heating: bool) -> str
         color = "#e8590c" if room.note else MUTED
         note = f" · {room.note}" if room.note else ""
         out.append(_t(x + 14, y + 80, f"💧 {room.humidity:.0f} %{note}", 11.5, color, anchor="start", family=MONO))
-    # Heat emitter: a loop along the floor between the supply and return branches.
-    y0, y1 = y + ROOM_H - 30, y + ROOM_H - 12
-    pts = " ".join(f"L{x + 16 + i * 13} {y0 if i % 2 else y1}" for i in range(1, int((w - 40) // 13)))
-    d = f"M{x + 16} {y1} {pts}"
-    out.append(_pipe(d, SUPPLY, heating, 2))
     out.append("</g>")
     return "".join(out)
 
 
+def emitter_svg(kind: str | None, x: float, y: float, w: float, heating: bool) -> str:
+    """The heat emitter of a room whose floor is at ``y``, drawn over the branch pipes: an underfloor loop
+    between the branches, a radiator panel, or a low convector with fans that turn while the pump heats.
+    Nothing when the type is not set."""
+    hot = SUPPLY if heating else LINE
+    fill = "#fff5f5" if heating else "#fff"
+    if kind == "vloer":
+        y0, y1 = y - 30, y - 12
+        pts = " ".join(f"L{x + 16 + i * 13} {y0 if i % 2 else y1}" for i in range(1, int((w - 40) // 13)))
+        return _pipe(f"M{x + 16} {y1} {pts}", SUPPLY, heating, 2)
+    if kind == "radiator":
+        rx, top, rw, rh = x + 22, y - 46, 56, 38
+        fins = "".join(
+            f'<line x1="{rx + i}" y1="{top + 5}" x2="{rx + i}" y2="{top + rh - 5}" stroke="{hot}" stroke-width="1.5"/>'
+            for i in range(8, rw - 4, 8)
+        )
+        return (
+            f'<rect x="{rx}" y="{top}" width="{rw}" height="{rh}" rx="4" fill="{fill}" stroke="{hot}" '
+            f'stroke-width="2"/>{fins}'
+            f'<line x1="{rx + 6}" y1="{top + rh}" x2="{rx + 6}" y2="{y - 6}" stroke="{hot}" stroke-width="2"/>'
+            f'<line x1="{rx + rw - 6}" y1="{top + rh}" x2="{rx + rw - 6}" y2="{y - 6}" stroke="{hot}" '
+            'stroke-width="2"/>'
+        )
+    if kind == "convector":
+        cx, top, cw, ch = x + 18, y - 40, min(110, w - 36), 30
+        fans = []
+        for i in range(2):
+            fx, fy = cx + cw * (0.3 + 0.4 * i), top + ch / 2
+            blades = "".join(
+                f'<path d="M{fx} {fy} C {fx - 4} {fy - 5}, {fx - 2} {fy - 10}, {fx} {fy - 10} '
+                f'C {fx + 2} {fy - 10}, {fx + 4} {fy - 5}, {fx} {fy} Z" fill="{INK if heating else LINE}" '
+                f'transform="rotate({a} {fx} {fy})"/>'
+                for a in (0, 120, 240)
+            )
+            spin = ' class="fan"' if heating else ""
+            fans.append(
+                f'<circle cx="{fx}" cy="{fy}" r="11" fill="#fff" stroke="{hot}" stroke-width="1.5"/>'
+                f"<g{spin}>{blades}</g>"
+            )
+        return (
+            f'<rect x="{cx}" y="{top}" width="{cw}" height="{ch}" rx="5" fill="{fill}" stroke="{hot}" '
+            f'stroke-width="2"/>{"".join(fans)}'
+        )
+    return ""
+
+
 def house_svg(rooms: list[RoomNow], layout: Layout, pump: PumpNow | None = None) -> tuple[str, int]:
-    """The house in cross-section, drawn like the schematic: a roof with the mean of the whole house, the floors
-    stacked under it (name and mean on the right), the groups side by side split by a wall (name and mean under
-    the ground), every room tinted by its temperature, and the heating: supply and return coming in from the heat
-    pump on the left, up the risers and along every floor through the rooms, flowing while the pump heats the
-    house. Returns the SVG and its width. Rooms without a floor are left out (they are shown apart)."""
+    """The house in cross-section, drawn like the schematic: a roof with the mean of the whole house, the
+    floors stacked under it (name and mean on the right), the groups side by side split by a wall (name and mean
+    under the ground), every room tinted by its temperature with its heat emitter, and the heating: supply and
+    return coming in from the heat pump on the left, up the risers and along every floor through the rooms,
+    flowing while the pump heats the house. Returns the SVG and its width. Rooms without a floor are left out
+    (they are shown apart)."""
     pump = pump or PumpNow()
     by_floor: dict[str, dict[str, list[RoomNow]]] = {}
     for r in rooms:
@@ -328,7 +370,9 @@ def house_svg(rooms: list[RoomNow], layout: Layout, pump: PumpNow | None = None)
 
     p = [
         "<style>.flow{stroke-dasharray:9 9;animation:hzflow 1s linear infinite}"
-        "@keyframes hzflow{to{stroke-dashoffset:-18}}</style>"
+        "@keyframes hzflow{to{stroke-dashoffset:-18}}"
+        ".fan{transform-box:fill-box;transform-origin:center;animation:hzspin 1.2s linear infinite}"
+        "@keyframes hzspin{to{transform:rotate(360deg)}}</style>"
     ]
     # Roof with chimney; the mean of the whole house in the gable.
     mid = (x0 + x1) / 2
@@ -346,6 +390,7 @@ def house_svg(rooms: list[RoomNow], layout: Layout, pump: PumpNow | None = None)
 
     # Rooms, floor by floor.
     walls: list[str] = []
+    emitters: list[str] = []  # drawn last, over the pipes
     for f in floors:
         fy = floor_y[f]
         for j, lane in enumerate(lanes):
@@ -356,6 +401,9 @@ def house_svg(rooms: list[RoomNow], layout: Layout, pump: PumpNow | None = None)
                 in_row = min(MAX_PER_LANE, len(side) - row * MAX_PER_LANE)
                 w = lane_w / in_row  # the rooms share their side of the floor
                 p.append(_room_svg(room, lane_x[j] + col * w, fy + row * ROOM_H, w, heat))
+                emitters.append(
+                    emitter_svg(layout.place(room.name).heating, lane_x[j] + col * w, fy + (row + 1) * ROOM_H, w, heat)
+                )
                 if col:
                     wx = lane_x[j] + col * w
                     walls.append(
@@ -406,6 +454,7 @@ def house_svg(rooms: list[RoomNow], layout: Layout, pump: PumpNow | None = None)
             p.append(_pipe(f"M{x1 - 10} {fb - 30} H{rx_}", RETURN, heat, 2))
             p.append(_dot(sx, fb - 12, SUPPLY if heat else IDLE))
             p.append(_dot(rx_, fb - 30, RETURN if heat else IDLE))
+    p.extend(emitters)
     p.append(_t(14, ys - 64, "VAN DE WARMTEPOMP", 10.5, MUTED, anchor="start", spacing=1.5))
     p.append(_t(14, ys - 46, f"aanvoer {_num_c(pump.supply)}", 12, SUPPLY if heat else MUTED, "bold", "start", MONO))
     p.append(_t(14, ys + 4, f"retour {_num_c(pump.ret)}", 12, RETURN if heat else MUTED, "bold", "start", MONO))

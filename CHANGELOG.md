@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Every room can say how it is heated (underfloor, radiator, convector with
+  fans) on the Instellingen page; Huis draws it, and the convector fans turn
+  while the pump heats the house.
 - Huis draws the house like the schematic on Nu: a roof with the mean of the
   whole house, floors stacked under it, front and back split by a wall, every
   room tinted by its temperature, and supply and return coming in from the

@@ -3,8 +3,9 @@
 Set on the Instellingen page: the floors (top to bottom) and the groups are
 lists you fill in yourself, and every room gets one of each next to its
 sensor; rooms without a sensor can be added so the house looks complete.
-Stored in ``<data dir>/layout.json``. The Huis page uses it to show the house
-as a grid (floors as rows, groups as columns) with the mean per floor and group.
+Every room can also say how it is heated (underfloor, radiator, convector with
+a fan). Stored in ``<data dir>/layout.json``. The Huis page uses it to draw the
+house (floors stacked, groups side by side) with the mean per floor and group.
 """
 
 from __future__ import annotations
@@ -22,12 +23,23 @@ GROUND = "Begane grond"
 FLOORS = ("Zolder", "Tweede verdieping", "Eerste verdieping", GROUND, "Kelder")
 GROUPS = ("Voorzijde", "Achterzijde")
 OLD_SIDES = {"voor": "Voorzijde", "achter": "Achterzijde"}  # layout.json from before groups were free
+# How a room is heated: stored key -> label. The Huis drawing has a symbol for each.
+HEATING = {"vloer": "Vloerverwarming", "radiator": "Radiator", "convector": "Convector met ventilator"}
+
+
+def heating_key(value: object) -> str | None:
+    """A heating type from its key or its label; None for anything else."""
+    text = str(value).strip() if value else ""
+    if text in HEATING:
+        return text
+    return next((k for k, label in HEATING.items() if label.lower() == text.lower()), None)
 
 
 @dataclass(frozen=True)
 class Place:
     floor: str | None = None
     group: str | None = None
+    heating: str | None = None  # a key of HEATING
 
 
 def _names(raw: object, default: tuple[str, ...]) -> tuple[str, ...]:
@@ -64,9 +76,9 @@ class Layout:
             "floors": list(self.floors),
             "groups": list(self.groups),
             "rooms": {
-                name: {k: v for k, v in (("floor", p.floor), ("group", p.group)) if v}
+                name: {k: v for k, v in (("floor", p.floor), ("group", p.group), ("heating", p.heating)) if v}
                 for name, p in self.places.items()
-                if p.floor or p.group or name in self.extra
+                if p.floor or p.group or p.heating or name in self.extra
             },
             "extra": list(self.extra),
         }
@@ -82,7 +94,9 @@ class Layout:
                 continue
             floor = str(p["floor"]).strip() if p.get("floor") else None
             group = p.get("group") or OLD_SIDES.get(str(p.get("side")))
-            places[str(name)] = Place(floor or None, str(group).strip() if group else None)
+            places[str(name)] = Place(
+                floor or None, str(group).strip() if group else None, heating_key(p.get("heating"))
+            )
         return cls(
             places,
             _names(raw.get("extra"), ()),
@@ -94,10 +108,10 @@ class Layout:
 # The simulator's rooms (profiles/zigbee2mqtt/example_rooms.yaml), placed, with two rooms without a sensor.
 EXAMPLE = Layout(
     {
-        "Woonkamer": Place(GROUND, "Achterzijde"),
-        "Keuken": Place(GROUND, "Voorzijde"),
-        "Slaapkamer": Place("Eerste verdieping", "Voorzijde"),
-        "Badkamer": Place("Eerste verdieping", "Achterzijde"),
+        "Woonkamer": Place(GROUND, "Achterzijde", "vloer"),
+        "Keuken": Place(GROUND, "Voorzijde", "convector"),
+        "Slaapkamer": Place("Eerste verdieping", "Voorzijde", "radiator"),
+        "Badkamer": Place("Eerste verdieping", "Achterzijde", "radiator"),
         "Zolder": Place("Zolder", None),
     },
     ("Keuken", "Zolder"),
