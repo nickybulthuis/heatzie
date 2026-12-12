@@ -310,11 +310,12 @@ def emitter_svg(kind: str | None, x: float, y: float, w: float, heating: bool) -
             'stroke-width="2"/>'
         )
     if kind == "convector_zonder":
-        # As tall as a radiator: a cabinet with thin lamellae over its full height, closer together than a
-        # radiator's fins, and no fans.
+        # As tall as a radiator: a cabinet with the finned element in its bottom half only (thin lamellae,
+        # closer together than a radiator's fins), nothing in the top half and no fans.
         cx, top, cw, ch = x + 22, y - 46, min(84, w - 44), 38
         lamellae = "".join(
-            f'<line x1="{cx + i}" y1="{top + 5}" x2="{cx + i}" y2="{top + ch - 5}" stroke="{hot}" stroke-width="1"/>'
+            f'<line x1="{cx + i}" y1="{top + ch / 2}" x2="{cx + i}" y2="{top + ch - 5}" stroke="{hot}" '
+            'stroke-width="1"/>'
             for i in range(6, int(cw) - 3, 4)
         )
         return (
@@ -325,15 +326,16 @@ def emitter_svg(kind: str | None, x: float, y: float, w: float, heating: bool) -
             'stroke-width="2"/>'
         )
     if kind == "convector":
-        # As tall as a radiator: a cabinet with a grille on top and the fans in the bottom.
+        # As tall as a radiator: a cabinet with the fans in the top and the lamellae in the bottom.
         cx, top, cw, ch = x + 22, y - 46, min(84, w - 44), 38
-        grille = "".join(
-            f'<line x1="{cx + i}" y1="{top + 5}" x2="{cx + i}" y2="{top + 12}" stroke="{hot}" stroke-width="1.5"/>'
+        lamellae = "".join(
+            f'<line x1="{cx + i}" y1="{top + ch - 12}" x2="{cx + i}" y2="{top + ch - 5}" stroke="{hot}" '
+            'stroke-width="1.5"/>'
             for i in range(7, int(cw) - 4, 6)
         )
         fans = []
         for i in range(2):
-            fx, fy = cx + cw * (0.28 + 0.44 * i), top + 12 + (ch - 12) / 2  # centred under the grille
+            fx, fy = cx + cw * (0.28 + 0.44 * i), top + (ch - 12) / 2 + 1  # centred above the lamellae
             blades = "".join(
                 f'<path d="M{fx} {fy} C {fx - 3} {fy - 4}, {fx - 2} {fy - 8}, {fx} {fy - 8} '
                 f'C {fx + 2} {fy - 8}, {fx + 3} {fy - 4}, {fx} {fy} Z" fill="{INK if heating else LINE}" '
@@ -348,7 +350,7 @@ def emitter_svg(kind: str | None, x: float, y: float, w: float, heating: bool) -
             )
         return (
             f'<rect x="{cx}" y="{top}" width="{cw}" height="{ch}" rx="4" fill="{fill}" stroke="{hot}" '
-            f'stroke-width="2"/>{grille}{"".join(fans)}'
+            f'stroke-width="2"/>{lamellae}{"".join(fans)}'
             f'<line x1="{cx + 6}" y1="{top + ch}" x2="{cx + 6}" y2="{y - 6}" stroke="{hot}" stroke-width="2"/>'
             f'<line x1="{cx + cw - 6}" y1="{top + ch}" x2="{cx + cw - 6}" y2="{y - 6}" stroke="{hot}" '
             'stroke-width="2"/>'
