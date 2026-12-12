@@ -305,24 +305,32 @@ def emitter_svg(kind: str | None, x: float, y: float, w: float, heating: bool) -
             'stroke-width="2"/>'
         )
     if kind == "convector":
-        cx, top, cw, ch = x + 18, y - 40, min(110, w - 36), 30
+        # As tall as a radiator: a cabinet with a grille on top and the fans in the bottom.
+        cx, top, cw, ch = x + 22, y - 46, min(84, w - 44), 38
+        grille = "".join(
+            f'<line x1="{cx + i}" y1="{top + 5}" x2="{cx + i}" y2="{top + 12}" stroke="{hot}" stroke-width="1.5"/>'
+            for i in range(7, int(cw) - 4, 6)
+        )
         fans = []
         for i in range(2):
-            fx, fy = cx + cw * (0.3 + 0.4 * i), top + ch / 2
+            fx, fy = cx + cw * (0.28 + 0.44 * i), top + ch - 13
             blades = "".join(
-                f'<path d="M{fx} {fy} C {fx - 4} {fy - 5}, {fx - 2} {fy - 10}, {fx} {fy - 10} '
-                f'C {fx + 2} {fy - 10}, {fx + 4} {fy - 5}, {fx} {fy} Z" fill="{INK if heating else LINE}" '
+                f'<path d="M{fx} {fy} C {fx - 3} {fy - 4}, {fx - 2} {fy - 8}, {fx} {fy - 8} '
+                f'C {fx + 2} {fy - 8}, {fx + 3} {fy - 4}, {fx} {fy} Z" fill="{INK if heating else LINE}" '
                 f'transform="rotate({a} {fx} {fy})"/>'
                 for a in (0, 120, 240)
             )
             spin = ' class="fan"' if heating else ""
             fans.append(
-                f'<circle cx="{fx}" cy="{fy}" r="11" fill="#fff" stroke="{hot}" stroke-width="1.5"/>'
+                f'<circle cx="{fx}" cy="{fy}" r="9" fill="#fff" stroke="{hot}" stroke-width="1.5"/>'
                 f"<g{spin}>{blades}</g>"
             )
         return (
-            f'<rect x="{cx}" y="{top}" width="{cw}" height="{ch}" rx="5" fill="{fill}" stroke="{hot}" '
-            f'stroke-width="2"/>{"".join(fans)}'
+            f'<rect x="{cx}" y="{top}" width="{cw}" height="{ch}" rx="4" fill="{fill}" stroke="{hot}" '
+            f'stroke-width="2"/>{grille}{"".join(fans)}'
+            f'<line x1="{cx + 6}" y1="{top + ch}" x2="{cx + 6}" y2="{y - 6}" stroke="{hot}" stroke-width="2"/>'
+            f'<line x1="{cx + cw - 6}" y1="{top + ch}" x2="{cx + cw - 6}" y2="{y - 6}" stroke="{hot}" '
+            'stroke-width="2"/>'
         )
     return ""
 
