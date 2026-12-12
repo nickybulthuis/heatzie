@@ -293,9 +293,14 @@ def emitter_svg(kind: str | None, x: float, y: float, w: float, heating: bool) -
     hot = SUPPLY if heating else LINE
     fill = "#fff5f5" if heating else "#fff"
     if kind == "vloer":
-        y0, y1 = y - 30, y - 12
-        pts = " ".join(f"L{x + 16 + i * 13} {y0 if i % 2 else y1}" for i in range(1, int((w - 40) // 13)))
-        return _pipe(f"M{x + 16} {y1} {pts}", SUPPLY, heating, 2)
+        # Supply and return both zigzag between the branches, half a step apart, like the snail-shell
+        # (bifilar) loop of underfloor heating: warm and cooled water side by side.
+        n = int((w - 40) // 13)
+        supply = " ".join(f"L{x + 16 + i * 13} {y - 26 if i % 2 else y - 12}" for i in range(1, n))
+        back = " ".join(f"L{x + 22.5 + i * 13} {y - 16 if i % 2 else y - 30}" for i in range(1, n))
+        return _pipe(f"M{x + 16} {y - 12} {supply}", SUPPLY, heating, 2) + _pipe(
+            f"M{x + 22.5} {y - 30} {back}", RETURN, heating, 2, reverse=True
+        )
     if kind == "radiator":
         rx, top, rw, rh = x + 22, y - 46, 56, 38
         fins = "".join(
