@@ -5,7 +5,17 @@ import pandas as pd
 from heatzie.layout import GROUND, Layout, Place, floor_means
 from heatzie.profiles import load_profiles
 from heatzie.ui import common as c
-from heatzie.ui.views.rooms import RoomNow, card, floor_series, house_grid, humidity_note, rooms_now, temp_color
+from heatzie.ui.views.rooms import (
+    PumpNow,
+    RoomNow,
+    card,
+    floor_series,
+    house_grid,
+    house_svg,
+    humidity_note,
+    rooms_now,
+    temp_color,
+)
 
 FRONT, BACK = "Voorzijde", "Achterzijde"
 PROFILE_DIR = Path(__file__).resolve().parents[1] / "profiles"
@@ -50,19 +60,20 @@ def test_rooms_now_with_fresh_stale_missing_and_extra_rooms():
     assert "geen sensor" in card(by_name["Keuken"])
 
 
-def test_grid_rows_by_floor_and_columns_by_side():
+def test_drawing_stacks_floors_under_the_roof_with_sides_and_means():
     rooms = [RoomNow("Slaapkamer", 17.0, has_temp=True), RoomNow("Woonkamer", 21.0, has_temp=True)]
-    html = house_grid(rooms, LAYOUT)
-    assert html.index("Eerste verdieping") < html.index("Begane grond")  # top floor first
-    assert "Voorzijde" in html and "Achterzijde" in html and "1fr" not in html
-    # Totals: per floor on the right, per side in the bottom row, the whole house in the corner.
-    assert "gem. eerste verdieping" in html and "gem. voorzijde" in html and "gem. achterzijde" in html
-    assert "17,0 °C" in html and "21,0 °C" in html and html.index("hele huis") < html.index("19,0 °C")
-    assert html.index('alt="dak"') < html.index("Slaapkamer") < html.index("Woonkamer")  # the roof on top
-    with_outdoor = house_grid(rooms, LAYOUT, outdoor=3.5)
-    assert "buiten" in with_outdoor and "3,5 °C" in with_outdoor
-    plain = house_grid(rooms, Layout())  # nothing placed: one row of cards, no floor names
-    assert "Begane grond" not in plain and "Woonkamer" in plain
+    svg, width = house_svg(rooms, LAYOUT, PumpNow(outdoor=3.5, supply=35.0, ret=30.0, heating=True))
+    assert width > 0 and svg.startswith("<svg")
+    assert svg.index("HELE HUIS") < svg.index("Eerste verdieping") < svg.index("Begane grond")  # roof, then floors
+    assert "VOORZIJDE" in svg and "ACHTERZIJDE" in svg
+    assert "19,0 °C" in svg  # the whole house
+    assert "gem. 17,0 °C" in svg and "gem. 21,0 °C" in svg  # per floor and per side
+    assert "BUITEN" in svg and "3,5 °C" in svg and "aanvoer 35,0 °C" in svg and "retour 30,0 °C" in svg
+    assert 'class="flow"' in svg and "verwarmt het huis" in svg
+    idle, _ = house_svg(rooms, LAYOUT, PumpNow(heating=False))
+    assert 'class="flow"' not in idle and "verwarmt nu niet" in idle and "BUITEN" not in idle
+    plain = house_grid(rooms, Layout())  # nothing placed: one row of cards, no drawing
+    assert "<img" not in plain and "Woonkamer" in plain
 
 
 def test_floor_means():
@@ -159,15 +170,18 @@ def test_floors_and_groups_are_free_to_choose():
     )
     assert layout.floor_order() == ["Boven", "Onder", "Kelder"]  # a floor no longer listed still shows, last
     rooms = [RoomNow(n, t, has_temp=True) for n, t in (("A", 18.0), ("B", 20.0), ("C", 22.0), ("D", 12.0))]
-    html = house_grid(rooms, layout)
-    assert html.index("Noord") < html.index("Zuid") < html.index("Oost")
+    html, _ = house_svg(rooms, layout)
+    assert html.index("NOORD") < html.index("ZUID") < html.index("OOST")
     assert html.index("Boven") < html.index("Onder") < html.index("Kelder")
 
 
 def test_rooms_without_a_floor_come_after_the_picture():
     layout = Layout({"Zolderkamer": Place("Boven", "Noord")}, floors=("Boven",), groups=("Noord",))
-    html = house_grid([RoomNow("Zolderkamer", 18.0, has_temp=True), RoomNow("Hal", 19.0, has_temp=True)], layout)
-    assert html.index('alt="dak"') < html.index("Zolderkamer") and html.index("Niet ingedeeld") < html.index("Hal")
+    rooms = [RoomNow("Zolderkamer", 18.0, has_temp=True), RoomNow("Hal", 19.0, has_temp=True)]
+    out = house_grid(rooms, layout)
+    assert out.index("<img") < out.index("Niet ingedeeld") < out.index("Hal")
+    svg, _ = house_svg(rooms, layout)
+    assert "Zolderkamer" in svg and "Hal" not in svg
 
 
 def test_old_layout_files_still_read():
