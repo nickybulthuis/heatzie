@@ -170,6 +170,74 @@ registers:
     group: hot_water
     role: dhw_stop_low
 
+  # Periodic increase (legionella).
+  - id: hw_periodic
+    name: Periodiek verhogen warm water
+    address: 65
+    function: holding
+    type: s8
+    group: hot_water
+    role: dhw_periodic
+    enum: {0: Uit, 1: Aan}
+
+  - id: hw_periodic_interval
+    name: Interval periodiek verhogen
+    address: 66
+    function: holding
+    type: s8
+    unit: days
+    group: hot_water
+    role: dhw_periodic_interval
+
+  - id: hw_periodic_stop
+    name: Stoptemperatuur periodiek verhogen
+    address: 61
+    function: holding
+    type: s16
+    factor: 10
+    unit: "°C"
+    group: hot_water
+    role: dhw_periodic_stop
+
+  # --- Heating curve (climate system 1) -------------------------------------
+  # Settings of the pump; climate system 2 uses 25, 29, 33 and 37.
+  - id: heating_curve_s1
+    name: Stooklijn klimaatsysteem 1
+    address: 26
+    function: holding
+    type: s8
+    group: heating_curve
+    role: heating_curve
+
+  - id: heating_offset_s1
+    name: Stooklijnverschuiving klimaatsysteem 1
+    address: 30
+    function: holding
+    type: s8
+    unit: K
+    group: heating_curve
+    role: heating_offset
+
+  - id: supply_min_s1
+    name: Minimale aanvoer klimaatsysteem 1
+    address: 34
+    function: holding
+    type: s16
+    factor: 10
+    unit: "°C"
+    group: heating_curve
+    role: supply_min
+
+  - id: supply_max_s1
+    name: Maximale aanvoer klimaatsysteem 1
+    address: 38
+    function: holding
+    type: s16
+    factor: 10
+    unit: "°C"
+    group: heating_curve
+    role: supply_max
+
   # --- Degree minutes -------------------------------------------------------
   - id: degree_minutes
     name: Graadminuten

@@ -502,3 +502,41 @@ def test_a_silent_sensor_keeps_its_last_value_as_the_latest(tmp_path):
     collector = Collector(settings, profile, store, None, rooms=_cache_rooms())  # nothing heard yet
     assert collector.poll_rooms(ts=2000) == 0
     assert store.latest()["room_woonkamer_temp"] == (1000, 21.5)
+
+
+def test_settings_are_read_every_ten_minutes_and_every_change_is_logged(tmp_path, profile):
+    from heatzie.collector.service import SETTINGS_EVERY_S
+
+    settings = Settings.from_env({"HEATZIE_SIMULATE": "true", "HEATZIE_DATA_DIR": str(tmp_path)})
+    store = Store(settings.db_path)
+    clock = FakeClock()
+    driver = SimulatorDriver(profile, clock=clock)
+    collector = Collector(settings, profile, store, driver)
+    collector.run_probe()
+    curve = profile.by_id()["heating_curve_s1"]
+    assert curve.is_setting and not profile.by_id()["degree_minutes"].is_setting
+
+    collector.poll_once(ts=int(clock.t))
+    first = len(store.series(["heating_curve_s1"], 0))
+    for _ in range(SETTINGS_EVERY_S // 60 - 1):  # polls within ten minutes skip the settings
+        clock.t += 60
+        collector.poll_once(ts=int(clock.t))
+    assert len(store.series(["heating_curve_s1"], 0)) == first == 1
+    clock.t += 60
+    collector.poll_once(ts=int(clock.t))
+    assert len(store.series(["heating_curve_s1"], 0)) == 2
+
+    # A changed setting lands in the change log at the next settings read.
+    driver.sim.state.heating_curve = 7
+    clock.t += SETTINGS_EVERY_S
+    collector.poll_once(ts=int(clock.t))
+    logged = [v for _, rid, v in store.changes(["heating_curve_s1"], 0, int(clock.t) + 1)]
+    assert logged == [6, 7]
+
+
+def test_simulated_offset_changes_move_the_calculated_supply():
+    sim = Simulation(start=START)
+    sim.state.outdoor = 0.0
+    base = sim.state.supply_target
+    sim.state.heating_offset = -1
+    assert sim.state.supply_target == pytest.approx(base - 1.5)

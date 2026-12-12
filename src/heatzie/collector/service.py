@@ -38,7 +38,11 @@ STATE_ROLES = frozenset({"aux_heater"})
 
 
 def is_state(reg: Register) -> bool:
-    return reg.enum is not None or reg.role in STATE_ROLES
+    """A register whose every change is logged exactly: a state (priority, SG Ready) or a setting."""
+    return reg.enum is not None or reg.role in STATE_ROLES or reg.is_setting
+
+
+SETTINGS_EVERY_S = 600  # settings hardly change: read them every ten minutes, not every poll
 
 
 REPROBE_AFTER_FAILED_POLLS = 10
@@ -152,6 +156,7 @@ class Collector:
         self._last_summary = 0.0
         self._last_state: dict[str, float | None] = store.last_changes()
         self._last_probe = 0.0
+        self._last_settings_poll = 0.0  # 0: read the settings in the next poll
         self._last_reload = 0.0  # without a heat pump a reload is not followed by a probe
         saved = store.meta().get("settings_saved_at")
         self._settings_applied = saved if isinstance(saved, (int, float)) else 0.0
@@ -195,6 +200,7 @@ class Collector:
                 "probe: %-8s %-32s %s %s", r.status, r.id, "-" if r.value is None else f"{r.value:g}", r.error or ""
             )
         self._last_probe = time.time()
+        self._last_settings_poll = 0.0
         self.store.set_meta(probe_at=int(self._last_probe), probe_found=found, probe_total=len(rows))
 
     def reload_requested(self) -> bool:
@@ -288,7 +294,12 @@ class Collector:
         started = time.monotonic()
         values: list[tuple[str, float | None]] = []
         errors = 0
+        read_settings = ts - self._last_settings_poll >= SETTINGS_EVERY_S
+        if read_settings:
+            self._last_settings_poll = ts
         for reg in self.active:
+            if reg.is_setting and not read_settings:
+                continue
             try:
                 _, decoded = read_register(self.driver, self.profile, reg, self.rooms)
                 if reg.is_mqtt and decoded.value is None:
@@ -308,7 +319,13 @@ class Collector:
                     if rid not in self._last_state:
                         continue  # the first value seen is no change; the summary line shows it
                     before = self._last_state[rid]
-                    log.info("change: %s %s -> %s", by_id[rid].name, show(by_id[rid], before), show(by_id[rid], value))
+                    log.info(
+                        "%s: %s %s -> %s",
+                        "setting" if by_id[rid].is_setting else "change",
+                        by_id[rid].name,
+                        show(by_id[rid], before),
+                        show(by_id[rid], value),
+                    )
                 self._last_state.update(changed)
         self._rooms_meta()
         ok = bool(values) or not self.active
