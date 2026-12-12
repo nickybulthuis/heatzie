@@ -13,8 +13,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from heatzie import analysis as a
-from heatzie import events as ev
+from heatzie import daily as daily_mod
 from heatzie.ui import common as c
 
 KWH_DHW, KWH_HEAT = "kWh warm water", "kWh verwarming"
@@ -33,9 +32,13 @@ def render() -> None:
 
     complete = daily.iloc[:-1]  # today is still running
     labels = c.day_labels(daily.index)
+    opacity = c.coverage_opacity(daily.get("Dekking"))
+    # Totals, shares and the scatter only use days that were measured (almost) completely.
+    if "Dekking" in complete:
+        complete = complete[complete["Dekking"] >= daily_mod.COMPLETE]
     col = st.columns(4)
     if "kWh" in daily:
-        col[0].metric("kWh gisteren", f"{complete['kWh'].iloc[-1]:.1f}".replace(".", ",") if len(complete) else "–")
+        col[0].metric("kWh gisteren", c.nl(daily["kWh"].iloc[-2]) if len(daily) >= 2 else "–")
         col[1].metric("kWh vandaag (tot nu)", f"{daily['kWh'].iloc[-1]:.1f}".replace(".", ","))
     if "Compressor (uur)" in daily:
         col[2].metric("Compressor vandaag", f"{daily['Compressor (uur)'].iloc[-1]:.1f} uur".replace(".", ","))
@@ -52,9 +55,19 @@ def render() -> None:
         if KWH_DHW in daily:
             fig = go.Figure()
             fig.add_trace(
-                go.Bar(x=labels, y=daily[KWH_HEAT], name="verwarming en overig", marker_color=c.COLORS["power"])
+                go.Bar(
+                    x=labels,
+                    y=daily[KWH_HEAT],
+                    name="verwarming en overig",
+                    marker_color=c.COLORS["power"],
+                    marker_opacity=opacity,
+                )
             )
-            fig.add_trace(go.Bar(x=labels, y=daily[KWH_DHW], name="warm water", marker_color=c.COLORS["dhw"]))
+            fig.add_trace(
+                go.Bar(
+                    x=labels, y=daily[KWH_DHW], name="warm water", marker_color=c.COLORS["dhw"], marker_opacity=opacity
+                )
+            )
             fig.update_yaxes(title_text="kWh")
             c.show(c.layout(fig, height=300, title="Elektra per dag", barmode="stack"))
             total = complete[[KWH_HEAT, KWH_DHW]].sum()
@@ -65,7 +78,9 @@ def render() -> None:
                     "onder verwarming en overig."
                 )
         else:
-            fig = go.Figure(go.Bar(x=labels, y=daily["kWh"], name="kWh", marker_color=c.COLORS["power"]))
+            fig = go.Figure(
+                go.Bar(x=labels, y=daily["kWh"], name="kWh", marker_color=c.COLORS["power"], marker_opacity=opacity)
+            )
             fig.update_yaxes(title_text="kWh")
             c.show(c.layout(fig, height=300, title="Elektra per dag"))
     else:
@@ -92,6 +107,7 @@ def render() -> None:
                     y=daily[name],
                     name=name.replace(" (uur)", ""),
                     marker_color=colors[name],
+                    marker_opacity=opacity,
                     # Heating and hot water stack into one compressor bar; ELK stands beside it.
                     offsetgroup="elk" if name == "ELK (uur)" else "compressor",
                 )
@@ -143,61 +159,37 @@ def render() -> None:
         c.show(
             c.layout(fig, height=360, title=f"{y.split(' ')[0]} per dag tegen buitentemperatuur", hovermode="closest")
         )
+    c.coverage_note(daily.get("Dekking"))
     c.missing_note(
         data, "electric_power", "compressor_hz", "priority", "aux_heater", "compressor_starts", "outdoor_temp"
     )
 
 
+# Day summary key -> column on this page.
+COLUMNS = {
+    "kwh": "kWh",
+    "kwh_dhw": KWH_DHW,
+    "compressor_h": "Compressor (uur)",
+    "compressor_dhw_h": HOURS_DHW,
+    "aux_h": "ELK (uur)",
+    "starts": "Starts",
+    "outdoor_mean": "Buiten (°C)",
+    "coverage": "Dekking",
+}
+
+
 @st.cache_data(ttl=300, show_spinner="Gegevens per dag berekenen…")
 def per_day(_data: c.Data, since: int) -> pd.DataFrame:
-    """One row per local day. Cached for 5 minutes; the hash ignores ``_data``."""
-    data = _data
-    now = time.time()
-    start = pd.Timestamp(since, unit="s", tz="UTC").tz_convert(c.tz())
-    end = pd.Timestamp(now, unit="s", tz="UTC").tz_convert(c.tz())
-    gap = c.max_gap_s()
-    columns: dict[str, pd.Series] = {}
-
-    df = data.series(
-        ["electric_power", "compressor_hz", "outdoor_temp", "compressor_starts", "compressor_hours_dhw"], since
-    )
-    hw = None
-    if data.has("priority"):
-        hw = ev.state_spans(data.changes("priority", since), start, end, lambda v: v == ev.PRIO_HOT_WATER)
-    if "electric_power" in df:
-        columns["kWh"] = a.kwh_per_day(df["electric_power"], gap)
-        if hw is not None:
-            power = df["electric_power"].dropna()
-            kwh = a.energy_kwh(power, gap)[a.in_spans(power.index, hw)]
-            columns[KWH_DHW] = kwh.groupby(kwh.index.normalize()).sum()
-    if "compressor_hz" in df:
-        hz = df["compressor_hz"].dropna()
-        steps = a.step_durations(hz.index, gap)
-        running = steps[hz > 0]
-        columns["Compressor (uur)"] = running.groupby(running.index.normalize()).sum() / a.HOUR
-        if hw is not None:
-            dhw = steps[(hz > 0) & a.in_spans(hz.index, hw)]
-            columns[HOURS_DHW] = dhw.groupby(dhw.index.normalize()).sum() / a.HOUR
-    if HOURS_DHW not in columns and "compressor_hours_dhw" in df:
-        # Without a priority log: the pump's own counter (whole hours, so coarse per day).
-        columns[HOURS_DHW] = a.counter_per_day(df["compressor_hours_dhw"])
-    if "outdoor_temp" in df:
-        columns["Buiten (°C)"] = a.daily_mean(df["outdoor_temp"])
-    if "compressor_starts" in df:
-        columns["Starts"] = a.counter_per_day(df["compressor_starts"])
-    if data.has("aux_heater"):
-        aux = a.intervals_from_changes(data.changes("aux_heater", since), start, end)
-        columns["ELK (uur)"] = a.hours_per_day(a.where(aux, lambda v: v > 0))
-
-    if not columns:
-        return pd.DataFrame()
-    daily = pd.DataFrame(columns)
-    if daily.dropna(how="all").empty:
+    """One row per local day, from the day summaries. Cached for 5 minutes; the hash ignores ``_data``."""
+    days = _data.daily(since)
+    daily = days[list(COLUMNS)].rename(columns=COLUMNS).dropna(axis=1, how="all")
+    if daily.empty or set(daily.columns) <= {"Dekking"}:
         return pd.DataFrame()
     # Every day from the first day with data until today; runtime 0 on days without running.
-    days = pd.date_range(daily.dropna(how="all").index.min(), end.normalize(), freq="D")
-    fill = {k: 0.0 for k in ("Compressor (uur)", "ELK (uur)", HOURS_DHW, KWH_DHW) if k in daily}
-    daily = daily.reindex(days).fillna(fill)
+    end = pd.Timestamp(time.time(), unit="s", tz="UTC").tz_convert(c.tz()).normalize()
+    all_days = pd.date_range(daily.index.min(), end, freq="D")
+    fill = {k: 0.0 for k in ("Compressor (uur)", "ELK (uur)", HOURS_DHW, KWH_DHW, "Dekking") if k in daily}
+    daily = daily.reindex(all_days).fillna(fill)
     if KWH_DHW in daily:
         daily[KWH_HEAT] = (daily["kWh"] - daily[KWH_DHW]).clip(lower=0)
     if HOURS_DHW in daily and "Compressor (uur)" in daily:

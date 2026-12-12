@@ -21,7 +21,7 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-from heatzie.profiles.roles import ROLES
+from heatzie.profiles.roles import ROLES, SETTING_ROLES
 
 ALLOWED_UNITS = {"", "°C", "K", "Hz", "W", "kW", "kWh", "A", "V", "%", "h", "min", "s", "days", "DM", "l/min", "bar"}
 
@@ -81,6 +81,7 @@ class Register(BaseModel):
     role: str | None = None
     enum: dict[int, str] | None = None
     verified: bool = False
+    setting: bool = False  # a setting of the pump, not a measurement (implied by a role in SETTING_ROLES)
     writable: bool = False
     source: str | None = None
     note: str | None = None
@@ -114,6 +115,10 @@ class Register(BaseModel):
             if missing:
                 raise ValueError(f"missing {', '.join(missing)} (or device and key for an MQTT sensor)")
         return self
+
+    @property
+    def is_setting(self) -> bool:
+        return self.setting or self.role in SETTING_ROLES
 
     @property
     def is_mqtt(self) -> bool:

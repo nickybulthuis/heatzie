@@ -12,6 +12,9 @@ the UI reads from another process.
 Short events (compressor runs, hot water charges) do not survive averaging,
 so the collector also stores one row per finished event in ``events``, with a
 JSON summary (see ``heatzie.events``). Kept as long as the aggregates.
+
+A summary per finished day (see ``heatzie.daily``) goes to ``daily``, one row
+per day and key, and is kept without an end date.
 """
 
 from __future__ import annotations
@@ -74,6 +77,13 @@ CREATE TABLE IF NOT EXISTS events (
     end   INTEGER NOT NULL,
     data  TEXT    NOT NULL,   -- JSON summary
     PRIMARY KEY (kind, start)
+);
+
+CREATE TABLE IF NOT EXISTS daily (
+    day   TEXT NOT NULL,    -- local date, YYYY-MM-DD
+    key   TEXT NOT NULL,    -- see heatzie.daily.KEYS
+    value REAL,
+    PRIMARY KEY (day, key)
 );
 
 CREATE TABLE IF NOT EXISTS meta (
@@ -164,6 +174,14 @@ class Store:
         with self._connect() as con:
             con.executemany("INSERT OR REPLACE INTO events (kind, start, end, data) VALUES (?, ?, ?, ?)", data)
         return len(data)
+
+    def save_daily(self, days: dict[str, dict[str, float]], overwrite: bool = True) -> int:
+        """Store day summaries. Without ``overwrite`` only keys a day does not have yet are added."""
+        verb = "INSERT OR REPLACE" if overwrite else "INSERT OR IGNORE"
+        rows = [(day, key, value) for day, values in days.items() for key, value in values.items()]
+        with self._connect() as con:
+            con.executemany(f"{verb} INTO daily (day, key, value) VALUES (?, ?, ?)", rows)
+        return len(rows)
 
     def set_meta(self, **items: object) -> None:
         with self._connect() as con:
@@ -257,6 +275,21 @@ class Store:
                 (kind, since, until),
             ).fetchall()
         return [(start, end, json.loads(data)) for start, end, data in rows]
+
+    def daily(self, since: str, until: str | None = None) -> list[tuple[str, str, float | None]]:
+        """Stored day summaries from day ``since`` up to (not including) ``until`` (both 'YYYY-MM-DD')."""
+        with self._connect() as con:
+            return con.execute(
+                "SELECT day, key, value FROM daily WHERE day >= ? AND day < ? ORDER BY day",
+                (since, until or "9999-12-31"),
+            ).fetchall()
+
+    def oldest(self) -> int | None:
+        """Timestamp of the oldest sample, raw or aggregated."""
+        with self._connect() as con:
+            agg = con.execute("SELECT MIN(ts) FROM samples_5m").fetchone()[0]
+            raw = con.execute("SELECT MIN(ts) FROM samples").fetchone()[0]
+        return min((t for t in (agg, raw) if t is not None), default=None)
 
     def oldest_raw(self) -> int | None:
         """Timestamp of the oldest raw sample: before it there are only aggregates."""

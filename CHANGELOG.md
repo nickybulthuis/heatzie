@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Settings of the pump (heating curve, offset, minimum and maximum supply,
+  hot water start and stop, periodic increase, degree minute thresholds) are
+  read every ten minutes instead of every poll, and every change is logged.
+  The SMO S40 profile has the heating curve, offset, minimum and maximum
+  supply and the periodic hot water settings (not yet verified).
+- Day summaries: after every day the collector stores kWh, running time,
+  starts, hot water charges, defrosts, outdoor, supply and return and how much
+  of the day was measured. They are kept without an end date, so a year or a
+  season loads fast. The Energie page reads them; days with gaps in the data
+  are drawn faint and left out of totals and comparisons.
+- Huis page is optional: it is in the menu only when room sensors are set up,
+  so HeatZIE works with the heat pump alone. It now answers a heat pump
+  question: does the heating curve suit the house? Per heating day the mean
+  indoor temperature against the mean outdoor temperature, with a trend line
+  and a verdict (curve too flat, too steep, shift too high or too low, or
+  fine) against a wanted temperature, and per room how far it cools when it
+  freezes (a hint for balancing). The pump strip and the supply and return
+  axis show only while the pump delivers data. Each side (front, back) is
+  framed as a column, and the means are labelled.
 - Logging: the collector tells what it does, for the heat pump and the room
   sensors: connections, the probe result, state changes, new and silent MQTT
   devices, and every five minutes the main values. `HEATZIE_LOG_LEVEL=debug`

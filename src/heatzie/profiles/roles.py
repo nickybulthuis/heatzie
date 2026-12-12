@@ -32,6 +32,9 @@ ROLES: dict[str, str] = {
     "dhw_stop_low": "Stop warm water (zuinig)",
     "dhw_stop_normal": "Stop warm water (normaal)",
     "dhw_stop_high": "Stop warm water (luxe)",
+    "dhw_periodic": "Periodiek verhogen warm water",
+    "dhw_periodic_interval": "Interval periodiek verhogen",
+    "dhw_periodic_stop": "Stoptemperatuur periodiek verhogen",
     # Status
     "priority": "Prioriteit",
     "alarm": "Alarm",
@@ -68,3 +71,27 @@ ROLES: dict[str, str] = {
     "suction_gas_temp": "Zuiggas",
     "evaporator_temp": "Verdamper",
 }
+
+# Roles that are settings of the pump, not measurements: they change only when someone changes them. The collector
+# reads them less often and logs every change exactly, so the UI can show when a setting changed and what followed.
+# A register without one of these roles can be marked a setting in its profile with ``setting: true``.
+SETTING_ROLES: frozenset[str] = frozenset(
+    {
+        "heating_curve",
+        "heating_offset",
+        "supply_min",
+        "supply_max",
+        "dm_start_compressor",
+        "dm_diff_start_aux",
+        "dhw_mode",
+        "dhw_start_low",
+        "dhw_start_normal",
+        "dhw_start_high",
+        "dhw_stop_low",
+        "dhw_stop_normal",
+        "dhw_stop_high",
+        "dhw_periodic",
+        "dhw_periodic_interval",
+        "dhw_periodic_stop",
+    }
+)

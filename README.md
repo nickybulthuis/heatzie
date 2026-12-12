@@ -208,7 +208,11 @@ profiles/user/      your own overrides and extra registers (applied last)
 
 Each register has an `id`, `name`, `address`, `function` (`input` = FC04,
 `holding` = FC03), `type` (`u8`, `s8`, `u16`, `s16`, `u32`, `s32`), `factor`,
-`unit`, `group`, an optional `role` and optional `enum` mapping. A room sensor
+`unit`, `group`, an optional `role` and optional `enum` mapping. Settings of the
+pump (heating curve, offset, hot water start and stop, degree minute thresholds)
+are read every ten minutes instead of every poll and every change is logged;
+a register is a setting when its role is one (`SETTING_ROLES` in
+`src/heatzie/profiles/roles.py`) or when it has `setting: true`. A room sensor
 has `device`, `key` and `room` instead of `address`, `function` and `type`. Profiles
 listed later override earlier ones field by field, matched by `id`.
 

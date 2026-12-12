@@ -200,3 +200,10 @@ def test_rooms_page_shows_a_card_per_room_and_their_history(filled, monkeypatch)
     summary = at.dataframe[0].value
     assert list(summary["Kamer"]) == ["Woonkamer", "Slaapkamer", "Badkamer"]
     assert summary["Gem. (°C)"].between(15, 25).all()
+
+
+def test_house_page_only_with_room_sensors():
+    from heatzie.ui.pages import HOUSE, PAGES, pages
+
+    assert HOUSE in pages(True) and HOUSE not in pages(False)
+    assert len(pages(False)) == len(PAGES) - 1

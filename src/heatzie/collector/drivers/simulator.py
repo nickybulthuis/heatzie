@@ -76,6 +76,10 @@ class SimState:
     compressor_seconds: float = 3_500 * 3600.0
     compressor_dhw_seconds: float = 900 * 3600.0
     aux_seconds: float = 42 * 3600.0
+    heating_curve: int = 6
+    heating_offset: int = 0
+    supply_min: float = 20.0
+    supply_max: float = 50.0
     dm_start: int = -60
     dm_diff_aux: int = 400
     dhw_mode: int = 1
@@ -94,8 +98,10 @@ class SimState:
 
     @property
     def supply_target(self) -> float:
-        # Simple heating curve: 20 °C supply at 20 °C outside, steeper below.
-        return max(20.0, min(50.0, 20.0 + (20.0 - self.outdoor) * 0.9))
+        # Simple heating curve: 20 °C supply at 20 °C outside, steeper below and with a higher curve number;
+        # the offset shifts the whole line (about 1.5 K supply per step).
+        target = 20.0 + (20.0 - self.outdoor) * self.heating_curve * 0.15 + self.heating_offset * 1.5
+        return max(self.supply_min, min(self.supply_max, target))
 
     @property
     def electric_power_w(self) -> float:
@@ -142,6 +148,10 @@ class Simulation:
             + 4.5 * math.sin(2 * math.pi * (hour - 9) / 24)
             + self._rng.gauss(0, 0.05)
         )
+
+        # Someone tries a lower curve offset now and then: -1 in every other block of five days, so the history
+        # has setting changes to show.
+        s.heating_offset = -1 if int(days // 5) % 2 else 0
 
         # SG Ready schedule.
         if 12 <= hour < 15:
@@ -292,6 +302,10 @@ class Simulation:
             "dhw_top": lambda: s.dhw_top,
             "dhw_charge": lambda: s.dhw_charge,
             "degree_minutes": lambda: s.degree_minutes,
+            "heating_curve": lambda: s.heating_curve,
+            "heating_offset": lambda: s.heating_offset,
+            "supply_min": lambda: s.supply_min,
+            "supply_max": lambda: s.supply_max,
             "dm_start_compressor": lambda: s.dm_start,
             "dm_diff_start_aux": lambda: s.dm_diff_aux,
             "dhw_mode": lambda: s.dhw_mode,
@@ -301,6 +315,9 @@ class Simulation:
             "dhw_stop_low": lambda: s.dhw_stop[0],
             "dhw_stop_normal": lambda: s.dhw_stop[1],
             "dhw_stop_high": lambda: s.dhw_stop[2],
+            "dhw_periodic": lambda: 1,
+            "dhw_periodic_interval": lambda: 7,
+            "dhw_periodic_stop": lambda: 55.0,
             "priority": lambda: s.priority,
             "alarm": lambda: 0,
             "alarm_outdoor_unit": lambda: 0,

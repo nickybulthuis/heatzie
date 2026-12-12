@@ -27,6 +27,8 @@ registers:
     group: temperatures            # free text, used to group the register page
     role: outdoor_temp             # optional, what the UI uses
     verified: false
+    setting: false                 # true for a setting of the pump (read every 10 min, every change logged);
+                                   # implied for setting roles such as heating_curve
     source: Manual X, table Y      # optional
     note: Anything worth knowing    # optional
 
