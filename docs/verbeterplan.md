@@ -1,5 +1,22 @@
 # Verbeterplan HeatZIE: efficiëntie, instellingen en historie
 
+## Stand van uitvoering (12-12-2026)
+
+| Fase | PR | Status |
+|---|---|---|
+| 0 fundament | #18 | Gedaan, behalve 0.2 (profiel verifiëren): wacht op de USB-registerexport na installatie van de pomp. |
+| 1 instellingen-inzicht | #19 | Gedaan. |
+| 2 efficiëntie | #20 | Gedaan, behalve "tijd op minimumfrequentie": de minimumfrequentie van de compressor volgt uit de export. |
+| 3 echte meting | #21 | HomeWizard kWh-meter en vast tarief gedaan. Warmte en COP (3.2, 3.3) niet: er is geen warmtemeter. |
+| 4 historie | #22 | Gedaan. Seizoen loopt van 1 juli tot 30 juni. |
+
+Beslissingen van de gebruiker: HomeWizard kWh-meter (komt later), geen warmtemeter, boiler 280 L, vast tarief.
+Nog in te vullen op de pagina Instellingen: boilerinhoud (280), vermogen per ELK-trap, stroomprijs.
+
+Na installatie van de pomp: registerexport importeren (Registers → Registerexport pomp), adressen van de
+nieuwe instellingsregisters (stooklijn 26, verschuiving 30, min/max aanvoer 34/38, periodiek verhogen 61/65/66)
+controleren en op `verified: true` zetten.
+
 Stand: 12-12-2026, op basis van `main` (a264895) plus de lopende wijziging rond de Huis-pagina
 (stooklijnoordeel binnen vs. buiten, nog niet gecommit).
 

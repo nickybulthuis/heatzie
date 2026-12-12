@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Historie page: a season (1 July to 30 June) against the season before,
+  month by month, with its setting changes and notes, and the day summaries
+  as a CSV that Dutch Excel opens directly.
+- Overzicht compares with the same days a year earlier as well as with the
+  period before; Energie can show all days.
+- Setting changes are kept forever; how long events are kept can be set
+  (`HEATZIE_EVENT_RETENTION_DAYS`).
 - HomeWizard kWh meter: set its address on the Instellingen page
   (`HOMEWIZARD_HOST`) and HeatZIE reads its local API at every poll. Energie,
   Overzicht, hot water charges and compressor runs use the measured

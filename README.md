@@ -21,7 +21,7 @@ can be added through register profiles.
 | Page | Shows |
 |---|---|
 | Nu | Priority, compressor frequency, supply vs. calculated supply, return, outdoor, hot water, degree minutes, alarms, last 6 hours; a live schematic of outdoor unit, indoor module, three-way valve, heating and boiler with all sensor values |
-| Overzicht | The main efficiency indicators of the last week or month against the period before, per degree day so weather counts less: kWh for heating, compressor hours, lift (supply minus outdoor while heating), hot water and additional heat shares, short runs, starts per running hour, defrost time, cost per day; and week by week. Indicators, not a COP |
+| Overzicht | The main efficiency indicators of the last week or month against the period before or the same days a year earlier, per degree day so weather counts less: kWh for heating, compressor hours, lift (supply minus outdoor while heating), hot water and additional heat shares, short runs, starts per running hour, defrost time, cost per day; and week by week. Indicators, not a COP |
 | Huis | Outdoor, supply and return at the top; the house as a grid (your floors as rows, your groups such as front and back as columns) with a card per room: temperature with its trend and humidity; the mean per floor, per group and of the whole house in labelled boxes beside and below the rooms. Below it, temperature per floor with supply and return, temperature and humidity per room, and a summary per room (needs room sensors) |
 | Graadminuten | Degree minutes with the compressor and additional-heat start thresholds, compressor and additional-heat activity; hours past each threshold per day and how the values spread |
 | Compressor | Every compressor run: starts today, median run and pause, share of runs under 10 minutes (short cycling), runs per day and run length against outdoor temperature, split into heating and hot water; requested against actual frequency; refrigerant circuit temperatures over time |
@@ -33,6 +33,7 @@ can be added through register profiles.
 | Energie | kWh per day (from a HomeWizard kWh meter, else the pump's own power register) split into hot water and heating, cost with a tariff set, running time of compressor (heating and hot water) and additional heat, kWh vs. outdoor temperature with an energy signature line; days with gaps in the data drawn faint |
 | Wijzigingen | Every change of a pump setting (curve, offset, hot water, degree minute thresholds), each setting over time, the days before a change against the days after it per degree day, and a logbook for your own notes. Changes and notes are also marked in the charts of the other pages |
 | Registers | Probe results (found / no sensor / not found), raw words, which register serves each role, re-probe button, register export import, CSV export |
+| Historie | A season (1 July to 30 June) at a glance against the season before: electricity, degree days, kWh per degree day, compressor hours, additional heat, hot water share, starts, defrosts, lift, cost; month by month; the setting changes and notes of the season; the day summaries as CSV |
 | Instellingen | Connection to the heat pump (address, port, unit id, poll interval, profiles) or the simulator, with the live connection status; room sensors; the kWh meter; the installation (cylinder content, power per ELK step, degree day base, electricity price) |
 
 Pages only show what the pump provides: anything missing is listed at the
@@ -62,7 +63,9 @@ collector (pymodbus)          ──> SQLite (./data) ──> Streamlit UI
 - Raw samples are kept for 7 days and then folded into 5-minute averages,
   which are kept for 2 years. Averages make no sense for states (priority,
   SG Ready mode, additional heat steps), so every change of a state is also
-  logged exactly.
+  logged exactly; the log of setting changes is kept forever. A summary per day
+  (kWh, running time, starts, temperatures, how much was measured) is kept
+  forever too, so seasons stay comparable.
 
 ## Try it in one command
 
@@ -137,6 +140,7 @@ example in a `.env` file next to `docker-compose.yml` (see `.env.example`):
 | `HEATZIE_DATA_DIR` | `data` (`/data` in Docker) | Where the database and `settings.json` live. |
 | `HEATZIE_RAW_RETENTION_DAYS` | 7 | Days of raw samples to keep. |
 | `HEATZIE_AGG_RETENTION_DAYS` | 730 | Days of 5-minute averages to keep. |
+| `HEATZIE_EVENT_RETENTION_DAYS` | = aggregates | Days of compressor runs, hot water charges and defrosts to keep. Day summaries and setting changes are kept forever. |
 | `TZ` | `Europe/Amsterdam` | Time zone for days and clock times in the UI. |
 | `MQTT_HOST` | – | MQTT broker your room sensors publish to (or set it in the UI). Empty: no room sensors. |
 | `MQTT_PORT` | 1883 | Broker port. |

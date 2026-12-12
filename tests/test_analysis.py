@@ -401,3 +401,23 @@ def test_counter_per_day_ignores_a_reset():
     idx = pd.date_range("2026-12-01 00:00", periods=6, freq="4h", tz="Europe/Amsterdam")
     counter = pd.Series([100.0, 101.0, 102.0, 5.0, 6.0, 7.0], index=idx)  # meter replaced at 12:00
     assert a.counter_per_day(counter).iloc[0] == pytest.approx(4.0)
+
+
+def test_seasons_run_from_july_to_june():
+    tz = "Europe/Amsterdam"
+    assert a.season_start(pd.Timestamp("2027-03-10", tz=tz)) == pd.Timestamp("2026-07-01", tz=tz)
+    assert a.season_start(pd.Timestamp("2026-07-01", tz=tz)) == pd.Timestamp("2026-07-01", tz=tz)
+    assert a.season_label(pd.Timestamp("2026-07-01", tz=tz)) == "2026/2027"
+
+
+def test_per_month_and_totals_over_complete_days():
+    idx = pd.date_range("2026-10-30", periods=5, freq="D", tz="Europe/Amsterdam")  # across the clock change month
+    days = pd.DataFrame(
+        {"outdoor_mean": 8.0, "kwh": 20.0, "starts": 4.0, "aux_step_h": 1.0, "coverage": [1, 1, 0.1, 1, 1]},
+        index=idx,
+    )
+    months = a.per_month(days)
+    assert [f"{m:%Y-%m-%d %H:%M}" for m in months.index] == ["2026-10-01 00:00", "2026-11-01 00:00"]
+    assert months["kwh"].tolist() == [40.0, 40.0]  # the day with gaps does not count
+    total = a.totals(days, aux_step_kw=3.0)
+    assert total["kwh"] == 80.0 and total["starts"] == 16.0 and total["aux_kwh"] == 12.0
