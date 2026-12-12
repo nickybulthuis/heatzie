@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
@@ -110,4 +111,38 @@ def live(since: int) -> None:
     fig.update_yaxes(title_text="Hz", row=2, col=1, rangemode="tozero")
     c.mark(fig, data.marks(since, DM_SETTINGS))
     c.show(c.layout(fig, height=520))
+    spread(dm, start, aux_start)
     c.missing_note(data, "dm_start_compressor", "dm_diff_start_aux", "compressor_hz", "aux_heater")
+
+
+def spread(dm: pd.Series, start: float | None, aux_start: float | None) -> None:
+    """How deep the degree minutes went: per day the hours past each threshold, and how the values spread."""
+    dm = dm.dropna()
+    if dm.empty or dm.index[-1] - dm.index[0] < pd.Timedelta(days=2):
+        return
+    left, right = st.columns(2)
+    gap = c.max_gap_s()
+    with left:
+        fig = go.Figure()
+        for threshold, name, color in (
+            (start, "onder start compressor", c.COLORS["hz"]),
+            (aux_start, "onder start bijverwarming", c.COLORS["aux"]),
+        ):
+            if threshold is not None:
+                hours = a.hours_below_per_day(dm, threshold, gap)
+                fig.add_trace(go.Bar(x=c.day_labels(hours.index), y=hours, name=name, marker_color=color))
+        fig.update_yaxes(title_text="uur", rangemode="tozero")
+        c.show(c.layout(fig, height=300, title="Uren onder de drempels per dag"))
+    with right:
+        fig = go.Figure(go.Histogram(x=dm, nbinsx=40, marker_color=c.COLORS["dm"], name="graadminuten"))
+        for threshold, color in ((start, c.COLORS["hz"]), (aux_start, c.COLORS["aux"])):
+            if threshold is not None:
+                fig.add_vline(x=threshold, line=dict(color=color, dash="dot"))
+        fig.update_xaxes(title_text="DM")
+        fig.update_yaxes(title_text="metingen")
+        c.show(c.layout(fig, height=300, title="Verdeling van de graadminuten", hovermode="closest", showlegend=False))
+    st.caption(
+        "Veel uren onder de start van de bijverwarming betekent dat het ELK vaak bijspringt: dat kost veel stroom. "
+        "Oorzaken: een te steile stooklijn na een koude nacht, ontdooien, of een te kleine afstand tussen de start van "
+        "compressor en bijverwarming. Vergelijk na een wijziging op de pagina Wijzigingen."
+    )

@@ -1,0 +1,213 @@
+"""Overzicht: how efficiently the installation ran lately, against the period before, and week by week.
+
+These are indicators, not a COP: HeatZIE has no heat measurement. They come from the day summaries and are made
+comparable across weather with degree days. Every figure says which page explains it.
+"""
+
+from __future__ import annotations
+
+import time
+
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+from plotly.subplots import make_subplots
+
+from heatzie import analysis as a
+from heatzie.ui import common as c
+
+PERIODS = {"Week": 7, "Maand": 30}
+ABSOLUTE = ("outdoor_mean", "lift")  # temperatures: the change in K says more than a percentage
+
+
+def _pct(v: float) -> str:
+    return f"{v * 100:.0f}%"
+
+
+# (figure, label, how to show it, lower is better: True/False/None, url path of the page that explains it, help)
+FIGURES: list[tuple[str, str, object, bool | None, str, str]] = [
+    (
+        "kwh_heat_per_degree_day",
+        "kWh verwarming / graaddag",
+        lambda v: c.nl(v, 2),
+        True,
+        "energie",
+        "Elektra voor verwarming gedeeld door de graaddagen: hoeveel stroom een graad kou kost. Vergelijkbaar tussen "
+        "warme en koude weken.",
+    ),
+    (
+        "compressor_h_per_degree_day",
+        "Compressoruren / graaddag",
+        lambda v: c.nl(v, 2),
+        True,
+        "compressor",
+        "Looptijd per graaddag; zonder elektrameting de beste maat voor het verbruik.",
+    ),
+    (
+        "lift",
+        "Lift tijdens verwarmen",
+        lambda v: f"{c.nl(v)} K",
+        True,
+        "stooklijn",
+        "Aanvoer min buitentemperatuur terwijl de compressor het huis verwarmt, gewogen naar looptijd. Hoe lager, "
+        "hoe makkelijker de compressor het heeft: elke graad minder scheelt ruwweg 2 à 3% stroom. Een lagere "
+        "stooklijn verlaagt de lift.",
+    ),
+    (
+        "dhw_share",
+        "Aandeel warm water",
+        _pct,
+        None,
+        "boiler",
+        "Deel van de elektra dat naar warm water ging (naar de prioriteit van de pomp).",
+    ),
+    (
+        "aux_share_energy",
+        "Bijverwarming (schatting)",
+        _pct,
+        True,
+        "graadminuten",
+        "Trap-uren bijverwarming × het ingestelde vermogen per trap, gedeeld door alle elektra. Een schatting.",
+    ),
+    (
+        "aux_share_time",
+        "Bijverwarming (looptijd)",
+        _pct,
+        True,
+        "graadminuten",
+        "Uren bijverwarming tegen uren compressor plus bijverwarming: aandeel in tijd, niet in energie.",
+    ),
+    (
+        "short_run_share",
+        "Korte runs (< 10 min)",
+        _pct,
+        True,
+        "compressor",
+        "Deel van de compressorruns dat korter was dan 10 minuten (pendelen). Kost slijtage en rendement.",
+    ),
+    (
+        "starts_per_hour",
+        "Starts per draaiuur",
+        lambda v: c.nl(v, 2),
+        True,
+        "compressor",
+        "Hoe vaak de compressor start per uur dat hij draait. Lager is rustiger.",
+    ),
+    (
+        "defrost_share",
+        "Ontdooitijd",
+        _pct,
+        True,
+        "ontdooien",
+        "Tijd ontdooien als deel van de looptijd van de compressor. Hoort vooral rond 0 tot +5 °C op te lopen.",
+    ),
+    (
+        "outdoor_mean",
+        "Buiten gemiddeld",
+        lambda v: f"{c.nl(v)} °C",
+        None,
+        "",
+        "Ter vergelijking: het weer in de periode.",
+    ),
+]
+
+
+def render() -> None:
+    st.header("Overzicht")
+    st.caption(
+        "Hoe zuinig de installatie de laatste tijd liep, tegen de periode ervoor. Per graaddag, zodat een koude week "
+        "niet als slechte week telt. Dit zijn aanwijzingen, geen COP: HeatZIE meet geen warmte."
+    )
+    data = c.Data.load()
+    s = c.settings()
+    choice = st.segmented_control("Periode", list(PERIODS), default="Week", key="overview_period") or "Week"
+    n = PERIODS[choice]
+    now = time.time()
+    today = pd.Timestamp(now, unit="s", tz="UTC").tz_convert(c.tz()).normalize()
+    days = data.daily(int((today - pd.DateOffset(days=max(2 * n, 7 * 27))).timestamp()))
+    if days.empty:
+        st.info("Nog geen dagoverzichten. Ze verschijnen na de eerste volledige dag met metingen.")
+        return
+    finished = days[days.index < today]
+    current = a.complete_days(finished[finished.index >= today - pd.DateOffset(days=n)])
+    previous = a.complete_days(
+        finished[
+            (finished.index < today - pd.DateOffset(days=n)) & (finished.index >= today - pd.DateOffset(days=2 * n))
+        ]
+    )
+    now_f = a.period_figures(current, s.degree_day_base, s.aux_step_kw)
+    before_f = a.period_figures(previous, s.degree_day_base, s.aux_step_kw)
+    st.caption(
+        f"Laatste {n} dagen ({len(current)} volledig gemeten) tegen de {n} dagen ervoor ({len(previous)} volledig). "
+        f"Graaddagen met basis {c.nl(s.degree_day_base, 1)} °C: {c.nl(now_f['degree_days'], 0)} tegen "
+        f"{c.nl(before_f['degree_days'], 0)}."
+        if not current.empty
+        else f"Nog geen volledig gemeten dag in de laatste {n} dagen."
+    )
+
+    from heatzie.ui.pages import BY_PATH  # late: pages imports the views
+
+    shown = [f for f in FIGURES if pd.notna(now_f.get(f[0]))]
+    if s.aux_step_kw and pd.notna(now_f.get("aux_share_energy")):
+        shown = [f for f in shown if f[0] != "aux_share_time"]  # the energy share says more
+    cols = st.columns(3)
+    for i, (key, label, show, lower_better, page, help_) in enumerate(shown):
+        value, before = now_f[key], before_f.get(key)
+        delta = None
+        if key in ABSOLUTE and pd.notna(before):
+            delta = f"{c.nl(value - before, 1, sign=True)} K t.o.v. ervoor"
+        elif pd.notna(before) and before:
+            delta = f"{(value - before) / abs(before) * 100:+.0f}% t.o.v. ervoor"
+        with cols[i % 3]:
+            st.metric(
+                label,
+                show(value),
+                delta=delta,
+                delta_color="off" if lower_better is None else ("inverse" if lower_better else "normal"),
+                help=help_,
+                border=True,
+            )
+            if page in BY_PATH:
+                st.page_link(BY_PATH[page], label="Meer", icon=":material/arrow_forward:")
+    if not s.aux_step_kw and pd.notna(now_f.get("aux_share_time")):
+        st.caption("Vul op Instellingen het vermogen per ELK-trap in om de bijverwarming in kWh te schatten.")
+
+    weekly(days, s)
+
+
+def weekly(days: pd.DataFrame, s) -> None:
+    weeks = a.per_week(days, s.degree_day_base, s.aux_step_kw)
+    if len(weeks) < 2:
+        return
+    st.subheader("Per week")
+    y1 = "kwh_heat_per_degree_day" if weeks["kwh_heat_per_degree_day"].notna().any() else "compressor_h_per_degree_day"
+    name, title = (
+        ("kWh verwarming per graaddag", "Elektra voor verwarming per graaddag")
+        if y1.startswith("kwh")
+        else ("compressoruren per graaddag", "Compressoruren per graaddag")
+    )
+    labels = [f"wk {d.isocalendar().week} ({d:%d-%m})" for d in weeks.index]
+    fig = make_subplots(specs=[[{"secondary_y": True}]])
+    fig.add_trace(go.Bar(x=labels, y=weeks[y1], name=name, marker_color=c.COLORS["power"]))
+    if weeks["lift"].notna().any():
+        fig.add_trace(
+            go.Scatter(x=labels, y=weeks["lift"], name="lift (K)", mode="lines+markers", line=dict(color="#d9480f")),
+            secondary_y=True,
+        )
+        fig.update_yaxes(title_text="K", secondary_y=True, showgrid=False, rangemode="tozero")
+    fig.add_trace(
+        go.Scatter(
+            x=labels,
+            y=weeks["outdoor_mean"],
+            name="buiten (°C)",
+            mode="lines",
+            line=dict(color=c.COLORS["outdoor"], dash="dot"),
+        ),
+        secondary_y=True,
+    )
+    fig.update_yaxes(title_text=name.split(" per")[0], secondary_y=False, rangemode="tozero")
+    c.show(c.layout(fig, height=340, title=f"{title} en lift, per week"))
+    st.caption(
+        "Alleen weken met minstens vier volledig gemeten dagen. Een stijgende balk bij gelijk weer wijst op iets dat "
+        "slechter loopt (instelling, vervuild filter, ijs); vergelijk met de pagina Wijzigingen."
+    )

@@ -27,11 +27,13 @@ FIGURES: dict[str, tuple[str, int, bool | None]] = {
     "degree_days_per_day": ("Graaddagen per dag", 1, None),
     "kwh_per_day": ("kWh per dag", 1, None),
     "kwh_per_degree_day": ("kWh per graaddag", 2, True),
+    "kwh_heat_per_degree_day": ("kWh verwarming per graaddag", 2, True),
     "compressor_h_per_degree_day": ("Compressoruren per graaddag", 2, True),
     "starts_per_day": ("Starts per dag", 1, True),
     "minutes_per_start": ("Minuten per start", 0, False),
     "aux_h_per_day": ("Bijverwarming uur per dag", 2, True),
     "supply_mean": ("Aanvoer gemiddeld (°C)", 1, True),
+    "lift": ("Lift aanvoer − buiten tijdens verwarmen (K)", 1, True),
     "dhw_charges_per_day": ("Warmwaterladingen per dag", 1, None),
 }
 WEATHER_WARNING_K = 3.0  # mean outdoor temperature differs this much: the comparison says little
@@ -122,7 +124,8 @@ def compare(data: c.Data, changes: pd.DataFrame) -> None:
     if days.empty:
         st.info("Nog geen dagoverzichten rond deze wijziging.")
         return
-    table = a.before_after(days, at, int(n_days))
+    s = c.settings()
+    table = a.before_after(days, at, int(n_days), base=s.degree_day_base, aux_step_kw=s.aux_step_kw)
     before_n, after_n = table.loc["days", "before"], table.loc["days", "after"]
     if not before_n or not after_n:
         st.info(
@@ -156,7 +159,7 @@ def compare(data: c.Data, changes: pd.DataFrame) -> None:
     st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
     st.caption(
         "Alleen volledige dagen (minstens 90% gemeten), zonder de dag van de wijziging zelf. Graaddagen met basis "
-        f"{c.nl(a.DEGREE_DAY_BASE, 0)} °C. Een andere wijziging in dezelfde dagen, zon, wind of bezoek beïnvloeden "
+        f"{c.nl(s.degree_day_base, 1)} °C. Een andere wijziging in dezelfde dagen, zon, wind of bezoek beïnvloeden "
         "het ook: lees het als aanwijzing, niet als bewijs."
     )
 

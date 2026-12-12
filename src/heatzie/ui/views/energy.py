@@ -13,6 +13,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from heatzie import analysis as a
 from heatzie import daily as daily_mod
 from heatzie.ui import common as c
 
@@ -163,11 +164,34 @@ def render() -> None:
                 hovertemplate="%{text}: %{x:.1f} °C, %{y:.1f}<extra></extra>",
             )
         )
+        fit = a.energy_signature(complete["Buiten (°C)"], complete[y])
+        if fit is not None:
+            slope, at_limit = fit
+            xs = [complete["Buiten (°C)"].min(), a.HEATING_SEASON_MAX]
+            fig.add_trace(
+                go.Scatter(
+                    x=xs,
+                    y=[at_limit + slope * (x - a.HEATING_SEASON_MAX) for x in xs],
+                    mode="lines",
+                    name="lijn door de stookdagen",
+                    line=dict(color="#495057", dash="dash"),
+                    hoverinfo="skip",
+                )
+            )
         fig.update_xaxes(title_text="gemiddelde buitentemperatuur (°C)")
         fig.update_yaxes(title_text=y)
         c.show(
             c.layout(fig, height=360, title=f"{y.split(' ')[0]} per dag tegen buitentemperatuur", hovermode="closest")
         )
+        if fit is not None:
+            unit = "kWh" if y == "kWh" else "uur"
+            st.caption(
+                f"Energiesignatuur: elke graad kouder kost ongeveer {c.nl(-slope, 2)} {unit} per dag extra"
+                + (f" (gemiddeld {c.nl(-slope * 1000 / 24, 0)} W)" if y == "kWh" else "")
+                + f". Bij {c.nl(a.HEATING_SEASON_MAX, 0)} °C, waar het stoken ophoudt, blijft {c.nl(at_limit)} {unit} "
+                "per dag over: warm water en sluimerverbruik. Dagen ver boven de lijn waren duurder dan het weer "
+                "verklaart; ligt de lijn na een wijziging lager, dan loopt de installatie zuiniger."
+            )
     c.coverage_note(daily.get("Dekking"))
     c.missing_note(
         data, "electric_power", "compressor_hz", "priority", "aux_heater", "compressor_starts", "outdoor_temp"

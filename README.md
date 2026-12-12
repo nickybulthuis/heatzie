@@ -141,6 +141,9 @@ example in a `.env` file next to `docker-compose.yml` (see `.env.example`):
 | `MQTT_USER` / `MQTT_PASSWORD` | – | Broker login, if it asks for one. |
 | `MQTT_BASE_TOPIC` | `zigbee2mqtt` | Base topics the sensors publish under, separated by commas. Set but empty: every topic on the broker. |
 | `MQTT_MAX_AGE` | 7200 | Seconds after which a sensor's last message counts as missing. |
+| `HEATZIE_DHW_VOLUME` | – | Hot water cylinder content in litres, to turn standing loss into W (or set it in the UI). |
+| `HEATZIE_AUX_STEP_KW` | – | Electric power of one additional heat (ELK) step in kW, to estimate its kWh (or set it in the UI). |
+| `HEATZIE_DEGREE_DAY_BASE` | 18 | Base temperature (°C) for heating degree days. |
 | `HEATZIE_LOG_LEVEL` | `info` | `debug`, `info`, `warning` or `error`; see below. |
 
 ### Logs

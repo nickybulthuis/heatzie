@@ -87,6 +87,10 @@ class SimState:
     defrosting: bool = False
     defrost_left: float = 0.0  # seconds
     dhw_start: dict[int, float] = field(default_factory=lambda: {0: 42.0, 1: 46.0, 2: 49.0})
+    periodic_stop: float = 55.0  # periodic increase (legionella), once a week at night
+    periodic_interval_days: int = 7
+    periodic_active: bool = False
+    periodic_done_day: int = -1
     dhw_stop: dict[int, float] = field(default_factory=lambda: {0: 48.0, 1: 50.0, 2: 53.0})
 
     tz: tzinfo = field(default_factory=lambda: _default_tz())
@@ -169,6 +173,14 @@ class Simulation:
         stop = s.dhw_stop[s.dhw_mode if s.dhw_mode in s.dhw_stop else 1]
         if s.sg_state == SG_LOW_PRICE:
             stop += 5  # use cheap power to heat the boiler a bit further
+        # Periodic increase: once every interval, at 03:00, the boiler is heated to the periodic stop temperature.
+        day_n = int(days)
+        if day_n % s.periodic_interval_days == 0 and 3 <= hour < 4 and s.periodic_done_day != day_n:
+            s.periodic_active, s.periodic_done_day = True, day_n
+        if s.periodic_active:
+            start, stop = s.periodic_stop, s.periodic_stop
+            if s.dhw_charge >= stop:
+                s.periodic_active = False
 
         blocked = s.sg_state == SG_BLOCK
         running = s.compressor_hz > 0
@@ -316,8 +328,8 @@ class Simulation:
             "dhw_stop_normal": lambda: s.dhw_stop[1],
             "dhw_stop_high": lambda: s.dhw_stop[2],
             "dhw_periodic": lambda: 1,
-            "dhw_periodic_interval": lambda: 7,
-            "dhw_periodic_stop": lambda: 55.0,
+            "dhw_periodic_interval": lambda: s.periodic_interval_days,
+            "dhw_periodic_stop": lambda: s.periodic_stop,
             "priority": lambda: s.priority,
             "alarm": lambda: 0,
             "alarm_outdoor_unit": lambda: 0,

@@ -12,6 +12,7 @@ from heatzie.config import Settings
 PROFILE_DIR = Path(__file__).resolve().parents[1] / "profiles"
 VIEWS = [
     "now",
+    "overview",
     "degree_minutes",
     "compressor",
     "flow",
@@ -163,8 +164,9 @@ def test_hot_water_page_lists_charges(filled, monkeypatch):
     assert metrics["Stilstandsverlies"].endswith("K/uur")
     table = at.dataframe[0].value
     assert len(table) > 0
-    # A charge at the edge of the simulated history can lack readings; the page shows those cells empty.
-    measured = table.dropna(subset=["Boiler voor (°C)", "Boiler na (°C)"])
+    # A charge at the edge of the simulated history can lack readings; the page shows those cells empty. The oldest
+    # charge (last row, newest first) may also have begun before the history did and show no rise: skip it.
+    measured = table.iloc[:-1].dropna(subset=["Boiler voor (°C)", "Boiler na (°C)"])
     assert len(measured) > 0
     assert (measured["Boiler na (°C)"] > measured["Boiler voor (°C)"]).all()
 

@@ -14,6 +14,7 @@ from heatzie.ui.views import (
     heating_curve,
     hot_water,
     now,
+    overview,
     registers,
     rooms,
     settings,
@@ -29,6 +30,7 @@ HOUSE = st.Page(rooms.render, title="Huis", icon=":material/home:", url_path="hu
 
 PAGES = [
     NOW,
+    st.Page(overview.render, title="Overzicht", icon=":material/insights:", url_path="overzicht"),
     HOUSE,
     st.Page(degree_minutes.render, title="Graadminuten", icon=":material/thermostat:", url_path="graadminuten"),
     st.Page(compressor.render, title="Compressor", icon=":material/cycle:", url_path="compressor"),
@@ -42,6 +44,9 @@ PAGES = [
     st.Page(registers.render, title="Registers", icon=":material/list_alt:", url_path="registers"),
     SETTINGS,
 ]
+
+
+BY_PATH = {p.url_path: p for p in PAGES}
 
 
 def pages(has_rooms: bool) -> list:

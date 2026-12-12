@@ -43,7 +43,12 @@ UI_KEYS = (
     "MQTT_USER",
     "MQTT_PASSWORD",
     "MQTT_BASE_TOPIC",
+    "HEATZIE_DHW_VOLUME",
+    "HEATZIE_AUX_STEP_KW",
+    "HEATZIE_DEGREE_DAY_BASE",
 )
+# Of those, the ones that only describe the installation for the UI: saving them needs no reconnect.
+INSTALLATION_KEYS = ("HEATZIE_DHW_VOLUME", "HEATZIE_AUX_STEP_KW", "HEATZIE_DEGREE_DAY_BASE")
 UI_SETTINGS_FILE = "settings.json"
 
 
@@ -103,6 +108,10 @@ class Settings:
     mqtt_password: str | None = None
     mqtt_base_topic: str = "zigbee2mqtt"
     mqtt_max_age_s: float = 7200
+    # The installation, for estimates in the UI; None when unknown.
+    dhw_volume_l: float | None = None  # hot water cylinder content, litres
+    aux_step_kw: float | None = None  # electric power of one additional heat (ELK) step, kW
+    degree_day_base: float = 18.0  # °C, base for heating degree days
 
     @property
     def configured(self) -> bool:
@@ -133,6 +142,10 @@ class Settings:
                 return float(env.get(key) or default)
             except ValueError as exc:
                 raise ConfigError(f"{key} must be a number, got {env[key]!r}") from exc
+
+        def optional_num(key: str) -> float | None:
+            """Unset, empty and 0 mean "unknown"."""
+            return num(key, 0) or None if env.get(key) else None
 
         def optional_int(key: str) -> int | None:
             """Unset, empty and 0 all mean "use the profile's value"."""
@@ -166,6 +179,9 @@ class Settings:
                 "zigbee2mqtt" if env.get("MQTT_BASE_TOPIC") is None else env["MQTT_BASE_TOPIC"].strip().strip("/")
             ),
             mqtt_max_age_s=num("MQTT_MAX_AGE", 7200),
+            dhw_volume_l=optional_num("HEATZIE_DHW_VOLUME"),
+            aux_step_kw=optional_num("HEATZIE_AUX_STEP_KW"),
+            degree_day_base=num("HEATZIE_DEGREE_DAY_BASE", 18),
         )
         if settings.poll_interval < 5:
             raise ConfigError("POLL_INTERVAL below 5 s is too aggressive for a NIBE controller")

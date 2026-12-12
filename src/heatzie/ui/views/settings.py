@@ -51,6 +51,13 @@ def render() -> None:
     mqtt_form(s)
     sensor_picker(s)
     st.divider()
+    st.subheader("Installatie")
+    st.caption(
+        "Gegevens over je installatie die de pomp niet doorgeeft. HeatZIE gebruikt ze alleen voor schattingen "
+        "(warmteverlies van de boiler in W, energie van de bijverwarming in kWh) en voor graaddagen."
+    )
+    installation_form(s)
+    st.divider()
     origin(s)
 
 
@@ -174,6 +181,48 @@ def save(s: Settings, simulate: bool, host: str, port: int, unit: int, poll: int
     )
     applied()
     st.success("Opgeslagen. De collector verbindt opnieuw; de status hierboven ververst vanzelf.")
+
+
+def installation_form(s: Settings) -> None:
+    with st.form("installation"):
+        col = st.columns(3)
+        volume = col[0].number_input(
+            "Inhoud boiler (liter)",
+            min_value=0,
+            max_value=2000,
+            value=int(s.dhw_volume_l or 0),
+            step=10,
+            help="0: onbekend. Nodig om afkoeling (K) om te rekenen naar warmte (kWh, W).",
+        )
+        step_kw = col[1].number_input(
+            "Vermogen per ELK-trap (kW)",
+            min_value=0.0,
+            max_value=20.0,
+            value=float(s.aux_step_kw or 0.0),
+            step=0.5,
+            help="0: onbekend. Het elektrisch vermogen van één trap bijverwarming; staat op het typeplaatje of in "
+            "de installatiehandleiding. Daarmee schat HeatZIE de kWh van de bijverwarming.",
+        )
+        base = col[2].number_input(
+            "Basis graaddagen (°C)",
+            min_value=10.0,
+            max_value=22.0,
+            value=float(s.degree_day_base),
+            step=0.5,
+            help="Een dag telt (basis − gemiddelde buitentemperatuur) graaddagen. 18 °C is in Nederland gebruikelijk.",
+        )
+        submitted = st.form_submit_button("Opslaan", key="installation_save")
+    if submitted:
+        update_ui_settings(
+            s.data_dir,
+            {
+                "HEATZIE_DHW_VOLUME": str(int(volume)) if volume else "",
+                "HEATZIE_AUX_STEP_KW": f"{step_kw:g}" if step_kw else "",
+                "HEATZIE_DEGREE_DAY_BASE": f"{base:g}",
+            },
+        )
+        c.settings.clear()  # only the UI uses these: no reconnect needed
+        st.success("Opgeslagen.")
 
 
 def applied() -> None:

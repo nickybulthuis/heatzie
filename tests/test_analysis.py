@@ -342,3 +342,56 @@ def test_before_after_compares_per_degree_day_without_the_day_of_the_change():
     assert out.loc["kwh_per_degree_day", "change"] == pytest.approx(0.0)
     assert out.loc["minutes_per_start", "after"] == pytest.approx(30.0)
     assert np.isnan(out.loc["aux_h_per_day", "before"])
+
+
+def test_period_figures_shares_lift_and_estimated_aux_energy():
+    idx = pd.date_range("2026-12-01", periods=2, freq="D", tz="Europe/Amsterdam")
+    days = pd.DataFrame(
+        {
+            "outdoor_mean": [8.0, 8.0],
+            "kwh": [20.0, 20.0],
+            "kwh_dhw": [4.0, 4.0],
+            "compressor_h": [10.0, 10.0],
+            "compressor_dhw_h": [2.0, 2.0],
+            "aux_h": [0.0, 1.0],
+            "aux_step_h": [0.0, 2.0],
+            "runs": [5.0, 5.0],
+            "short_runs": [1.0, 0.0],
+            "defrost_h": [0.5, 0.5],
+            "supply_heating_mean": [33.0, 38.0],
+        },
+        index=idx,
+    )
+    f = a.period_figures(days, base=18.0, aux_step_kw=3.0)
+    assert f["kwh_heat_per_degree_day"] == pytest.approx(32 / 20)
+    assert f["dhw_share"] == pytest.approx(0.2)
+    assert f["aux_share_energy"] == pytest.approx(6 / 40)
+    assert f["short_run_share"] == pytest.approx(0.1)
+    assert f["defrost_share"] == pytest.approx(0.05)
+    assert f["lift"] == pytest.approx(27.5)  # equal heating hours each day
+    assert np.isnan(a.period_figures(days)["aux_share_energy"])  # no kW per step: no estimate
+
+
+def test_per_week_needs_enough_complete_days():
+    idx = pd.date_range("2026-11-30", periods=14, freq="D", tz="Europe/Amsterdam")  # two whole weeks from Monday
+    days = pd.DataFrame({"outdoor_mean": 5.0, "kwh": 26.0, "coverage": 1.0}, index=idx)
+    days.loc[idx[7:11], "coverage"] = 0.2  # the second week has only three complete days
+    weeks = a.per_week(days)
+    assert list(weeks.index) == [idx[0]]
+    assert weeks["kwh_per_degree_day"].iloc[0] == pytest.approx(2.0)
+
+
+def test_energy_signature_finds_the_slope_over_heating_days():
+    outdoor = pd.Series([-2.0, 0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 20.0])
+    kwh = 30 - 1.5 * outdoor
+    kwh.iloc[-1] = 3.0  # a summer day: left out
+    slope, at_limit = a.energy_signature(outdoor, kwh)
+    assert slope == pytest.approx(-1.5) and at_limit == pytest.approx(30 - 1.5 * a.HEATING_SEASON_MAX)
+    assert a.energy_signature(outdoor[:3], kwh[:3]) is None
+
+
+def test_hours_below_per_day():
+    idx = pd.date_range("2026-12-01 00:00", periods=6 * 60, freq="60s", tz="Europe/Amsterdam")
+    dm = pd.Series(-100.0, index=idx).where(idx.hour < 2, -700.0)
+    out = a.hours_below_per_day(dm, -600, 600)
+    assert out.iloc[0] == pytest.approx(4.0, abs=0.02)

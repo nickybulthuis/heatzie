@@ -15,6 +15,8 @@ from heatzie.ui import common as c
 
 PRIO_HOT_WATER = ev.PRIO_HOT_WATER
 STOP_MARGIN_K = 0.5  # a charge reached its stop temperature when it came this close
+WH_PER_LITRE_K = 1.163  # heat to warm one litre of water by one kelvin
+PERIODIC_MARGIN_K = 1.0  # a charge that came this close to the periodic increase stop temperature was one
 DHW_SETTINGS = tuple(r for r in SETTING_ROLES if r.startswith("dhw_"))
 MODE_SUFFIX = {0: "low", 1: "normal", 2: "high"}  # hot water mode -> start/stop role suffix
 
@@ -154,6 +156,13 @@ def charges(data: c.Data, since: int, stop_t: float | None) -> None:
     reached = None
     if stop_t is not None and df["charge_max"].notna().any():
         reached = df["charge_max"] >= stop_t - STOP_MARGIN_K
+    periodic = periodic_charges(data, df)
+    if periodic is not None and periodic.any():
+        last = df["start"][periodic].iloc[-1]
+        st.caption(
+            f"{int(periodic.sum())} keer periodiek verhogen (legionella) in deze periode, het laatst op "
+            f"{last:%d-%m %H:%M}. Die ladingen gaan heter en kosten meer per graad; ze staan gemarkeerd in de tabel."
+        )
     table = pd.DataFrame(
         {
             "Start": df["start"].dt.strftime("%d-%m %H:%M"),
@@ -166,6 +175,7 @@ def charges(data: c.Data, since: int, stop_t: float | None) -> None:
             "kWh": df["kwh"].round(2) if has_kwh else None,
             "ELK (min)": df["aux_minutes"].round(0),
             "Stop gehaald": reached,
+            "Periodiek": periodic,
         }
     )
     table = table.dropna(axis=1, how="all").iloc[::-1]
@@ -183,6 +193,26 @@ def charges(data: c.Data, since: int, stop_t: float | None) -> None:
     )
 
 
+def periodic_charges(data: c.Data, df: pd.DataFrame) -> pd.Series | None:
+    """Which charges were the periodic increase (legionella): they reached its stop temperature, well above the
+    normal one. None when the pump does not tell whether periodic increase is on and to what temperature."""
+    stop = data.value("dhw_periodic_stop")
+    if stop is None or data.value("dhw_periodic") == 0:
+        return None
+    hottest = df["charge_max"].fillna(df["top_end"])
+    periodic = hottest >= stop - PERIODIC_MARGIN_K
+    reg = data.reg("sg_ready_state")
+    if reg is not None and reg.enum:
+        # SG Ready low price and overcapacity raise the hot water temperature too: such a charge is not the
+        # periodic increase, even when it gets as hot.
+        normal = next((k for k, v in reg.enum.items() if v.lower().startswith("normaal")), None)
+        sg = data.changes("sg_ready_state", int(df["start"].min().timestamp()))
+        if normal is not None and not sg.empty:
+            at_start = sg.reindex(sg.index.union(df["start"])).ffill().reindex(df["start"])
+            periodic &= (at_start.isna() | (at_start == normal)).to_numpy()
+    return periodic
+
+
 def cooling(data: c.Data, since: int, hw_spans: pd.DataFrame) -> None:
     """Between charges the boiler cools: slowly by standing loss, in steps when hot water is drawn off."""
     if not data.has("dhw_top"):
@@ -195,16 +225,27 @@ def cooling(data: c.Data, since: int, hw_spans: pd.DataFrame) -> None:
     if days.empty:
         return
     st.subheader("Afkoeling: stilstand en tappen")
+    volume = c.settings().dhw_volume_l
     today = days.iloc[-1]
     rate = days["standby_k_per_h"].dropna()
     total = days[["standby_k", "tap_k"]].sum()
     col = st.columns(3)
+    watts = f" (≈ {c.nl(rate.median() * volume * WH_PER_LITRE_K, 0)} W)" if volume and not rate.empty else ""
     col[0].metric(
         "Stilstandsverlies",
-        "–" if rate.empty else f"{c.nl(rate.median(), 2)} K/uur",
+        "–" if rate.empty else f"{c.nl(rate.median(), 2)} K/uur{watts}",
         help="Mediaan per dag over de gekozen periode: hoe snel de boiler afkoelt als er niet getapt of geladen wordt",
     )
     col[1].metric("Tapmomenten vandaag", int(today["taps"]))
+    if volume and len(days) > 1:
+        full = days.iloc[:-1]  # finished days
+        loss_kwh = full["standby_k"].mean() * volume * WH_PER_LITRE_K / 1000
+        tap_kwh = full["tap_k"].mean() * volume * WH_PER_LITRE_K / 1000
+        st.caption(
+            f"Met {c.nl(volume, 0)} liter: per dag gemiddeld {c.nl(loss_kwh, 2)} kWh warmte verloren door stilstand "
+            f"en {c.nl(tap_kwh, 2)} kWh als warm water getapt (warmte, geen elektra; de pomp maakt die warmte met "
+            "minder stroom)."
+        )
     if total.sum() > 0:
         col[2].metric(
             "Afkoeling door stilstand",
@@ -235,7 +276,11 @@ def cooling(data: c.Data, since: int, hw_spans: pd.DataFrame) -> None:
         c.show(c.layout(fig, height=260, title="Wanneer wordt er getapt?", hovermode="closest"))
     st.caption(
         "Buiten ladingen wordt elke 10 minuten gekeken hoeveel boiler boven daalt: meer dan 0,5 K is tappen, minder "
-        "is stilstandsverlies. Kort na een lading telt niet mee, dan zakt de temperatuur nog na. In graden, niet in "
-        "kWh: daarvoor is de inhoud van de boiler nodig. Een hoog stilstandsverlies wijst op slechte isolatie of "
-        "een circulatieleiding."
+        "is stilstandsverlies. Kort na een lading telt niet mee, dan zakt de temperatuur nog na. "
+        + (
+            "Omgerekend naar warmte met de inhoud van de boiler, als geheel even warm gerekend: een schatting. "
+            if volume
+            else "In graden, niet in kWh: vul op Instellingen de inhoud van de boiler in voor watt en kWh. "
+        )
+        + "Een hoog stilstandsverlies wijst op slechte isolatie of een circulatieleiding."
     )
