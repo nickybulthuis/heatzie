@@ -15,7 +15,7 @@ import streamlit as st
 from heatzie.collector.mqtt import base_topics
 from heatzie.collector.service import NOT_CONFIGURED
 from heatzie.config import Settings, clear_ui_settings, update_ui_settings
-from heatzie.layout import Layout, Place, effective_layout, save_layout
+from heatzie.layout import HEATING, Layout, Place, effective_layout, heating_key, save_layout
 from heatzie.profiles import ProfileError, available_profiles, load_profiles
 from heatzie.profiles.export import write_override
 from heatzie.profiles.rooms import (
@@ -383,6 +383,7 @@ def sensor_picker(s: Settings) -> None:
                 "Naam": room,
                 "Verdieping": layout.place(room).floor,
                 "Groep": layout.place(room).group,
+                "Verwarming": HEATING.get(layout.place(room).heating or ""),
                 "Temperatuur": temp,
                 "Luchtvochtigheid": hum,
                 "Velden": ", ".join(keys),
@@ -395,12 +396,16 @@ def sensor_picker(s: Settings) -> None:
         "Vink aan wat je wilt bijhouden, geef elke sensor een naam (bijvoorbeeld de kamer waar hij hangt) en kies "
         "welk veld de temperatuur en welk de luchtvochtigheid is; HeatZIE vult een voorstel in. De eerste "
         "sensor met een temperatuur geldt als hoofdkamer (die staat ook op de pagina Stooklijn). Met een verdieping "
-        "en een groep per kamer laat de pagina Huis zien welk deel van het huis kouder of warmer is."
+        "en een groep per kamer laat de pagina Huis zien welk deel van het huis kouder of warmer is; met het type "
+        "verwarming tekent Huis per kamer vloerverwarming, een radiator of een convector."
     )
     floors, groups = layout_lists(layout)
     place_columns = {
         "Verdieping": st.column_config.SelectboxColumn("Verdieping", options=floors),
         "Groep": st.column_config.SelectboxColumn("Groep", options=groups, help="Bijvoorbeeld voor- of achterzijde"),
+        "Verwarming": st.column_config.SelectboxColumn(
+            "Verwarming", options=list(HEATING.values()), help="Hoe de kamer verwarmd wordt"
+        ),
     }
     field_options = sorted(fields)
     edited = st.data_editor(
@@ -423,10 +428,16 @@ def sensor_picker(s: Settings) -> None:
     )
     st.caption("Kamers zonder sensor, zodat het overzicht van het huis compleet is (optioneel):")
     extra_rows = [
-        {"Kamer": n, "Verdieping": layout.place(n).floor, "Groep": layout.place(n).group} for n in layout.extra
+        {
+            "Kamer": n,
+            "Verdieping": layout.place(n).floor,
+            "Groep": layout.place(n).group,
+            "Verwarming": HEATING.get(layout.place(n).heating or ""),
+        }
+        for n in layout.extra
     ]
     extra = st.data_editor(
-        pd.DataFrame(extra_rows, columns=["Kamer", "Verdieping", "Groep"]),
+        pd.DataFrame(extra_rows, columns=["Kamer", "Verdieping", "Groep", "Verwarming"]),
         hide_index=True,
         width="stretch",
         num_rows="dynamic",
@@ -521,18 +532,18 @@ def names(column: pd.Series) -> list[str]:
 def edited_layout(
     sensors: pd.DataFrame, extra: pd.DataFrame, floors: list[str] | None = None, groups: list[str] | None = None
 ) -> Layout:
-    """Floor and group per room from the sensor table (sensors that record something) and the extra rooms, with
+    """Floor, group and heating per room from the sensor table (sensors that record something) and the extra rooms, with
     the lists of floors and groups."""
     places: dict[str, Place] = {}
     for r in sensors.to_dict("records"):
         if r.get("Bijhouden") and (_text(r.get("Temperatuur")) or _text(r.get("Luchtvochtigheid"))):
             name = _text(r.get("Naam")) or str(r["Apparaat"])
-            places[name] = Place(_text(r.get("Verdieping")), _text(r.get("Groep")))
+            places[name] = Place(_text(r.get("Verdieping")), _text(r.get("Groep")), heating_key(r.get("Verwarming")))
     extra_names = []
     for r in extra.to_dict("records"):
         name = _text(r.get("Kamer"))
         if name and name not in places:
-            places[name] = Place(_text(r.get("Verdieping")), _text(r.get("Groep")))
+            places[name] = Place(_text(r.get("Verdieping")), _text(r.get("Groep")), heating_key(r.get("Verwarming")))
             extra_names.append(name)
     base = Layout()
     return Layout(

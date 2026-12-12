@@ -114,6 +114,7 @@ def test_edited_tables_become_a_layout():
                 "Naam": "Woonkamer",
                 "Verdieping": GROUND,
                 "Groep": BACK,
+                "Verwarming": "Vloerverwarming",
                 "Bijhouden": True,
                 "Temperatuur": "temperature",
                 "Luchtvochtigheid": "humidity",
@@ -129,11 +130,34 @@ def test_edited_tables_become_a_layout():
             },
         ]
     )
-    extra = pd.DataFrame([{"Kamer": "Hal", "Verdieping": GROUND, "Groep": FRONT}, {"Kamer": None}])
+    extra = pd.DataFrame(
+        [{"Kamer": "Hal", "Verdieping": GROUND, "Groep": FRONT, "Verwarming": "Radiator"}, {"Kamer": None}]
+    )
     layout = edited_layout(sensors, extra)
-    assert layout.place("Woonkamer") == Place(GROUND, BACK)
+    assert layout.place("Woonkamer") == Place(GROUND, BACK, "vloer")
     assert "Kast" not in layout.places  # not ticked
-    assert layout.extra == ("Hal",) and layout.place("Hal") == Place(GROUND, FRONT)
+    assert layout.extra == ("Hal",) and layout.place("Hal") == Place(GROUND, FRONT, "radiator")
+
+
+def test_heating_type_is_stored_and_drawn():
+    from heatzie.layout import heating_key
+
+    layout = Layout(
+        {
+            "A": Place(GROUND, FRONT, "vloer"),
+            "B": Place(GROUND, BACK, "radiator"),
+            "C": Place(GROUND, BACK, "convector"),
+        },
+        floors=(GROUND,),
+    )
+    assert Layout.from_json(layout.to_json()) == layout
+    assert heating_key("Convector met ventilator") == "convector" and heating_key("kachel") is None
+    assert heating_key("Convector zonder ventilator") == "convector_zonder"
+    rooms = [RoomNow(n, 20.0, has_temp=True) for n in "ABC"]
+    heating, _ = house_svg(rooms, layout, PumpNow(heating=True))
+    assert heating.count('class="fan"') == 2  # the convector's two fans turn
+    idle, _ = house_svg(rooms, layout, PumpNow(heating=False))
+    assert 'class="fan"' not in idle and idle.count("<circle") >= 2  # still drawn, standing still
 
 
 def test_sensors_get_unique_default_names():
