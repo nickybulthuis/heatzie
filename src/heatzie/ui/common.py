@@ -8,13 +8,13 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from heatzie import analysis
+from heatzie import analysis, daily
 from heatzie import events as ev
 from heatzie.config import Settings
 from heatzie.db.store import ProbeRow, Store
@@ -66,10 +66,7 @@ def profile() -> MergedProfile:
 
 
 def tz() -> ZoneInfo:
-    try:
-        return ZoneInfo(settings().timezone)
-    except (ZoneInfoNotFoundError, ValueError):
-        return ZoneInfo("Europe/Amsterdam")
+    return settings().tz
 
 
 def refresh_s() -> float:
@@ -223,6 +220,26 @@ class Data:
         idx = pd.to_datetime([r[0] for r in rows], unit="s", utc=True).tz_convert(tz())
         return pd.Series([r[2] for r in rows], index=idx, dtype=float)
 
+    def daily(self, since: int) -> pd.DataFrame:
+        """Day summaries (``heatzie.daily``) from the day of ``since`` up to today, indexed by local midnight.
+
+        Finished days come from the ``daily`` table; days after the last stored one (today, or every day when the
+        collector has not summarised any yet) are summarised here from the samples."""
+        zone = tz()
+        start = pd.Timestamp(since, unit="s", tz="UTC").tz_convert(zone).normalize()
+        now = pd.Timestamp(time.time(), unit="s", tz="UTC").tz_convert(zone)
+        stored = daily.from_rows(self.store.daily(f"{start:%Y-%m-%d}"), zone)
+        live_from = stored.index.max() + pd.DateOffset(days=1) if not stored.empty else start
+        if live_from > now:
+            return stored
+        live_since = int(live_from.timestamp())
+        df = self.series([r for r in daily.SAMPLED if self.has(r)], live_since)
+        states = {r: self.changes(r, live_since) for r in daily.STATES if self.has(r)}
+        live = daily.summarize(df, states, live_from, now, max_gap_s())
+        if stored.empty:
+            return live
+        return pd.concat([stored, live]) if not live.empty else stored
+
     def events(self, kind: str, since: int) -> pd.DataFrame:
         """Events of ``kind`` starting since ``since``: detected in the raw samples where those still exist,
         stored by the collector before that."""
@@ -342,6 +359,26 @@ def shade(fig: go.Figure, spans: pd.DataFrame, color: str, label: str, opacity: 
             hoverinfo="skip",
             marker=dict(symbol="square", size=12, color=color, opacity=min(1.0, opacity * 4)),
         )
+    )
+
+
+def coverage_opacity(coverage: pd.Series | None) -> list[float] | float:
+    """Bar opacity per day: days with gaps in the data (below ``daily.COMPLETE``) are drawn faint."""
+    if coverage is None:
+        return 1.0
+    return [1.0 if v >= daily.COMPLETE else 0.35 for v in coverage.fillna(0.0)]
+
+
+def coverage_note(coverage: pd.Series | None) -> None:
+    """A caption naming the finished days with gaps in the data, if there are any."""
+    if coverage is None or len(coverage) < 2:
+        return
+    gaps = coverage.iloc[:-1][coverage.iloc[:-1] < daily.COMPLETE]  # today is never complete yet
+    if gaps.empty:
+        return
+    days = ", ".join(f"{DAYS_NL[d.weekday()]} {d:%d-%m} ({v * 100:.0f}%)" for d, v in gaps.items())
+    st.caption(
+        f"Dagen met gaten in de metingen staan licht gekleurd en tellen niet mee in totalen en vergelijkingen: {days}."
     )
 
 

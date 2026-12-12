@@ -18,7 +18,7 @@ import time
 
 import pandas as pd
 
-from heatzie import analysis
+from heatzie import analysis, daily
 from heatzie import events as ev
 from heatzie.collector.drivers.base import Driver, DriverError
 from heatzie.collector.drivers.modbus_tcp import ModbusTcpDriver
@@ -393,6 +393,63 @@ class Collector:
             saved += self.store.save_events(kind, ev.to_rows(found))
         return saved
 
+    def _frame(
+        self, roles: tuple[str, ...], state_roles: tuple[str, ...], since: int, until: int
+    ) -> tuple[pd.DataFrame, dict[str, pd.Series]]:
+        """Samples per role (local-time index) and the change log per state role, between ``since`` and ``until``."""
+        ids = self._role_ids()
+        tz = self.settings.tz
+        wanted = {ids[r]: r for r in roles if r in ids}
+        rows = self.store.series(list(wanted), since, until) if wanted else []
+        if rows:
+            df = pd.DataFrame(rows, columns=["ts", "id", "value"]).pivot_table(
+                index="ts", columns="id", values="value", aggfunc="mean"
+            )
+            df = df.rename(columns=wanted)
+            df.index = pd.to_datetime(df.index, unit="s", utc=True).tz_convert(tz)
+        else:
+            df = pd.DataFrame(index=pd.DatetimeIndex([], tz=tz))
+        states = {}
+        for role in state_roles:
+            if role in ids:
+                changes = self.store.changes([ids[role]], since, until)
+                idx = pd.to_datetime([c[0] for c in changes], unit="s", utc=True).tz_convert(tz)
+                states[role] = pd.Series([c[2] for c in changes], index=idx, dtype=float)
+        return df.sort_index(), states
+
+    def record_daily(self, now: float | None = None) -> int:
+        """Summarise every finished day not summarised yet (all of them after a new ``daily.VERSION``).
+
+        A day whose raw samples are still there is (re)written; an older one only gets the keys it lacks, so
+        exact values are never replaced by ones from 5-minute averages."""
+        first = self.store.oldest()
+        if first is None or not self._role_ids():
+            return 0
+        tz = self.settings.tz
+        now = time.time() if now is None else now
+        today = pd.Timestamp(now, unit="s", tz="UTC").tz_convert(tz).normalize()
+        day = pd.Timestamp(first, unit="s", tz="UTC").tz_convert(tz).normalize()
+        meta = self.store.meta()
+        done = meta.get("daily_until") if meta.get("daily_version") == daily.VERSION else None
+        if isinstance(done, str):
+            day = max(day, pd.Timestamp(done).tz_localize(tz))
+        oldest_raw = self.store.oldest_raw()
+        raw_from = pd.Timestamp(oldest_raw if oldest_raw is not None else now, unit="s", tz="UTC")
+        gap = analysis.max_gap_s(self.settings.poll_interval)
+        saved = 0
+        while day < today:
+            end = min(today, day + pd.DateOffset(days=14))
+            df, states = self._frame(daily.SAMPLED, daily.STATES, int(day.timestamp()), int(end.timestamp()))
+            days = daily.summarize(df, states, day, end, gap)
+            exact = days.index >= raw_from
+            saved += self.store.save_daily(daily.to_rows(days[exact]), overwrite=True)
+            saved += self.store.save_daily(daily.to_rows(days[~exact]), overwrite=False)
+            day = end
+        self.store.set_meta(daily_until=f"{today:%Y-%m-%d}", daily_version=daily.VERSION)
+        if saved:
+            log.info("daily: summarised up to %s", f"{today - pd.Timedelta(hours=12):%Y-%m-%d}")
+        return saved
+
     def _summary(self, values: dict[str, float | None], ts: float) -> None:
         """Every SUMMARY_EVERY_S, one log line with the main values, so the log shows what the pump is doing."""
         if ts - self._last_summary < SUMMARY_EVERY_S:
@@ -441,6 +498,7 @@ class Collector:
     def housekeeping(self, now: float) -> None:
         if now - self._last_downsample >= DOWNSAMPLE_EVERY_S:
             self.record_events()
+            self.record_daily(now)
             folded, pruned = self.store.downsample(
                 int(now), self.settings.raw_retention_days, self.settings.agg_retention_days
             )
@@ -544,6 +602,7 @@ def backfill_simulation(settings: Settings, days: float, step_s: float = 60.0, e
         log.setLevel(level)
     log.info("simulated history: %d polls over %g days", polls, days)
     collector.record_events()
+    collector.record_daily(end)
     store.downsample(int(end), settings.raw_retention_days, settings.agg_retention_days)
     return polls
 

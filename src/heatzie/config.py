@@ -11,6 +11,7 @@ import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 class ConfigError(ValueError):
@@ -107,6 +108,14 @@ class Settings:
     def configured(self) -> bool:
         """True when there is something to read from: the simulator or a heat pump address."""
         return self.simulate or bool(self.nibe_host)
+
+    @property
+    def tz(self) -> ZoneInfo:
+        """Time zone for local days and clock times; Europe/Amsterdam when TZ is unknown."""
+        try:
+            return ZoneInfo(self.timezone)
+        except (ZoneInfoNotFoundError, ValueError):
+            return ZoneInfo("Europe/Amsterdam")
 
     @property
     def db_path(self) -> Path:
