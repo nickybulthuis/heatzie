@@ -450,3 +450,57 @@ def curve_verdict(
             "stooklijn klopt; een hogere verschuiving brengt het hele huis omhoog."
         )
     return "ok", "Binnen blijft het bij elk weer rond je doel: de stooklijn past bij dit huis."
+
+
+# --- degree days and before/after comparisons -----------------------------------------------------------------------
+
+DEGREE_DAY_BASE = 18.0  # °C; the usual Dutch base for heating degree days
+
+
+def degree_days(outdoor_mean: pd.Series, base: float = DEGREE_DAY_BASE) -> pd.Series:
+    """Heating degree days per day from the daily mean outdoor temperature: how far it stayed below ``base``."""
+    return (base - outdoor_mean).clip(lower=0)
+
+
+def _per(numerator: float, denominator: float) -> float:
+    return numerator / denominator if denominator and denominator > 0 else float("nan")
+
+
+def period_figures(days: pd.DataFrame, base: float = DEGREE_DAY_BASE) -> dict[str, float]:
+    """Figures for one stretch of day summaries (``heatzie.daily`` keys), made comparable across weather:
+    per day and per degree day. Empty values where the data lacks what a figure needs."""
+    n = len(days)
+    col = lambda key: days[key] if key in days else pd.Series(float("nan"), index=days.index)  # noqa: E731
+    hdd = degree_days(col("outdoor_mean"), base).sum(min_count=1)
+    kwh = col("kwh").sum(min_count=1)
+    comp = col("compressor_h").sum(min_count=1)
+    starts = col("starts").sum(min_count=1)
+    return {
+        "days": float(n),
+        "outdoor_mean": col("outdoor_mean").mean(),
+        "degree_days_per_day": _per(hdd, n),
+        "kwh_per_day": _per(kwh, n),
+        "kwh_per_degree_day": _per(kwh, hdd),
+        "compressor_h_per_degree_day": _per(comp, hdd),
+        "starts_per_day": _per(starts, n),
+        "minutes_per_start": _per(comp * 60, starts),
+        "aux_h_per_day": _per(col("aux_h").sum(min_count=1), n),
+        "supply_mean": col("supply_mean").mean(),
+        "dhw_charges_per_day": _per(col("dhw_charges").sum(min_count=1), n),
+    }
+
+
+def before_after(
+    days: pd.DataFrame, at: pd.Timestamp, n_days: int = 7, min_coverage: float = 0.9, base: float = DEGREE_DAY_BASE
+) -> pd.DataFrame:
+    """Figures of the ``n_days`` whole days before the day of ``at`` against the ``n_days`` after it.
+
+    The day of the change itself is left out (half old, half new), and so are days with gaps in the data.
+    Rows: figures (``period_figures`` keys); columns: before, after, change (after - before)."""
+    day = at.normalize()
+    usable = days[days["coverage"] >= min_coverage] if "coverage" in days else days
+    before = usable[(usable.index < day) & (usable.index >= day - pd.DateOffset(days=n_days))]
+    after = usable[(usable.index > day) & (usable.index <= day + pd.DateOffset(days=n_days))]
+    out = pd.DataFrame({"before": period_figures(before, base), "after": period_figures(after, base)})
+    out["change"] = out["after"] - out["before"]
+    return out

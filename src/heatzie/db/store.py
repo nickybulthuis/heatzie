@@ -14,7 +14,8 @@ so the collector also stores one row per finished event in ``events``, with a
 JSON summary (see ``heatzie.events``). Kept as long as the aggregates.
 
 A summary per finished day (see ``heatzie.daily``) goes to ``daily``, one row
-per day and key, and is kept without an end date.
+per day and key, and is kept without an end date. ``notes`` is the user's own
+logbook ("filter cleaned", "radiator valve opened"), also kept forever.
 """
 
 from __future__ import annotations
@@ -84,6 +85,12 @@ CREATE TABLE IF NOT EXISTS daily (
     key   TEXT NOT NULL,    -- see heatzie.daily.KEYS
     value REAL,
     PRIMARY KEY (day, key)
+);
+
+CREATE TABLE IF NOT EXISTS notes (
+    id    INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts    INTEGER NOT NULL,
+    text  TEXT    NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS meta (
@@ -182,6 +189,22 @@ class Store:
         with self._connect() as con:
             con.executemany(f"{verb} INTO daily (day, key, value) VALUES (?, ?, ?)", rows)
         return len(rows)
+
+    def add_note(self, ts: int, text: str) -> int:
+        with self._connect() as con:
+            return con.execute("INSERT INTO notes (ts, text) VALUES (?, ?)", (int(ts), text.strip())).lastrowid
+
+    def delete_note(self, note_id: int) -> None:
+        with self._connect() as con:
+            con.execute("DELETE FROM notes WHERE id = ?", (note_id,))
+
+    def notes(self, since: int = 0, until: int | None = None) -> list[tuple[int, int, str]]:
+        """(id, ts, text) of the notes in [since, until), oldest first."""
+        with self._connect() as con:
+            return con.execute(
+                "SELECT id, ts, text FROM notes WHERE ts >= ? AND ts < ? ORDER BY ts, id",
+                (since, until if until is not None else 2**62),
+            ).fetchall()
 
     def set_meta(self, **items: object) -> None:
         with self._connect() as con:

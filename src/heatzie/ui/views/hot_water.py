@@ -10,10 +10,12 @@ import streamlit as st
 
 from heatzie import analysis as a
 from heatzie import events as ev
+from heatzie.profiles.roles import SETTING_ROLES
 from heatzie.ui import common as c
 
 PRIO_HOT_WATER = ev.PRIO_HOT_WATER
 STOP_MARGIN_K = 0.5  # a charge reached its stop temperature when it came this close
+DHW_SETTINGS = tuple(r for r in SETTING_ROLES if r.startswith("dhw_"))
 MODE_SUFFIX = {0: "low", 1: "normal", 2: "high"}  # hot water mode -> start/stop role suffix
 
 
@@ -100,6 +102,7 @@ def live(since: int) -> None:
     c.shade(fig, hw_spans.tail(200), c.COLORS["dhw"], "warm water")
     c.shade(fig, aux_hw.tail(200), c.COLORS["aux"], "ELK tijdens warm water", opacity=0.35)
     fig.update_yaxes(title_text="°C")
+    c.mark(fig, data.marks(since, DHW_SETTINGS))
     c.show(c.layout(fig, height=420))
 
     if data.has("priority") and not hw_spans.empty:

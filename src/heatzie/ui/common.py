@@ -240,6 +240,46 @@ class Data:
             return live
         return pd.concat([stored, live]) if not live.empty else stored
 
+    def setting_changes(self, since: int, roles: tuple[str, ...] | None = None) -> pd.DataFrame:
+        """Every change of a setting since ``since``, oldest first.
+
+        Columns time, id, role, name, before and after (values), before_text and after_text (formatted) and text
+        ("Stooklijn 6 → 7"). The first value ever logged is no change and is left out. ``roles`` limits it to
+        settings with those roles."""
+        regs = [r for r in self.regs_usable() if r.is_setting and (roles is None or r.role in roles)]
+        rows = self.store.changes([r.id for r in regs], since) if regs else []
+        by_id = {r.id: r for r in regs}
+        out = []
+        last: dict[str, float | None] = {}
+        for ts, rid, value in rows:
+            if rid in last and last[rid] != value:
+                reg = by_id[rid]
+                label = ROLES.get(reg.role, reg.name) if reg.role else reg.name
+                before, after = fmt(last[rid], reg), fmt(value, reg)
+                out.append((ts, rid, reg.role, label, last[rid], value, before, after, f"{label} {before} → {after}"))
+            last[rid] = value
+        df = pd.DataFrame(
+            out, columns=["time", "id", "role", "name", "before", "after", "before_text", "after_text", "text"]
+        )
+        df["time"] = pd.to_datetime(df["time"], unit="s", utc=True).dt.tz_convert(tz())
+        return df[df["time"] >= pd.Timestamp(since, unit="s", tz="UTC")].reset_index(drop=True)
+
+    def notes(self, since: int) -> pd.DataFrame:
+        """The user's logbook since ``since``: columns id, time, text."""
+        df = pd.DataFrame(self.store.notes(since), columns=["id", "time", "text"])
+        df["time"] = pd.to_datetime(df["time"], unit="s", utc=True).dt.tz_convert(tz())
+        return df
+
+    def marks(self, since: int, roles: tuple[str, ...] | None = None) -> pd.DataFrame:
+        """Moments to mark in a time chart: setting changes (limited to ``roles``) and logbook notes.
+        Columns time, text, kind ('setting' or 'note')."""
+        settings_ = self.setting_changes(since, roles).assign(kind="setting")[["time", "text", "kind"]]
+        notes = self.notes(since).assign(kind="note")[["time", "text", "kind"]]
+        parts = [p for p in (settings_, notes) if not p.empty]
+        if not parts:
+            return settings_
+        return pd.concat(parts).sort_values("time").reset_index(drop=True)
+
     def events(self, kind: str, since: int) -> pd.DataFrame:
         """Events of ``kind`` starting since ``since``: detected in the raw samples where those still exist,
         stored by the collector before that."""
@@ -380,6 +420,45 @@ def coverage_note(coverage: pd.Series | None) -> None:
     st.caption(
         f"Dagen met gaten in de metingen staan licht gekleurd en tellen niet mee in totalen en vergelijkingen: {days}."
     )
+
+
+MARK_COLORS = {"setting": "#7048e8", "note": "#495057"}
+
+
+def mark(fig: go.Figure, marks: pd.DataFrame, x=None) -> None:
+    """Draw setting changes and notes as dashed vertical lines over the whole chart (every subplot), each with
+    a short label at the top. ``x`` maps a time to the chart's x value (for example a day label on a bar
+    chart); by default the time itself."""
+    if marks is None or marks.empty:
+        return
+    for i, (time_, text, kind) in enumerate(marks[["time", "text", "kind"]].itertuples(index=False)):
+        pos = x(time_) if x is not None else time_
+        if pos is None:
+            continue
+        color = MARK_COLORS.get(kind, "#495057")
+        fig.add_shape(
+            type="line",
+            x0=pos,
+            x1=pos,
+            xref="x",
+            y0=0,
+            y1=1,
+            yref="paper",
+            line=dict(color=color, width=1, dash="dash"),
+            layer="above",
+        )
+        fig.add_annotation(
+            x=pos,
+            xref="x",
+            y=1,
+            yref="paper",
+            yanchor="bottom",
+            text=text if len(text) <= 40 else text[:39] + "…",
+            showarrow=False,
+            font=dict(size=10, color=color),
+            xanchor="left",
+            yshift=-12 * (i % 2),  # alternate so close marks do not cover each other
+        )
 
 
 def show(fig: go.Figure) -> None:

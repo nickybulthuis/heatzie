@@ -9,6 +9,8 @@ from plotly.subplots import make_subplots
 from heatzie import analysis as a
 from heatzie.ui import common as c
 
+DM_SETTINGS = ("dm_start_compressor", "dm_diff_start_aux", "heating_curve", "heating_offset")
+
 
 def render() -> None:
     st.header("Graadminuten")
@@ -106,5 +108,6 @@ def live(since: int) -> None:
         )
     fig.update_yaxes(title_text="DM", row=1, col=1)
     fig.update_yaxes(title_text="Hz", row=2, col=1, rangemode="tozero")
+    c.mark(fig, data.marks(since, DM_SETTINGS))
     c.show(c.layout(fig, height=520))
     c.missing_note(data, "dm_start_compressor", "dm_diff_start_aux", "compressor_hz", "aux_heater")

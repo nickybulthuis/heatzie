@@ -33,6 +33,12 @@ def render() -> None:
     complete = daily.iloc[:-1]  # today is still running
     labels = c.day_labels(daily.index)
     opacity = c.coverage_opacity(daily.get("Dekking"))
+    marks = data.marks(since)
+    day_label = dict(zip(daily.index, labels, strict=True))
+
+    def on_day(t: pd.Timestamp) -> str | None:
+        return day_label.get(t.normalize())
+
     # Totals, shares and the scatter only use days that were measured (almost) completely.
     if "Dekking" in complete:
         complete = complete[complete["Dekking"] >= daily_mod.COMPLETE]
@@ -69,6 +75,7 @@ def render() -> None:
                 )
             )
             fig.update_yaxes(title_text="kWh")
+            c.mark(fig, marks, on_day)
             c.show(c.layout(fig, height=300, title="Elektra per dag", barmode="stack"))
             total = complete[[KWH_HEAT, KWH_DHW]].sum()
             if total.sum() > 0:
@@ -82,6 +89,7 @@ def render() -> None:
                 go.Bar(x=labels, y=daily["kWh"], name="kWh", marker_color=c.COLORS["power"], marker_opacity=opacity)
             )
             fig.update_yaxes(title_text="kWh")
+            c.mark(fig, marks, on_day)
             c.show(c.layout(fig, height=300, title="Elektra per dag"))
     else:
         st.info(
@@ -124,6 +132,7 @@ def render() -> None:
                 )
             )
         fig.update_yaxes(title_text="uur")
+        c.mark(fig, marks, on_day)
         c.show(
             c.layout(
                 fig,
