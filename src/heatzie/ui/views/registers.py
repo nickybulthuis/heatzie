@@ -80,7 +80,7 @@ def register_table() -> None:
                 "Rol": reg.role or "",
                 "Waarde": c.fmt(value, reg) if ts else "",
                 "Status": STATUS_NL.get(probe.status, probe.status) if probe else "",
-                "Functie": "mqtt" if reg.is_mqtt else reg.function.value,  # type: ignore[union-attr]
+                "Functie": ("http" if reg.is_meter else "mqtt") if reg.is_mqtt else reg.function.value,  # type: ignore[union-attr]
                 "Adres": f"{reg.device} · {reg.key}" if reg.is_mqtt else str(reg.address),
                 "Type": "json" if reg.is_mqtt else reg.type.value,  # type: ignore[union-attr]
                 "Ruw": "" if probe is None or probe.raw is None else str(probe.raw),

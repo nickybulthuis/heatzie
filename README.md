@@ -21,17 +21,19 @@ can be added through register profiles.
 | Page | Shows |
 |---|---|
 | Nu | Priority, compressor frequency, supply vs. calculated supply, return, outdoor, hot water, degree minutes, alarms, last 6 hours; a live schematic of outdoor unit, indoor module, three-way valve, heating and boiler with all sensor values |
+| Overzicht | The main efficiency indicators of the last week or month against the period before, per degree day so weather counts less: kWh for heating, compressor hours, lift (supply minus outdoor while heating), hot water and additional heat shares, short runs, starts per running hour, defrost time, cost per day; and week by week. Indicators, not a COP |
 | Huis | Outdoor, supply and return at the top; the house as a grid (your floors as rows, your groups such as front and back as columns) with a card per room: temperature with its trend and humidity; the mean per floor, per group and of the whole house in labelled boxes beside and below the rooms. Below it, temperature per floor with supply and return, temperature and humidity per room, and a summary per room (needs room sensors) |
-| Graadminuten | Degree minutes with the compressor and additional-heat start thresholds, compressor and additional-heat activity |
+| Graadminuten | Degree minutes with the compressor and additional-heat start thresholds, compressor and additional-heat activity; hours past each threshold per day and how the values spread |
 | Compressor | Every compressor run: starts today, median run and pause, share of runs under 10 minutes (short cycling), runs per day and run length against outdoor temperature, split into heating and hot water; requested against actual frequency; refrigerant circuit temperatures over time |
 | Stooklijn | The heating curve as the pump applies it: calculated and actual supply temperature against outdoor temperature, per degree, with the curve settings when the profile has them |
 | Aanvoer en retour | Supply minus return (ΔT) while the compressor heats, with the circulation pump speed, for heating and hot water apart and per compressor frequency band |
-| Boiler | Hot water temperature against start/stop for the current hot water mode, charges per day, immersion heater use during hot water; a table of every charge (temperature before and after, duration, kWh, ELK, stop reached); standing loss in K per hour told apart from tapping, and when hot water is drawn off |
+| Boiler | Hot water temperature against start/stop for the current hot water mode, charges per day, immersion heater use during hot water; a table of every charge (temperature before and after, duration, kWh, ELK, stop reached); standing loss in K per hour (and W, and kWh per day, with the cylinder content set) told apart from tapping, and when hot water is drawn off; charges for the periodic increase (legionella) marked |
 | Ontdooien | Defrosts of the outdoor unit: per day against outdoor temperature, duration, time to next defrost, and the last 24 hours of supply/return with defrosts shaded. How often the additional heater (ELK) was on during a defrost or in the 15 minutes after it. Exact with a defrost register, otherwise estimated (and labelled so) from supply dropping below return while the compressor runs |
 | SG Ready | Current mode and input contacts, timeline, hours per mode per day |
-| Energie | kWh per day (from the pump's own power register for now) split into hot water and heating, running time of compressor (heating and hot water) and additional heat, kWh vs. outdoor temperature |
+| Energie | kWh per day (from a HomeWizard kWh meter, else the pump's own power register) split into hot water and heating, cost with a tariff set, running time of compressor (heating and hot water) and additional heat, kWh vs. outdoor temperature with an energy signature line; days with gaps in the data drawn faint |
+| Wijzigingen | Every change of a pump setting (curve, offset, hot water, degree minute thresholds), each setting over time, the days before a change against the days after it per degree day, and a logbook for your own notes. Changes and notes are also marked in the charts of the other pages |
 | Registers | Probe results (found / no sensor / not found), raw words, which register serves each role, re-probe button, register export import, CSV export |
-| Instellingen | Connection to the heat pump (address, port, unit id, poll interval, profiles) or the simulator, with the live connection status |
+| Instellingen | Connection to the heat pump (address, port, unit id, poll interval, profiles) or the simulator, with the live connection status; room sensors; the kWh meter; the installation (cylinder content, power per ELK step, degree day base, electricity price) |
 
 Pages only show what the pump provides: anything missing is listed at the
 bottom of the page instead of breaking it. Labels carry the sensor code of the
@@ -144,6 +146,8 @@ example in a `.env` file next to `docker-compose.yml` (see `.env.example`):
 | `HEATZIE_DHW_VOLUME` | – | Hot water cylinder content in litres, to turn standing loss into W (or set it in the UI). |
 | `HEATZIE_AUX_STEP_KW` | – | Electric power of one additional heat (ELK) step in kW, to estimate its kWh (or set it in the UI). |
 | `HEATZIE_DEGREE_DAY_BASE` | 18 | Base temperature (°C) for heating degree days. |
+| `HOMEWIZARD_HOST` | – | IP address of a HomeWizard kWh meter in the heat pump's supply (or set it in the UI). Empty: no meter. |
+| `HEATZIE_TARIFF` | – | Fixed electricity price in € per kWh, all-in, to show costs (or set it in the UI). |
 | `HEATZIE_LOG_LEVEL` | `info` | `debug`, `info`, `warning` or `error`; see below. |
 
 ### Logs
@@ -199,6 +203,18 @@ The file is an ordinary profile with MQTT registers (`device` is the topic after
 the base topic, `key` the field, `room` the room), so it can also be written by
 hand; see `profiles/zigbee2mqtt/example_rooms.yaml`. The simulator uses that
 example when no room sensors are configured.
+
+## kWh meter (HomeWizard)
+
+The pump's own power register is an estimate. For measured electricity, put a
+HomeWizard kWh meter (single or three phase) in the supply of the heat pump,
+switch on its local API in the HomeWizard Energy app, and enter its IP address
+on the **Instellingen** page (or `HOMEWIZARD_HOST`). The collector reads
+`http://<meter>/api/v1/data` at every poll, also while the pump cannot be
+reached, and stores the power and the running total. Energie, Overzicht, the
+hot water charges and compressor runs then use the meter: kWh per day from the
+meter's own total, so nothing is lost between polls. The registers come from
+`profiles/homewizard/kwh_meter.yaml`.
 
 ## Profiles
 

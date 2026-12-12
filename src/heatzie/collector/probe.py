@@ -19,7 +19,11 @@ def read_register(
     """Read one register; returns the raw words (none for MQTT) and the decoded value. Raises DriverError."""
     if reg.is_mqtt:
         if rooms is None:
-            raise DriverError("geen MQTT-broker ingesteld (MQTT_HOST)")
+            raise DriverError(
+                "geen kWh-meter ingesteld (HOMEWIZARD_HOST)"
+                if reg.is_meter
+                else "geen MQTT-broker ingesteld (MQTT_HOST)"
+            )
         value = rooms.value(reg)
         return [], Decoded(raw=None, value=value, missing=value is None)
     if driver is None or reg.function is None or reg.address is None or reg.type is None:
@@ -46,7 +50,7 @@ def probe(driver: Driver | None, profile: MergedProfile, rooms: RoomSource | Non
                 id=reg.id,
                 name=reg.name,
                 role=reg.role,
-                function="mqtt" if reg.is_mqtt else reg.function.value,  # type: ignore[union-attr]
+                function=("http" if reg.is_meter else "mqtt") if reg.is_mqtt else reg.function.value,  # type: ignore[union-attr]
                 address=reg.address or 0,
                 type="json" if reg.is_mqtt else reg.type.value,  # type: ignore[union-attr]
                 unit=reg.unit,

@@ -402,6 +402,11 @@ def shade(fig: go.Figure, spans: pd.DataFrame, color: str, label: str, opacity: 
     )
 
 
+def euro(value: float, digits: int = 2) -> str:
+    """'€ 1,23'."""
+    return f"€ {nl(value, digits)}"
+
+
 def coverage_opacity(coverage: pd.Series | None) -> list[float] | float:
     """Bar opacity per day: days with gaps in the data (below ``daily.COMPLETE``) are drawn faint."""
     if coverage is None:

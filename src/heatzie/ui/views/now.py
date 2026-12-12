@@ -74,7 +74,10 @@ def live() -> None:
     col[1].metric(data.label("compressor_hz", "Compressor"), data.text("compressor_hz"))
     aux = data.value("aux_heater")
     col[2].metric("Bijverwarming", "–" if aux is None else ("uit" if aux == 0 else f"{int(aux)} trap(pen)"))
-    col[3].metric("Elektrisch vermogen", data.text("electric_power"))
+    if data.has("meter_power"):
+        col[3].metric("Elektrisch vermogen (kWh-meter)", data.text("meter_power"))
+    else:
+        col[3].metric("Elektrisch vermogen", data.text("electric_power"))
 
     # As an <img>: st.html strips inline SVG. Drawing and legend share the page width (about 5 : 2) and both
     # grow with it, without a maximum; the legend wraps below the drawing when the page is too narrow for both.

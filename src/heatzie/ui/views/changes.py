@@ -28,6 +28,7 @@ FIGURES: dict[str, tuple[str, int, bool | None]] = {
     "kwh_per_day": ("kWh per dag", 1, None),
     "kwh_per_degree_day": ("kWh per graaddag", 2, True),
     "kwh_heat_per_degree_day": ("kWh verwarming per graaddag", 2, True),
+    "cost_per_degree_day": ("Kosten per graaddag (€)", 2, True),
     "compressor_h_per_degree_day": ("Compressoruren per graaddag", 2, True),
     "starts_per_day": ("Starts per dag", 1, True),
     "minutes_per_start": ("Minuten per start", 0, False),
@@ -126,6 +127,8 @@ def compare(data: c.Data, changes: pd.DataFrame) -> None:
         return
     s = c.settings()
     table = a.before_after(days, at, int(n_days), base=s.degree_day_base, aux_step_kw=s.aux_step_kw)
+    if s.tariff_eur_kwh:
+        table.loc["cost_per_degree_day"] = table.loc["kwh_per_degree_day"] * s.tariff_eur_kwh
     before_n, after_n = table.loc["days", "before"], table.loc["days", "after"]
     if not before_n or not after_n:
         st.info(
@@ -140,6 +143,8 @@ def compare(data: c.Data, changes: pd.DataFrame) -> None:
         )
     rows = []
     for key, (name, digits, lower_better) in FIGURES.items():
+        if key not in table.index:
+            continue
         before, after, change = table.loc[key, ["before", "after", "change"]]
         if pd.isna(before) and pd.isna(after):
             continue

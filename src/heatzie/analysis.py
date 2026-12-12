@@ -33,17 +33,15 @@ def kwh_per_day(power_w: pd.Series, max_gap_s: float) -> pd.Series:
 
 
 def counter_per_day(counter: pd.Series) -> pd.Series:
-    """Daily increase of a running total (compressor starts, operating hours)."""
+    """Daily increase of a running total (compressor starts, operating hours, a kWh meter).
+
+    Sums the steps up between samples, so a counter that jumps back (a meter replaced or reset) costs nothing
+    instead of hiding the whole day. The step across midnight counts for the day it ends in."""
     counter = counter.dropna()
     if counter.empty:
         return pd.Series(dtype=float)
-    day = counter.index.normalize()
-    last = counter.groupby(day).last()
-    first = counter.groupby(day).first()
-    # Increase within a day plus the step from the previous day's last value.
-    increase = last - last.shift(1)
-    increase.iloc[0] = last.iloc[0] - first.iloc[0]
-    return increase.clip(lower=0)
+    steps = counter.diff().fillna(0.0).clip(lower=0)
+    return steps.groupby(counter.index.normalize()).sum()
 
 
 def daily_mean(series: pd.Series) -> pd.Series:

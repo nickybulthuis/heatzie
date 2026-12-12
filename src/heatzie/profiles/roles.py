@@ -62,6 +62,8 @@ ROLES: dict[str, str] = {
     "current_l1": "Stroom L1",
     "current_l2": "Stroom L2",
     "current_l3": "Stroom L3",
+    "meter_power": "Vermogen (kWh-meter)",
+    "meter_energy": "Elektra totaal (kWh-meter)",
     # Outdoor unit internals
     "outdoor_unit_outdoor_temp": "Buitentemperatuur buitendeel",
     "outdoor_unit_return_temp": "Retour buitendeel",

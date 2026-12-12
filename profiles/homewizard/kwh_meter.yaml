@@ -1,0 +1,27 @@
+# HomeWizard kWh meter (or energy socket) in the supply of the heat pump, read over its local HTTP API.
+#
+# Added automatically when HOMEWIZARD_HOST is set (Instellingen page). `key` is the field in the answer of
+# http://<meter>/api/v1/data; switch on the local API for the meter in the HomeWizard Energy app first.
+# Fields from the HomeWizard local API documentation (v1).
+profile:
+  id: homewizard/kwh_meter
+  name: HomeWizard kWh-meter (lokale API)
+  vendor: HomeWizard
+  source: HomeWizard Energy local API v1, /api/v1/data
+
+registers:
+  - id: meter_power
+    name: Vermogen warmtepomp (kWh-meter)
+    device: homewizard
+    key: active_power_w
+    unit: W
+    group: energy
+    role: meter_power
+
+  - id: meter_energy_import
+    name: Elektra warmtepomp totaal (kWh-meter)
+    device: homewizard
+    key: total_power_import_kwh
+    unit: kWh
+    group: energy
+    role: meter_energy

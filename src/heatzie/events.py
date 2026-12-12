@@ -23,8 +23,8 @@ PRIO_HOT_WATER = 20  # NIBE priority value for hot water
 
 # Sampled roles each kind needs; the first one is required.
 ROLES: dict[str, tuple[str, ...]] = {
-    COMPRESSOR_RUN: ("compressor_hz", "electric_power", "outdoor_temp"),
-    DHW_CHARGE: ("dhw_top", "dhw_charge", "compressor_hz", "electric_power"),
+    COMPRESSOR_RUN: ("compressor_hz", "electric_power", "outdoor_temp", "meter_power"),
+    DHW_CHARGE: ("dhw_top", "dhw_charge", "compressor_hz", "electric_power", "meter_power"),
     DEFROST_ESTIMATE: ("compressor_hz", "supply_temp", "return_temp"),
 }
 # Logged states (change log) each kind uses.
@@ -56,9 +56,11 @@ def _minutes(spans: pd.DataFrame) -> pd.Series:
 
 
 def _with_kwh(df: pd.DataFrame, max_gap_s: float) -> pd.DataFrame:
-    if "electric_power" not in df:
-        return df
-    return df.assign(_kwh=a.energy_kwh(df["electric_power"], max_gap_s))
+    """Adds ``_kwh`` per sample, from the external kWh meter's power when there is one, else the pump's."""
+    for role in ("meter_power", "electric_power"):
+        if role in df and df[role].notna().any():
+            return df.assign(_kwh=a.energy_kwh(df[role], max_gap_s))
+    return df
 
 
 def compressor_runs(df: pd.DataFrame, hw_spans: pd.DataFrame | None, max_gap_s: float) -> pd.DataFrame:

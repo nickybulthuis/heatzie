@@ -395,3 +395,9 @@ def test_hours_below_per_day():
     dm = pd.Series(-100.0, index=idx).where(idx.hour < 2, -700.0)
     out = a.hours_below_per_day(dm, -600, 600)
     assert out.iloc[0] == pytest.approx(4.0, abs=0.02)
+
+
+def test_counter_per_day_ignores_a_reset():
+    idx = pd.date_range("2026-12-01 00:00", periods=6, freq="4h", tz="Europe/Amsterdam")
+    counter = pd.Series([100.0, 101.0, 102.0, 5.0, 6.0, 7.0], index=idx)  # meter replaced at 12:00
+    assert a.counter_per_day(counter).iloc[0] == pytest.approx(4.0)

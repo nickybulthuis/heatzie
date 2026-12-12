@@ -27,6 +27,14 @@ def _pct(v: float) -> str:
 # (figure, label, how to show it, lower is better: True/False/None, url path of the page that explains it, help)
 FIGURES: list[tuple[str, str, object, bool | None, str, str]] = [
     (
+        "cost_per_day",
+        "Kosten per dag",
+        lambda v: c.euro(v),
+        None,
+        "energie",
+        "Elektra per dag maal het ingestelde tarief. Hangt sterk af van het weer; vergelijk per graaddag hiernaast.",
+    ),
+    (
         "kwh_heat_per_degree_day",
         "kWh verwarming / graaddag",
         lambda v: c.nl(v, 2),
@@ -137,6 +145,9 @@ def render() -> None:
     )
     now_f = a.period_figures(current, s.degree_day_base, s.aux_step_kw)
     before_f = a.period_figures(previous, s.degree_day_base, s.aux_step_kw)
+    if s.tariff_eur_kwh:
+        for f in (now_f, before_f):
+            f["cost_per_day"] = f["kwh_per_day"] * s.tariff_eur_kwh
     st.caption(
         f"Laatste {n} dagen ({len(current)} volledig gemeten) tegen de {n} dagen ervoor ({len(previous)} volledig). "
         f"Graaddagen met basis {c.nl(s.degree_day_base, 1)} °C: {c.nl(now_f['degree_days'], 0)} tegen "

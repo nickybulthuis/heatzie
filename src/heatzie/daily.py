@@ -22,6 +22,8 @@ VERSION = 2
 
 # Sampled roles and logged states a summary uses; each is optional.
 SAMPLED = (
+    "meter_energy",
+    "meter_power",
     "electric_power",
     "compressor_hz",
     "outdoor_temp",
@@ -109,9 +111,14 @@ def summarize(
         prio = a.intervals_from_changes(states["priority"], start, end)
         hw = a.where(prio, lambda v: v == ev.PRIO_HOT_WATER)
         columns["dhw_charges"] = a.entries_per_day(prio[prio["start"] > start], ev.PRIO_HOT_WATER).astype(float)
-    if "electric_power" in df:
-        power = df["electric_power"].dropna()
+    # Electricity: an external kWh meter beats the pump's own power register; its running total beats
+    # integrating its power (no gaps, no sampling error).
+    power_role = next((r for r in ("meter_power", "electric_power") if r in df and df[r].notna().any()), None)
+    if power_role is not None:
+        power = df[power_role].dropna()
         columns["kwh"] = a.kwh_per_day(power, max_gap_s)
+        if "meter_energy" in df and df["meter_energy"].notna().any():
+            columns["kwh"] = a.counter_per_day(df["meter_energy"])
         if hw is not None:
             kwh = a.energy_kwh(power, max_gap_s)[a.in_spans(power.index, hw)]
             columns["kwh_dhw"] = kwh.groupby(kwh.index.normalize()).sum()
