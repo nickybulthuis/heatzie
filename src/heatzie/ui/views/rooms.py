@@ -310,17 +310,16 @@ def emitter_svg(kind: str | None, x: float, y: float, w: float, heating: bool) -
             'stroke-width="2"/>'
         )
     if kind == "convector_zonder":
-        # As tall as a radiator: a cabinet with a grille on top and a finned element inside, no fans.
+        # As tall as a radiator: a cabinet with thin lamellae over its full height, closer together than a
+        # radiator's fins, and no fans.
         cx, top, cw, ch = x + 22, y - 46, min(84, w - 44), 38
-        grille = "".join(
-            f'<line x1="{cx + i}" y1="{top + 5}" x2="{cx + i}" y2="{top + 12}" stroke="{hot}" stroke-width="1.5"/>'
-            for i in range(7, int(cw) - 4, 6)
+        lamellae = "".join(
+            f'<line x1="{cx + i}" y1="{top + 5}" x2="{cx + i}" y2="{top + ch - 5}" stroke="{hot}" stroke-width="1"/>'
+            for i in range(6, int(cw) - 3, 4)
         )
-        fins = " ".join(f"L{cx + 8 + i * 5} {top + (17 if i % 2 else 31)}" for i in range(1, int((cw - 16) // 5)))
         return (
             f'<rect x="{cx}" y="{top}" width="{cw}" height="{ch}" rx="4" fill="{fill}" stroke="{hot}" '
-            f'stroke-width="2"/>{grille}'
-            f'<path d="M{cx + 8} {top + 31} {fins}" fill="none" stroke="{hot}" stroke-width="1.5"/>'
+            f'stroke-width="2"/>{lamellae}'
             f'<line x1="{cx + 6}" y1="{top + ch}" x2="{cx + 6}" y2="{y - 6}" stroke="{hot}" stroke-width="2"/>'
             f'<line x1="{cx + cw - 6}" y1="{top + ch}" x2="{cx + cw - 6}" y2="{y - 6}" stroke="{hot}" '
             'stroke-width="2"/>'
@@ -334,7 +333,7 @@ def emitter_svg(kind: str | None, x: float, y: float, w: float, heating: bool) -
         )
         fans = []
         for i in range(2):
-            fx, fy = cx + cw * (0.28 + 0.44 * i), top + ch - 13
+            fx, fy = cx + cw * (0.28 + 0.44 * i), top + 12 + (ch - 12) / 2  # centred under the grille
             blades = "".join(
                 f'<path d="M{fx} {fy} C {fx - 3} {fy - 4}, {fx - 2} {fy - 8}, {fx} {fy - 8} '
                 f'C {fx + 2} {fy - 8}, {fx + 3} {fy - 4}, {fx} {fy} Z" fill="{INK if heating else LINE}" '
@@ -342,9 +341,10 @@ def emitter_svg(kind: str | None, x: float, y: float, w: float, heating: bool) -
                 for a in (0, 120, 240)
             )
             spin = ' class="fan"' if heating else ""
+            # The invisible circle makes the group's box square around the hub, so it turns about the hub.
             fans.append(
                 f'<circle cx="{fx}" cy="{fy}" r="9" fill="#fff" stroke="{hot}" stroke-width="1.5"/>'
-                f"<g{spin}>{blades}</g>"
+                f'<g{spin}><circle cx="{fx}" cy="{fy}" r="8" fill="none"/>{blades}</g>'
             )
         return (
             f'<rect x="{cx}" y="{top}" width="{cw}" height="{ch}" rx="4" fill="{fill}" stroke="{hot}" '
