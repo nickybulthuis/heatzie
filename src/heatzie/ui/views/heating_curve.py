@@ -37,6 +37,7 @@ def render() -> None:
     _, since, _, _ = c.period_picker("curve_period", ["7 dagen", "30 dagen", "1 jaar"], "30 dagen")
 
     settings_tiles(data)
+    curve_changes(data, since)
     df, heating_known = load(data, since // 300 * 300)  # rounded so the cache can hit
     if df.empty or df["outdoor_temp"].dropna().empty:
         st.info("Nog geen gegevens in deze periode.")
@@ -50,6 +51,18 @@ def render() -> None:
     table(curve, hours, data)
     advice(data)
     c.missing_note(data, "supply_temp", "priority", "room_temp", *SETTINGS)
+
+
+def curve_changes(data: c.Data, since: int) -> None:
+    """The curve settings changed in this period: the chart below mixes the old and the new curve then."""
+    changes = data.setting_changes(since, SETTINGS)
+    if changes.empty:
+        return
+    from heatzie.ui.pages import CHANGES  # late: pages imports the views
+
+    listed = "; ".join(f"{t:%d-%m} {text}" for t, text in changes[["time", "text"]].itertuples(index=False))
+    st.caption(f"In deze periode gewijzigd: {listed}. De grafiek toont oude en nieuwe instelling door elkaar.")
+    st.page_link(CHANGES, label="Voor en na vergelijken", icon=":material/history:")
 
 
 def settings_tiles(data: c.Data) -> None:

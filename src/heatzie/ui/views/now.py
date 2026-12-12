@@ -95,6 +95,7 @@ def live() -> None:
             start = df.index[0]
             iv = a.intervals_from_changes(data.changes("defrosting", since), start, df.index[-1])
             c.shade(fig, a.where(iv, lambda v: v >= 1), c.COLORS["defrost"], "ontdooien", opacity=0.25, row=1, col=1)
+        c.mark(fig, data.marks(since))
         c.show(fig)
     c.missing_note(data, *ROLES_USED)
 
