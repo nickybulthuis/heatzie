@@ -114,6 +114,7 @@ class Settings:
     dhw_volume_l: float | None = None  # hot water cylinder content, litres
     aux_step_kw: float | None = None  # electric power of one additional heat (ELK) step, kW
     degree_day_base: float = 18.0  # °C, base for heating degree days
+    event_retention_days: float | None = None  # None: as long as the aggregates
     tariff_eur_kwh: float | None = None  # fixed electricity price per kWh, all-in
     # External kWh meter (HomeWizard, local API); None: none
     meter_host: str | None = None
@@ -188,6 +189,7 @@ class Settings:
             aux_step_kw=optional_num("HEATZIE_AUX_STEP_KW"),
             degree_day_base=num("HEATZIE_DEGREE_DAY_BASE", 18),
             tariff_eur_kwh=optional_num("HEATZIE_TARIFF"),
+            event_retention_days=optional_num("HEATZIE_EVENT_RETENTION_DAYS"),
             meter_host=(env.get("HOMEWIZARD_HOST") or "").strip() or None,
         )
         if settings.poll_interval < 5:

@@ -115,3 +115,16 @@ def test_notes_are_kept_and_can_be_deleted(tmp_path):
     assert [n[2] for n in store.notes(1500)] == ["radiatorkraan open"]
     store.delete_note(first)
     assert len(store.notes()) == 1
+
+
+def test_downsample_keeps_setting_changes_and_prunes_events_on_their_own_schedule(tmp_path):
+    store = Store(tmp_path / "db.sqlite")
+    day = 86400
+    now = 1000 * day
+    store.insert_changes(now - 900 * day, [("heating_curve_s1", 6.0), ("priority", 10.0)])
+    store.insert_changes(now - 800 * day, [("heating_curve_s1", 7.0), ("priority", 20.0)])
+    store.save_events("compressor_run", [(now - 100 * day, now - 100 * day + 600, {"minutes": 10.0})])
+    store.downsample(now, raw_days=7, agg_days=730, event_days=30, keep_changes=("heating_curve_s1",))
+    assert [v for _, _, v in store.changes(["heating_curve_s1"], 0, now)] == [6.0, 7.0]
+    assert [v for _, _, v in store.changes(["priority"], 0, now)] == [20.0]  # only the current state is left
+    assert store.events("compressor_run", 0, now) == []
