@@ -3,13 +3,15 @@
 Room sensors come from MQTT (role ``room_temp`` and ``room_humidity``,
 grouped by ``room``; chosen on Instellingen, where each room also gets a floor
 and a side, see ``heatzie.layout``). At the top what the heat pump delivers
-(outdoor, supply and return); then the house as a grid, floors as rows and
-front and back as columns, with a card per room and the mean per floor; how
+(outdoor, supply and return); then the house in cross-section, floors stacked
+under the roof and front and back side by side, every room tinted by its
+temperature, with the mean per floor, per side and of the whole house; how
 floors and sides compare; and below, the history per floor and per room.
 """
 
 from __future__ import annotations
 
+import base64
 import html
 import time
 from dataclasses import dataclass
@@ -125,9 +127,10 @@ def _num(value: float, decimals: int = 1) -> str:
     return f"{value:.{decimals}f}".replace(".", ",")
 
 
-def card(room: RoomNow) -> str:
+def card(room: RoomNow, fill: bool = False) -> str:
     """A room's card, tinted by its temperature: name, temperature with its trend, humidity on a small bar with
-    the healthy 40-60 % band."""
+    the healthy 40-60 % band. With ``fill`` it is a room in the house picture: no frame of its own, it grows to
+    share its part of the floor with the rooms beside it."""
     bg, border, ink = band(room.temp)
     muted = "#868e96"
     parts = [
@@ -180,18 +183,21 @@ def card(room: RoomNow) -> str:
             f'<span style="font-family:{MONO};white-space:nowrap">💧 {text}</span>{bar}{note}</div>'
         )
     opacity = 0.55 if room.stale else 1
+    box = (
+        f"flex:1 1 {CARD_W}px;min-width:{CARD_W}px;min-height:{CARD_H}px;border:none;border-radius:0"
+        if fill
+        else f"flex:0 0 auto;width:{CARD_W}px;height:{CARD_H}px;border:1px solid {border};border-radius:12px"
+    )
     return (
-        f'<div style="flex:0 0 auto;width:{CARD_W}px;height:{CARD_H}px;overflow:hidden;box-sizing:border-box;'
-        f"background:{bg};"
-        f"border:1px solid {border};border-radius:12px;"
-        f'padding:.55rem .8rem .6rem;opacity:{opacity};min-width:0">{"".join(parts)}</div>'
+        f'<div style="{box};overflow:hidden;box-sizing:border-box;background:{bg};'
+        f'padding:.55rem .8rem .6rem;opacity:{opacity}">{"".join(parts)}</div>'
     )
 
 
-CARD_W, CARD_H, GAP = 178, 96, 8  # px: every card and every box with a mean is this size
-PAD = 10  # px: room around the cards inside a floor's band
-MAX_PER_LANE = 3  # cards side by side per side of a floor before they wrap
-SIDE_PAD = 8  # px: how far a side's frame reaches past its cards
+CARD_W, CARD_H, GAP = 178, 96, 8  # px: every card is this size
+MAX_PER_LANE = 3  # rooms side by side per side of a floor before they wrap
+WALL, INNER_WALL, SLAB = 6, 3, 5  # px: outer walls, the wall between the sides, the floors
+INK = "#495057"  # walls, floors and roof edge
 
 
 def floor_color(floor: str, layout: Layout) -> str:
@@ -199,116 +205,132 @@ def floor_color(floor: str, layout: Layout) -> str:
     return FLOOR_COLORS[order.index(floor) % len(FLOOR_COLORS)] if floor in order else "#ced4da"
 
 
-TOTAL_W = CARD_W  # px, the column with the mean per floor
-
-
 def total_box(what: str, value: float | None, whole: bool = False) -> str:
-    """A mean, set apart from the room cards: white with a dashed border and what it is the mean of; the mean of
-    the whole house has a solid border. Nothing without a value."""
+    """A mean beside the picture: what it is the mean of, small, and the value in the colour of its temperature.
+    Nothing without a value."""
     if value is None:
         return ""
-    border = "2px solid #495057" if whole else "1.5px dashed #adb5bd"
-    text = f"{_num(value)} °C" if value is not None else "–"
+    size = "1.35rem" if whole else "1.05rem"
     return (
-        f'<div style="box-sizing:border-box;width:{CARD_W}px;height:{CARD_H}px;background:#fff;border:{border};'
-        'border-radius:12px;padding:.55rem .8rem;display:flex;flex-direction:column;justify-content:center">'
-        '<div style="font-size:.74rem;color:#868e96;line-height:1.2">'
+        '<div style="line-height:1.25"><div style="font-size:.74rem;color:#868e96">'
         f"{html.escape(what)}</div>"
-        f'<div style="font-family:{MONO};font-weight:700;font-size:{"1.3rem" if whole else "1.1rem"};'
-        f'color:{temp_color(value) if value is not None else "#868e96"};white-space:nowrap">{text}</div></div>'
+        f'<div style="font-family:{MONO};font-weight:700;font-size:{size};color:{temp_color(value)};'
+        f'white-space:nowrap">{_num(value)} °C</div></div>'
     )
 
 
-def house_grid(rooms: list[RoomNow], layout: Layout) -> str:
-    """Floors as bands (top floor first) with the floor's name on the left, the groups as columns that line up
-    over all floors, a card per room, and the means in boxes of their own: per floor on the right, per group in
-    the bottom row, the whole house in the corner. Without floors or groups set, the cards in one row."""
+def roof(whole: float | None) -> str:
+    """A pitched roof with a chimney, the mean of the whole house in the gable."""
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" preserveAspectRatio="none">'
+        f'<rect x="74" y="5" width="7" height="22" fill="#ced4da" stroke="{INK}" stroke-width="3" '
+        'vector-effect="non-scaling-stroke"/>'
+        f'<polygon points="1,39 50,2 99,39" fill="#e9ecef" stroke="{INK}" stroke-width="5" '
+        'stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>'
+    )
+    # As an <img>: st.html strips inline SVG.
+    img = (
+        f'<img alt="dak" src="data:image/svg+xml;base64,{base64.b64encode(svg.encode()).decode()}" '
+        'style="position:absolute;inset:0;width:100%;height:100%">'
+    )
+    inside = (
+        '<div style="position:absolute;left:0;right:0;bottom:12px;display:flex;justify-content:center">'
+        f"{total_box('hele huis', whole, whole=True)}</div>"
+    )
+    return f'<div style="position:relative;height:120px;margin:0 -{WALL + 14}px">{img}{inside}</div>'
+
+
+def house_grid(rooms: list[RoomNow], layout: Layout, outdoor: float | None = None) -> str:
+    """The house in cross-section: a roof with the mean of the whole house, the floors stacked top to bottom
+    with their name on the left and their mean on the right, the groups (front and back) as parts split by a
+    wall with their name and mean under the ground, and every room as a part of its floor tinted by its
+    temperature. Rooms without a floor come after the picture. Without floors or groups set, cards in a row."""
     by_floor: dict[str, dict[str, list[RoomNow]]] = {}
     for r in rooms:
         place = layout.place(r.name)
         by_floor.setdefault(place.floor or UNPLACED, {}).setdefault(place.group or "", []).append(r)
+    loose = [r for side in by_floor.pop(UNPLACED, {}).values() for r in side]
+    plain = f'<div style="display:flex;flex-wrap:wrap;gap:{GAP}px">{"".join(card(r) for r in loose)}</div>'
+    if not by_floor:  # nothing placed yet
+        return plain
     lanes = [x for x in layout.group_order() if any(x in sides for sides in by_floor.values())]
     if any("" in sides for sides in by_floor.values()) or not lanes:
         lanes.append("")
-    floors = [f for f in (*layout.floor_order(), UNPLACED) if f in by_floor]
-    if floors == [UNPLACED] and lanes == [""]:  # nothing placed yet
-        cards = "".join(card(r) for r in rooms)
-        return f'<div style="display:flex;flex-wrap:wrap;gap:{GAP}px">{cards}</div>'
-    means = floor_means({r.name: r.temp for r in rooms}, layout)
-    temps = [r.temp for r in rooms if r.temp is not None]
+    floors = [f for f in layout.floor_order() if f in by_floor]
+    placed = [r for sides in by_floor.values() for side in sides.values() for r in side]
+    means = floor_means({r.name: r.temp for r in placed}, layout)
     lane_means = {
-        lane: mean([r.temp for r in rooms if r.temp is not None and (layout.place(r.name).group or "") == lane])
+        lane: mean([r.temp for r in placed if r.temp is not None and (layout.place(r.name).group or "") == lane])
         for lane in lanes
     }
-    # A lane is as wide as the most cards it holds on any floor (at most MAX_PER_LANE), so columns line up.
+    # A side is as wide as the most rooms it holds on any floor (at most MAX_PER_LANE), so the walls line up.
     widths = []
     for lane in lanes:
         n = min(MAX_PER_LANE, max(len(sides.get(lane, [])) for sides in by_floor.values()) or 1)
-        widths.append(n * CARD_W + (n - 1) * GAP + PAD)
-    head = {lane: html.escape(lane) for lane in lanes} | {"": "Overig"}
-    total_col = len(lanes) + 2
-    cols = "150px " + " ".join(f"{w}px" for w in widths) + f" {TOTAL_W + 16}px"
+        widths.append(n * CARD_W + (n - 1) * 2)
+    n_lanes = len(lanes)
+    right = n_lanes + 2  # the column with the mean per floor
+    cols = "150px " + " ".join(f"{w}px" for w in widths) + " 170px"
     cells = []
-    label = "font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:#868e96;padding:0 .2rem"
-    if lanes != [""]:
-        for j, lane in enumerate(lanes):
-            cells.append(
-                f'<div style="grid-row:1;grid-column:{j + 2};z-index:2;{label};'
-                'padding:.6rem .2rem .3rem;color:#495057;font-weight:600">'
-                f"{head[lane]}</div>"
-            )
-            # Each side as a column of its own: a frame from its name down over every floor to its mean, so a card sits
-            # visibly under its side rather than somewhere in a long row.
-            cells.append(
-                f'<div style="grid-row:1/{len(floors) + 3};grid-column:{j + 2};z-index:1;margin:0 -{SIDE_PAD}px;'
-                "background:rgba(255,255,255,.55);border:1px solid #dee2e6;border-top:3px solid #adb5bd;"
-                'border-radius:10px;pointer-events:none"></div>'
-            )
-
+    if outdoor is not None:
+        cells.append(
+            '<div style="grid-row:1;grid-column:1;align-self:end;padding:0 0 .6rem .2rem">'
+            f"{total_box('buiten', outdoor)}</div>"
+        )
+    cells.append(
+        f'<div style="grid-row:1;grid-column:2/{right}">{roof(mean([r.temp for r in placed if r.temp is not None]))}'
+        "</div>"
+    )
     for i, floor in enumerate(floors):
         row = i + 2
-        tint = floor_color(floor, layout)
-        cells.append(  # the band behind the floor, not behind its mean
-            f'<div style="grid-row:{row};grid-column:1/{total_col};background:#f8f9fa;border:1px solid #f1f3f5;'
-            f'border-left:4px solid {tint};border-radius:0"></div>'
-        )
         cells.append(
-            f'<div style="grid-row:{row};grid-column:1;padding:.6rem .9rem;align-self:center;font-weight:600;'
-            f'font-size:.9rem;color:#343a40">{floor}</div>'
-        )
-        cells.append(
-            f'<div style="grid-row:{row};grid-column:{total_col};align-self:center">'
-            f"{total_box(f'gem. {floor.lower()}', means.get(floor))}</div>"
+            f'<div style="grid-row:{row};grid-column:1;align-self:stretch;display:flex;align-items:center;'
+            f"justify-content:flex-end;gap:.6rem;padding-right:.8rem;font-weight:600;font-size:.9rem;"
+            f'color:#343a40;text-align:right">{html.escape(floor)}<span style="width:4px;align-self:stretch;'
+            f'background:{floor_color(floor, layout)};border-radius:2px"></span></div>'
         )
         for j, lane in enumerate(lanes):
-            cards = "".join(card(r) for r in by_floor[floor].get(lane, []))
+            side = by_floor[floor].get(lane, [])
+            walls = [f"border-top:{SLAB}px solid {INK}"]
+            walls.append(f"border-left:{WALL if j == 0 else INNER_WALL}px solid {INK}")
+            if j == n_lanes - 1:
+                walls.append(f"border-right:{WALL}px solid {INK}")
+            inside = "".join(card(r, fill=True) for r in side)
+            empty = "" if side else "background:repeating-linear-gradient(135deg,#f8f9fa 0 8px,#f1f3f5 8px 16px);"
             cells.append(
-                f'<div style="grid-row:{row};grid-column:{j + 2};z-index:2;display:flex;flex-wrap:wrap;gap:{GAP}px;'
-                f'padding:{PAD}px {PAD // 2}px;align-content:center">{cards}</div>'
+                f'<div style="grid-row:{row};grid-column:{j + 2};display:flex;flex-wrap:wrap;gap:2px;'
+                f'background:#adb5bd;min-height:{CARD_H}px;{empty}{";".join(walls)}">{inside}</div>'
             )
-    # The totals row: the mean per group under its column, and of the whole house in the corner; both totals
-    # are named in the margin, so a box reads as a mean and not as one more room.
-    last = len(floors) + 2
-    cells.append(f'<div style="grid-row:1;grid-column:{total_col};{label};padding:.6rem .2rem .3rem">gemiddelde</div>')
-    cells.append(
-        f'<div style="grid-row:{last};grid-column:1;padding:.6rem .9rem;align-self:center;font-size:.82rem;'
-        f'color:#868e96;line-height:1.3">gemiddelde<br>{"per zijde" if lanes != [""] else ""}</div>'
+        cells.append(
+            f'<div style="grid-row:{row};grid-column:{right};align-self:center;padding-left:1.2rem">'
+            f"{total_box(f'gem. {floor.lower()}', means.get(floor))}</div>"
+        )
+    ground = len(floors) + 2
+    cells.append(  # the ground floor's slab, and the ground the house stands on
+        f'<div style="grid-row:{ground};grid-column:2/{right};margin:0 -{WALL + 30}px;height:14px;'
+        f"border-top:{SLAB}px solid {INK};"
+        'background:linear-gradient(#8ce99a 0 5px,#d8c3a5 5px);border-radius:0 0 6px 6px"></div>'
     )
     for j, lane in enumerate(lanes):
-        what = f"gem. {lane.lower()}" if lane else "gem. overig"
+        name = html.escape(lane) if lane else "Overig"
         cells.append(
-            f'<div style="grid-row:{last};grid-column:{j + 2};z-index:2;padding:.2rem 0 {PAD}px">'
-            f"{total_box(what, lane_means[lane])}</div>"
+            f'<div style="grid-row:{ground + 1};grid-column:{j + 2};display:flex;flex-direction:column;'
+            'align-items:center;padding-top:.5rem">'
+            '<div style="font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:#495057;'
+            f'font-weight:600">{name}</div>'
+            f"{total_box(f'gem. {name.lower()}', lane_means[lane]) if n_lanes > 1 else ''}</div>"
         )
-    cells.append(
-        f'<div style="grid-row:{last};grid-column:{total_col};padding-top:.2rem">'
-        f"{total_box('hele huis', mean(temps), whole=True)}</div>"
-    )
-    return (
-        '<div style="overflow-x:auto"><div style="display:inline-grid;'
-        f"grid-template-columns:{cols};column-gap:{3 * SIDE_PAD}px;row-gap:.45rem;"
+    picture = (
+        '<div style="overflow-x:auto;padding:0 40px"><div style="display:inline-grid;'
+        f"grid-template-columns:{cols};row-gap:0;"
         f'font-family:Source Sans Pro,sans-serif">{"".join(cells)}</div></div>'
     )
+    if loose:
+        picture += (
+            '<div style="margin-top:1rem;font-size:.82rem;color:#868e96">Niet ingedeeld</div>'
+            f'<div style="margin-top:.3rem">{plain}</div>'
+        )
+    return picture
 
 
 def pump_strip(data: c.Data, max_age_s: float, now: float | None = None) -> list[tuple[str, str, str]]:
@@ -375,7 +397,9 @@ def live() -> None:
             f"{f'<div style=color:#495057>{html.escape(state)}</div>' if state else ''}</div>"
         )
     rooms = rooms_now(data, max_age, layout=layout)
-    st.html(house_grid(rooms, layout))
+    outdoor_reg = data.reg("outdoor_temp")
+    outdoor = _fresh(data, outdoor_reg, max_age, time.time()) if outdoor_reg is not None else None
+    st.html(house_grid(rooms, layout, outdoor))
     if not layout.configured:
         st.caption(
             "Geef op de pagina Instellingen elke kamer een verdieping en een groep (bijvoorbeeld voor- of "

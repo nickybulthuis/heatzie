@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Huis draws the house in cross-section: a roof with the mean of the whole
+  house, floors stacked under it, front and back split by a wall, and every
+  room as part of its floor tinted by its temperature.
 - The menu is grouped: nine items in three sections (Dagelijks, Details,
   Systeem) instead of fifteen. Related pages share an item with a switch at the
   top; old addresses forward to their new place.
