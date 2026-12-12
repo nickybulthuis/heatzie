@@ -540,3 +540,11 @@ def test_simulated_offset_changes_move_the_calculated_supply():
     base = sim.state.supply_target
     sim.state.heating_offset = -1
     assert sim.state.supply_target == pytest.approx(base - 1.5)
+
+
+def test_simulator_heats_the_boiler_for_the_periodic_increase_once_a_week():
+    day0 = (START // 86400 // 7 + 1) * 7 * 86400  # a day number divisible by seven
+    sim = Simulation(start=day0 - 86400)
+    sim.advance_to(day0 + 4 * 3600)  # 05:00 local, before the morning shower
+    assert sim.state.periodic_done_day == day0 // 86400
+    assert sim.state.dhw_top >= sim.state.periodic_stop
