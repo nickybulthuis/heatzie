@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Wijzigingen page: every change of a pump setting with when, what it was
+  and what it became, each changed setting as a line over time, and a
+  comparison of the days before a change with the days after it (kWh and
+  compressor hours per degree day, starts, minutes per start, additional heat,
+  supply), with a warning when the weather differed a lot. A logbook for your
+  own notes ("filter cleaned").
+- Setting changes and notes are marked in the charts on Nu, Graadminuten,
+  Boiler and Energie; Stooklijn says when the curve changed in the period.
 - Settings of the pump (heating curve, offset, minimum and maximum supply,
   hot water start and stop, periodic increase, degree minute thresholds) are
   read every ten minutes instead of every poll, and every change is logged.

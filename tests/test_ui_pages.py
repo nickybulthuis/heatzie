@@ -20,6 +20,7 @@ VIEWS = [
     "defrost",
     "sg_ready",
     "energy",
+    "changes",
     "registers",
     "rooms",
     "settings",
@@ -207,3 +208,30 @@ def test_house_page_only_with_room_sensors():
 
     assert HOUSE in pages(True) and HOUSE not in pages(False)
     assert len(pages(False)) == len(PAGES) - 1
+
+
+def test_setting_changes_and_notes_become_marks(filled, monkeypatch, tmp_path):
+    import shutil
+
+    from heatzie.ui import common as c
+
+    data_dir = tmp_path / "copy"
+    shutil.copytree(filled, data_dir)
+    for key, value in env(data_dir).items():
+        monkeypatch.setenv(key, value)
+    st.cache_resource.clear()
+    data = c.Data.load()
+    store = data.store
+    last = max(ts for ts, _, _ in store.changes(["heating_curve_s1"], 0))
+    store.insert_changes(last + 60, [("heating_curve_s1", 7.0)])
+    store.add_note(last + 120, "filter schoongemaakt")
+
+    changes = data.setting_changes(0, ("heating_curve",))
+    assert changes["text"].tolist()[-1] == "Stooklijn 6 → 7"
+    assert data.setting_changes(0, ("dhw_mode",)).empty
+    marks = data.marks(0, ("heating_curve",))
+    assert marks["kind"].tolist()[-2:] == ["setting", "note"]
+
+    at = run_view("changes", data_dir, monkeypatch)
+    assert not at.exception, at.exception
+    assert any("Stooklijn" in str(df.value) for df in at.dataframe)

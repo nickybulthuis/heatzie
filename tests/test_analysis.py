@@ -1,3 +1,4 @@
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -313,3 +314,31 @@ def test_curve_verdict(slope, mean, kind):
         assert "3,0 °C kouder binnen" in text
     if kind == "high":
         assert "1,5 °C boven" in text
+
+
+def test_degree_days_count_only_below_the_base():
+    out = a.degree_days(pd.Series([20.0, 18.0, 8.0, -2.0]))
+    assert out.tolist() == [0.0, 0.0, 10.0, 20.0]
+
+
+def test_before_after_compares_per_degree_day_without_the_day_of_the_change():
+    idx = pd.date_range("2026-12-01", periods=15, freq="D", tz="Europe/Amsterdam")
+    days = pd.DataFrame(
+        {
+            "outdoor_mean": [8.0] * 7 + [0.0] + [3.0] * 7,  # colder after the change
+            "kwh": [10.0] * 7 + [99.0] + [15.0] * 7,
+            "compressor_h": [5.0] * 15,
+            "starts": [10.0] * 15,
+            "coverage": [1.0] * 15,
+        },
+        index=idx,
+    )
+    days.loc[idx[2], "coverage"] = 0.5  # a day with gaps does not count
+    out = a.before_after(days, idx[7] + pd.Timedelta(hours=14), n_days=7)
+    assert out.loc["days", "before"] == 6 and out.loc["days", "after"] == 7
+    assert out.loc["kwh_per_day", "after"] == pytest.approx(15.0)
+    # 10 kWh at 10 degree days before, 15 kWh at 15 after: the same per degree day.
+    assert out.loc["kwh_per_degree_day", "before"] == pytest.approx(1.0)
+    assert out.loc["kwh_per_degree_day", "change"] == pytest.approx(0.0)
+    assert out.loc["minutes_per_start", "after"] == pytest.approx(30.0)
+    assert np.isnan(out.loc["aux_h_per_day", "before"])
