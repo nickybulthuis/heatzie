@@ -265,14 +265,18 @@ def _room_svg(room: RoomNow, x: float, y: float, w: float, heating: bool) -> str
     elif room.has_temp:
         color = ink if room.temp is not None else MUTED
         unit = '<tspan font-size="13" dx="4">°C</tspan>' if room.temp is not None else ""
+        trend = ""
+        if room.trend is not None and abs(room.trend) >= 0.1:  # right after the unit, over the last hour
+            arrow = "▲" if room.trend > 0 else "▼"
+            trend = (
+                f'<tspan font-size="11" font-weight="normal" fill="{MUTED}" font-family="{SANS}" dx="8">'
+                f"{arrow} {_num(abs(room.trend))}</tspan>"
+            )
         value = _num(room.temp) if room.temp is not None else "–"
         out.append(
             f'<text x="{x + 14}" y="{y + 58}" font-size="27" font-weight="bold" fill="{color}" '
-            f'font-family="{MONO}">{value}{unit}</text>'
+            f'font-family="{MONO}">{value}{unit}{trend}</text>'
         )
-        if room.trend is not None and abs(room.trend) >= 0.1:
-            arrow = "▲" if room.trend > 0 else "▼"
-            out.append(_t(x + w - 12, y + 58, f"{arrow} {_num(abs(room.trend))}", 11, MUTED, anchor="end"))
     if room.has_humidity and room.humidity is not None:
         color = "#e8590c" if room.note else MUTED
         note = f" · {room.note}" if room.note else ""
