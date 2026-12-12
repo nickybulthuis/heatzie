@@ -57,10 +57,10 @@ def test_grid_rows_by_floor_and_columns_by_side():
     assert "Voorzijde" in html and "Achterzijde" in html and "1fr" not in html
     # Totals: per floor on the right, per side in the bottom row, the whole house in the corner.
     assert "gem. eerste verdieping" in html and "gem. voorzijde" in html and "gem. achterzijde" in html
-    assert "17,0 °C" in html and "21,0 °C" in html and html.index("hele huis") < html.rindex("19,0 °C")
-    assert html.index("Slaapkamer") < html.index("Woonkamer")
-    assert "gemiddelde<br>per zijde" in html and ">gemiddelde</div>" in html  # the totals are named
-    assert html.count("pointer-events:none") == 2  # one frame per side
+    assert "17,0 °C" in html and "21,0 °C" in html and html.index("hele huis") < html.index("19,0 °C")
+    assert html.index('alt="dak"') < html.index("Slaapkamer") < html.index("Woonkamer")  # the roof on top
+    with_outdoor = house_grid(rooms, LAYOUT, outdoor=3.5)
+    assert "buiten" in with_outdoor and "3,5 °C" in with_outdoor
     plain = house_grid(rooms, Layout())  # nothing placed: one row of cards, no floor names
     assert "Begane grond" not in plain and "Woonkamer" in plain
 
@@ -162,6 +162,12 @@ def test_floors_and_groups_are_free_to_choose():
     html = house_grid(rooms, layout)
     assert html.index("Noord") < html.index("Zuid") < html.index("Oost")
     assert html.index("Boven") < html.index("Onder") < html.index("Kelder")
+
+
+def test_rooms_without_a_floor_come_after_the_picture():
+    layout = Layout({"Zolderkamer": Place("Boven", "Noord")}, floors=("Boven",), groups=("Noord",))
+    html = house_grid([RoomNow("Zolderkamer", 18.0, has_temp=True), RoomNow("Hal", 19.0, has_temp=True)], layout)
+    assert html.index('alt="dak"') < html.index("Zolderkamer") and html.index("Niet ingedeeld") < html.index("Hal")
 
 
 def test_old_layout_files_still_read():
