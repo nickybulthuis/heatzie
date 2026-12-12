@@ -4,7 +4,7 @@ Set on the Instellingen page: the floors (top to bottom) and the groups are
 lists you fill in yourself, and every room gets one of each next to its
 sensor; rooms without a sensor can be added so the house looks complete.
 Every room can also say how it is heated (underfloor, radiator, convector with
-a fan). Stored in ``<data dir>/layout.json``. The Huis page uses it to draw the
+or without a fan). Stored in ``<data dir>/layout.json``. The Huis page uses it to draw the
 house (floors stacked, groups side by side) with the mean per floor and group.
 """
 
@@ -24,7 +24,12 @@ FLOORS = ("Zolder", "Tweede verdieping", "Eerste verdieping", GROUND, "Kelder")
 GROUPS = ("Voorzijde", "Achterzijde")
 OLD_SIDES = {"voor": "Voorzijde", "achter": "Achterzijde"}  # layout.json from before groups were free
 # How a room is heated: stored key -> label. The Huis drawing has a symbol for each.
-HEATING = {"vloer": "Vloerverwarming", "radiator": "Radiator", "convector": "Convector met ventilator"}
+HEATING = {
+    "vloer": "Vloerverwarming",
+    "radiator": "Radiator",
+    "convector": "Convector met ventilator",
+    "convector_zonder": "Convector zonder ventilator",
+}
 
 
 def heating_key(value: object) -> str | None:

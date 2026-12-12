@@ -283,7 +283,8 @@ def _room_svg(room: RoomNow, x: float, y: float, w: float, heating: bool) -> str
 
 def emitter_svg(kind: str | None, x: float, y: float, w: float, heating: bool) -> str:
     """The heat emitter of a room whose floor is at ``y``, drawn over the branch pipes: an underfloor loop
-    between the branches, a radiator panel, or a low convector with fans that turn while the pump heats.
+    between the branches, a radiator panel, a convector without fans, or one with fans that turn while the
+    pump heats.
     Nothing when the type is not set."""
     hot = SUPPLY if heating else LINE
     fill = "#fff5f5" if heating else "#fff"
@@ -302,6 +303,22 @@ def emitter_svg(kind: str | None, x: float, y: float, w: float, heating: bool) -
             f'stroke-width="2"/>{fins}'
             f'<line x1="{rx + 6}" y1="{top + rh}" x2="{rx + 6}" y2="{y - 6}" stroke="{hot}" stroke-width="2"/>'
             f'<line x1="{rx + rw - 6}" y1="{top + rh}" x2="{rx + rw - 6}" y2="{y - 6}" stroke="{hot}" '
+            'stroke-width="2"/>'
+        )
+    if kind == "convector_zonder":
+        # As tall as a radiator: a cabinet with a grille on top and a finned element inside, no fans.
+        cx, top, cw, ch = x + 22, y - 46, min(84, w - 44), 38
+        grille = "".join(
+            f'<line x1="{cx + i}" y1="{top + 5}" x2="{cx + i}" y2="{top + 12}" stroke="{hot}" stroke-width="1.5"/>'
+            for i in range(7, int(cw) - 4, 6)
+        )
+        fins = " ".join(f"L{cx + 8 + i * 5} {top + (17 if i % 2 else 31)}" for i in range(1, int((cw - 16) // 5)))
+        return (
+            f'<rect x="{cx}" y="{top}" width="{cw}" height="{ch}" rx="4" fill="{fill}" stroke="{hot}" '
+            f'stroke-width="2"/>{grille}'
+            f'<path d="M{cx + 8} {top + 31} {fins}" fill="none" stroke="{hot}" stroke-width="1.5"/>'
+            f'<line x1="{cx + 6}" y1="{top + ch}" x2="{cx + 6}" y2="{y - 6}" stroke="{hot}" stroke-width="2"/>'
+            f'<line x1="{cx + cw - 6}" y1="{top + ch}" x2="{cx + cw - 6}" y2="{y - 6}" stroke="{hot}" '
             'stroke-width="2"/>'
         )
     if kind == "convector":

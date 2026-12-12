@@ -152,6 +152,7 @@ def test_heating_type_is_stored_and_drawn():
     )
     assert Layout.from_json(layout.to_json()) == layout
     assert heating_key("Convector met ventilator") == "convector" and heating_key("kachel") is None
+    assert heating_key("Convector zonder ventilator") == "convector_zonder"
     rooms = [RoomNow(n, 20.0, has_temp=True) for n in "ABC"]
     heating, _ = house_svg(rooms, layout, PumpNow(heating=True))
     assert heating.count('class="fan"') == 2  # the convector's two fans turn
