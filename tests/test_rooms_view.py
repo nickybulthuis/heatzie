@@ -59,6 +59,8 @@ def test_grid_rows_by_floor_and_columns_by_side():
     assert "gem. eerste verdieping" in html and "gem. voorzijde" in html and "gem. achterzijde" in html
     assert "17,0 °C" in html and "21,0 °C" in html and html.index("hele huis") < html.rindex("19,0 °C")
     assert html.index("Slaapkamer") < html.index("Woonkamer")
+    assert "gemiddelde<br>per zijde" in html and ">gemiddelde</div>" in html  # the totals are named
+    assert html.count("pointer-events:none") == 2  # one frame per side
     plain = house_grid(rooms, Layout())  # nothing placed: one row of cards, no floor names
     assert "Begane grond" not in plain and "Woonkamer" in plain
 

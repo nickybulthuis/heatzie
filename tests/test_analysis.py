@@ -268,3 +268,48 @@ def test_boiler_cooling_counts_a_sudden_drop_during_a_charge():
     cooling = a.boiler_cooling(top, charging)
     assert len(cooling) == 1
     assert cooling["kind"].iloc[0] == a.TAPPING and cooling["drop"].iloc[0] == pytest.approx(7.9)
+
+
+def _hourly_days(days: int, outdoor_of_day, indoor_of_day, rooms=("A", "B")):
+    idx = pd.date_range("2026-11-01", periods=days * 24, freq="1h", tz="Europe/Amsterdam")
+    day = (idx - idx[0]).days
+    outdoor = pd.Series([outdoor_of_day(d) for d in day], index=idx)
+    indoor = pd.DataFrame({r: [indoor_of_day(d) + i * 0.4 for d in day] for i, r in enumerate(rooms)}, index=idx)
+    return indoor, outdoor
+
+
+def test_daily_indoor_outdoor_keeps_full_heating_days_only():
+    indoor, outdoor = _hourly_days(10, lambda d: 18.0 if d == 9 else float(d), lambda d: 20.0)
+    indoor.iloc[24:40] = float("nan")  # day 1: only 8 hours of the house
+    days = a.daily_indoor_outdoor(indoor, outdoor)
+    assert list(days["outdoor"]) == [0.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]  # day 1 too short, day 9 too warm
+    assert days["house"].iloc[0] == pytest.approx(20.2) and days["B"].iloc[0] == pytest.approx(20.4)
+
+
+def test_indoor_slope_needs_enough_days_and_spread():
+    indoor, outdoor = _hourly_days(10, lambda d: float(d), lambda d: 18.0 + 0.3 * d)
+    days = a.daily_indoor_outdoor(indoor, outdoor)
+    assert a.indoor_slope(days) == pytest.approx(0.3)
+    assert a.indoor_slope(days.head(5)) is None  # too few days
+    narrow, out2 = _hourly_days(10, lambda d: 5.0 + d * 0.2, lambda d: 20.0)
+    assert a.indoor_slope(a.daily_indoor_outdoor(narrow, out2)) is None  # outdoor spread under 4 K
+
+
+@pytest.mark.parametrize(
+    ("slope", "mean", "kind"),
+    [
+        (None, 20.0, "unknown"),
+        (0.3, 20.0, "flat"),
+        (-0.3, 20.0, "steep"),
+        (0.0, 21.5, "high"),
+        (0.05, 18.9, "low"),
+        (-0.05, 20.3, "ok"),
+    ],
+)
+def test_curve_verdict(slope, mean, kind):
+    got, text = a.curve_verdict(slope, mean, 20.0)
+    assert got == kind and text
+    if kind == "flat":
+        assert "3,0 °C kouder binnen" in text
+    if kind == "high":
+        assert "1,5 °C boven" in text

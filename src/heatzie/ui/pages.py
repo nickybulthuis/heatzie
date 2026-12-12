@@ -22,12 +22,15 @@ from heatzie.ui.views import (
 NOW = st.Page(now.render, title="Nu", icon=":material/speed:", default=True)
 SETTINGS = st.Page(settings.render, title="Instellingen", icon=":material/settings:", url_path="instellingen")
 
+CURVE = st.Page(heating_curve.render, title="Stooklijn", icon=":material/show_chart:", url_path="stooklijn")
+HOUSE = st.Page(rooms.render, title="Huis", icon=":material/home:", url_path="huis")
+
 PAGES = [
     NOW,
-    st.Page(rooms.render, title="Huis", icon=":material/home:", url_path="huis"),
+    HOUSE,
     st.Page(degree_minutes.render, title="Graadminuten", icon=":material/thermostat:", url_path="graadminuten"),
     st.Page(compressor.render, title="Compressor", icon=":material/cycle:", url_path="compressor"),
-    st.Page(heating_curve.render, title="Stooklijn", icon=":material/show_chart:", url_path="stooklijn"),
+    CURVE,
     st.Page(flow.render, title="Aanvoer en retour", icon=":material/swap_vert:", url_path="aanvoer-retour"),
     st.Page(hot_water.render, title="Boiler", icon=":material/water_drop:", url_path="boiler"),
     st.Page(defrost.render, title="Ontdooien", icon=":material/ac_unit:", url_path="ontdooien"),
@@ -36,3 +39,8 @@ PAGES = [
     st.Page(registers.render, title="Registers", icon=":material/list_alt:", url_path="registers"),
     SETTINGS,
 ]
+
+
+def pages(has_rooms: bool) -> list:
+    """The pages in the menu: Huis only with room sensors, it is an optional addition to the heat pump."""
+    return [p for p in PAGES if has_rooms or p is not HOUSE]

@@ -375,3 +375,78 @@ def cooling_per_day(cooling: pd.DataFrame) -> pd.DataFrame:
     )
     out["standby_k_per_h"] = (out["standby_k"] / hours).where(hours > 0)
     return out[["standby_k", "tap_k", "standby_k_per_h", "taps"]]
+
+
+# --- indoor against outdoor: does the heating curve suit the house? ------------------------------------------------
+
+HEATING_SEASON_MAX = 15.0  # °C daily mean outdoors; above it the pump hardly heats and sun and people decide indoors
+
+
+def _nl(value: float) -> str:
+    return f"{value:.1f}".replace(".", ",")
+
+
+def daily_indoor_outdoor(
+    indoor: pd.DataFrame, outdoor: pd.Series, min_hours: int = 18, max_outdoor: float = HEATING_SEASON_MAX
+) -> pd.DataFrame:
+    """Per day the mean outdoor temperature, the mean of the house and of each room, from hourly means.
+
+    ``indoor`` has a column per room; ``outdoor`` the outdoor temperature, both hourly. A day counts only with at
+    least ``min_hours`` hours of outdoor data and of the house (a room with fewer hours is left empty that day), and
+    only in the heating season: days with a mean outdoor temperature above ``max_outdoor`` are left out."""
+    if indoor.empty or outdoor.dropna().empty:
+        return pd.DataFrame(columns=["outdoor", "house"])
+    hourly = indoor.resample("1h").mean()
+    out_h = outdoor.resample("1h").mean()
+    day = lambda s: s.resample("1D")  # noqa: E731 - local days, the index is tz-aware
+    rooms = day(hourly).mean().where(day(hourly).count() >= min_hours)
+    house = day(hourly.mean(axis=1)).mean().where(day(hourly.mean(axis=1)).count() >= min_hours)
+    out = pd.DataFrame({"outdoor": day(out_h).mean().where(day(out_h).count() >= min_hours), "house": house})
+    out = out.join(rooms).dropna(subset=["outdoor", "house"])
+    return out[out["outdoor"] <= max_outdoor]
+
+
+def indoor_slope(days: pd.DataFrame, column: str = "house", min_days: int = 7, min_range: float = 4.0) -> float | None:
+    """How many K indoors change per K outdoors (least squares over the days), or None with too few days or too
+    small a spread of outdoor temperatures to tell. Positive: indoors gets colder when it gets colder outside."""
+    if column not in days:
+        return None
+    d = days[["outdoor", column]].dropna()
+    if len(d) < min_days or d["outdoor"].max() - d["outdoor"].min() < min_range:
+        return None
+    return float(np.polyfit(d["outdoor"], d[column], 1)[0])
+
+
+def curve_verdict(
+    slope: float | None, mean_indoor: float, target: float, slope_tol: float = 0.1, level_tol: float = 0.5
+) -> tuple[str, str]:
+    """(kind, text) on the heating curve from how indoors follows outdoors and how far it is from ``target``.
+
+    kind is one of ``unknown``, ``flat`` (curve too flat), ``steep`` (too steep), ``high`` / ``low`` (right shape,
+    shift it) and ``ok``. A slope within ``slope_tol`` K per K counts as level: over 10 K outdoors at most 1 K
+    indoors."""
+    if slope is None:
+        return "unknown", "Nog te weinig stookdagen met verschillende buitentemperaturen om iets te zeggen."
+    per10 = abs(slope) * 10
+    if slope > slope_tol:
+        return "flat", (
+            f"Bij kouder weer wordt het binnen kouder: per 10 °C kouder buiten ongeveer {_nl(per10)} °C kouder binnen. "
+            "De stooklijn is waarschijnlijk te vlak: een hoger stooklijnnummer geeft meer aanvoer als het vriest."
+        )
+    if slope < -slope_tol:
+        return "steep", (
+            f"Bij kouder weer wordt het binnen warmer: per 10 °C kouder buiten ongeveer {_nl(per10)} °C warmer binnen. "
+            "De stooklijn is waarschijnlijk te steil: een lager stooklijnnummer is dan zuiniger."
+        )
+    diff = mean_indoor - target
+    if diff > level_tol:
+        return "high", (
+            f"Binnen blijft het bij elk weer even warm, gemiddeld {_nl(diff)} °C boven je doel. De vorm van de "
+            "stooklijn klopt; met een lagere verschuiving bespaar je zonder dat het bij kou tekortschiet."
+        )
+    if diff < -level_tol:
+        return "low", (
+            f"Binnen blijft het bij elk weer even warm, gemiddeld {_nl(-diff)} °C onder je doel. De vorm van de "
+            "stooklijn klopt; een hogere verschuiving brengt het hele huis omhoog."
+        )
+    return "ok", "Binnen blijft het bij elk weer rond je doel: de stooklijn past bij dit huis."

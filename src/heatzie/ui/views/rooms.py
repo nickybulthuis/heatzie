@@ -14,6 +14,7 @@ import html
 import time
 from dataclasses import dataclass
 
+import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
@@ -190,6 +191,7 @@ def card(room: RoomNow) -> str:
 CARD_W, CARD_H, GAP = 178, 96, 8  # px: every card and every box with a mean is this size
 PAD = 10  # px: room around the cards inside a floor's band
 MAX_PER_LANE = 3  # cards side by side per side of a floor before they wrap
+SIDE_PAD = 8  # px: how far a side's frame reaches past its cards
 
 
 def floor_color(floor: str, layout: Layout) -> str:
@@ -250,7 +252,18 @@ def house_grid(rooms: list[RoomNow], layout: Layout) -> str:
     label = "font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:#868e96;padding:0 .2rem"
     if lanes != [""]:
         for j, lane in enumerate(lanes):
-            cells.append(f'<div style="grid-row:1;grid-column:{j + 2};{label}">{head[lane]}</div>')
+            cells.append(
+                f'<div style="grid-row:1;grid-column:{j + 2};z-index:2;{label};'
+                'padding:.6rem .2rem .3rem;color:#495057;font-weight:600">'
+                f"{head[lane]}</div>"
+            )
+            # Each side as a column of its own: a frame from its name down over every floor to its mean, so a card sits
+            # visibly under its side rather than somewhere in a long row.
+            cells.append(
+                f'<div style="grid-row:1/{len(floors) + 3};grid-column:{j + 2};z-index:1;margin:0 -{SIDE_PAD}px;'
+                "background:rgba(255,255,255,.55);border:1px solid #dee2e6;border-top:3px solid #adb5bd;"
+                'border-radius:10px;pointer-events:none"></div>'
+            )
 
     for i, floor in enumerate(floors):
         row = i + 2
@@ -270,15 +283,21 @@ def house_grid(rooms: list[RoomNow], layout: Layout) -> str:
         for j, lane in enumerate(lanes):
             cards = "".join(card(r) for r in by_floor[floor].get(lane, []))
             cells.append(
-                f'<div style="grid-row:{row};grid-column:{j + 2};display:flex;flex-wrap:wrap;gap:{GAP}px;'
-                f'padding:{PAD}px {PAD}px {PAD}px 0;align-content:center">{cards}</div>'
+                f'<div style="grid-row:{row};grid-column:{j + 2};z-index:2;display:flex;flex-wrap:wrap;gap:{GAP}px;'
+                f'padding:{PAD}px {PAD // 2}px;align-content:center">{cards}</div>'
             )
-    # The totals row: the mean per group under its column, and of the whole house in the corner.
+    # The totals row: the mean per group under its column, and of the whole house in the corner; both totals
+    # are named in the margin, so a box reads as a mean and not as one more room.
     last = len(floors) + 2
+    cells.append(f'<div style="grid-row:1;grid-column:{total_col};{label};padding:.6rem .2rem .3rem">gemiddelde</div>')
+    cells.append(
+        f'<div style="grid-row:{last};grid-column:1;padding:.6rem .9rem;align-self:center;font-size:.82rem;'
+        f'color:#868e96;line-height:1.3">gemiddelde<br>{"per zijde" if lanes != [""] else ""}</div>'
+    )
     for j, lane in enumerate(lanes):
         what = f"gem. {lane.lower()}" if lane else "gem. overig"
         cells.append(
-            f'<div style="grid-row:{last};grid-column:{j + 2};padding-top:.2rem">'
+            f'<div style="grid-row:{last};grid-column:{j + 2};z-index:2;padding:.2rem 0 {PAD}px">'
             f"{total_box(what, lane_means[lane])}</div>"
         )
     cells.append(
@@ -287,15 +306,17 @@ def house_grid(rooms: list[RoomNow], layout: Layout) -> str:
     )
     return (
         '<div style="overflow-x:auto"><div style="display:inline-grid;'
-        f"grid-template-columns:{cols};column-gap:1rem;row-gap:.45rem;"
+        f"grid-template-columns:{cols};column-gap:{3 * SIDE_PAD}px;row-gap:.45rem;"
         f'font-family:Source Sans Pro,sans-serif">{"".join(cells)}</div></div>'
     )
 
 
 def pump_strip(data: c.Data, max_age_s: float, now: float | None = None) -> list[tuple[str, str, str]]:
-    """(label, value, colour) for outdoor, supply (with its target) and return; only what the pump supplies."""
+    """(label, value, colour) for outdoor, supply (with its target) and return; only what the pump supplies, and
+    nothing at all while none of it is recent (no heat pump connected yet, or the pump not answering)."""
     now = time.time() if now is None else now
     out = []
+    fresh = False
     for role, label, color in (
         ("outdoor_temp", "Buiten", c.COLORS["outdoor"]),
         ("supply_temp", "Aanvoer", c.COLORS["supply"]),
@@ -304,13 +325,15 @@ def pump_strip(data: c.Data, max_age_s: float, now: float | None = None) -> list
         reg = data.reg(role)
         if reg is None:
             continue
-        text = c.fmt(_fresh(data, reg, max_age_s, now), reg)
+        value = _fresh(data, reg, max_age_s, now)
+        fresh = fresh or value is not None
+        text = c.fmt(value, reg)
         if role == "supply_temp" and data.reg("supply_target") is not None:
             target = _fresh(data, data.reg("supply_target"), max_age_s, now)
             if target is not None:
                 text += f" (doel {c.fmt(target, data.reg('supply_target'))})"
         out.append((label, text, color))
-    return out
+    return out if fresh else []
 
 
 def render() -> None:
@@ -325,6 +348,8 @@ def render() -> None:
         st.page_link(SETTINGS, label="Naar Instellingen", icon=":material/arrow_forward:")
         return
     live()
+    curve_check()
+    st.subheader("Verloop")
     _, since, _, _ = c.period_picker("rooms_period", ["24 uur", "7 dagen", "30 dagen"], "24 uur")
     history(since)
 
@@ -364,6 +389,124 @@ def live() -> None:
         st.caption(
             f"Boven {HUMID:.0f} % luchtvochtigheid: {', '.join(humid)}. Na douchen of koken is dat normaal; blijft het "
             "zo, dan is ventileren nodig tegen schimmel."
+        )
+
+
+CURVE_DAYS = 90  # days of history behind the curve check: one heating season's worth of recent weather
+TARGET = 20.0  # °C, the default wanted indoor temperature
+
+
+def curve_check() -> None:
+    """Does the heating curve suit the house? Per heating day the mean indoor temperature against the mean outdoor
+    temperature: indoors following the weather means the curve is too flat or too steep, a level line away from
+    the wanted temperature means the shift is off. The pump regulates on outdoor temperature only, so this is the
+    feedback it does not have itself."""
+    from heatzie.ui.pages import CURVE  # late: pages imports the views
+
+    st.subheader("Past de stooklijn bij het huis?")
+    data = c.Data.load()
+    if not data.has("outdoor_temp"):
+        st.caption(
+            "Verschijnt zodra de warmtepomp de buitentemperatuur levert. Dan zie je per stookdag hoe warm het binnen "
+            "werd bij welk weer, en of de stooklijn te vlak, te steil, te hoog of te laag staat."
+        )
+        return
+    temps = {name: regs["temp"] for name, regs in data.rooms().items() if "temp" in regs}
+    since = int(time.time() - CURVE_DAYS * 86400) // 3600 * 3600  # rounded so the cache can hit
+    days = load_days(data, since, tuple(r.id for r in temps.values()), tuple(temps))
+    if days.empty:
+        st.info(
+            "Nog geen stookdag met een hele dag metingen van binnen en buiten. Na een paar dagen verschijnt hier hoe "
+            "het binnen meebeweegt met het weer."
+        )
+        return
+    target = st.number_input(
+        "Gewenste binnentemperatuur (°C)",
+        min_value=15.0,
+        max_value=25.0,
+        value=TARGET,
+        step=0.5,
+        key="rooms_target",
+        width=220,
+    )
+    slope = a.indoor_slope(days)
+    kind, text = a.curve_verdict(slope, float(days["house"].mean()), target)
+    {"ok": st.success, "unknown": st.info}.get(kind, st.warning)(text)
+    c.show(curve_chart(days, slope, target))
+    layout = effective_layout(c.settings().data_dir, c.settings().simulate)
+    curve_table(days, list(temps), layout)
+    st.caption(
+        f"Gemiddelden per dag over de laatste {CURVE_DAYS} dagen, alleen stookdagen (buiten gemiddeld tot "
+        f"{a.HEATING_SEASON_MAX:.0f} °C) met minstens 18 uur metingen. Zon, koken, bezoek, nachtverlaging en "
+        "thermostaatkranen beïnvloeden dit ook: lees het als een richting, niet als een meting. Verander één ding "
+        "tegelijk en kijk een week later opnieuw."
+    )
+    st.page_link(CURVE, label="Naar de stooklijn van de pomp", icon=":material/arrow_forward:")
+
+
+@st.cache_data(ttl=900, show_spinner="Stookdagen berekenen…")
+def load_days(_data: c.Data, since: int, ids: tuple[str, ...], names: tuple[str, ...]) -> pd.DataFrame:
+    """Daily means of outdoors, the house and each room; ``ids`` and ``names`` key the cache, ``_data`` is not
+    hashed."""
+    data = _data
+    temps = {name: data.rooms()[name]["temp"] for name in names}
+    indoor = data.reg_series(temps, since, step=3600)
+    outdoor = data.reg_series({"outdoor": data.reg("outdoor_temp")}, since, step=3600)
+    if indoor.empty or "outdoor" not in outdoor:
+        return pd.DataFrame()
+    return a.daily_indoor_outdoor(indoor, outdoor["outdoor"])
+
+
+def curve_chart(days: pd.DataFrame, slope: float | None, target: float) -> go.Figure:
+    fig = go.Figure()
+    fig.add_hrect(y0=target - 0.5, y1=target + 0.5, fillcolor=c.COLORS["outdoor"], opacity=0.08, line_width=0)
+    c.hline(fig, target, f"doel {_num(target)} °C", c.COLORS["outdoor"])
+    age = (days.index.max() - days.index).days
+    fig.add_trace(
+        go.Scatter(
+            x=days["outdoor"],
+            y=days["house"],
+            mode="markers",
+            name="stookdag",
+            marker=dict(size=9, color=-age, colorscale="Blues", cmin=-CURVE_DAYS, cmax=0, line=dict(width=0.5)),
+            text=[d.strftime("%a %d-%m") for d in days.index],
+            hovertemplate="%{text}<br>buiten %{x:.1f} °C<br>binnen %{y:.1f} °C<extra></extra>",
+        )
+    )
+    if slope is not None:
+        x = np.array([days["outdoor"].min(), days["outdoor"].max()])
+        y = days["house"].mean() + slope * (x - days["outdoor"].mean())
+        fig.add_trace(go.Scatter(x=x, y=y, mode="lines", name="trend", line=dict(color="#343a40", width=2)))
+    fig.update_xaxes(title_text="buiten, gemiddeld per dag (°C) — kouder naar rechts", autorange="reversed")
+    # At least 1.5 K around the target, so a tenth of a degree does not look like a slope.
+    low = min(float(days["house"].min()), target - 1.5)
+    high = max(float(days["house"].max()), target + 1.5)
+    fig.update_yaxes(title_text="binnen, gemiddeld huis (°C)", range=[low - 0.2, high + 0.2])
+    return c.layout(fig, height=360, hovermode="closest", title="Binnen tegen buiten per stookdag (donker = recent)")
+
+
+def curve_table(days: pd.DataFrame, rooms: list[str], layout: Layout) -> None:
+    """Per room how it follows the weather: a room that cools much more than the rest when it freezes gets too
+    little of the heat (balancing, radiator size), not a reason to raise the whole curve."""
+    rows = []
+    for name in rooms:
+        if name not in days:
+            continue
+        slope = a.indoor_slope(days, name)
+        row: dict[str, object] = {"Kamer": name}
+        if layout.configured:
+            row["Verdieping"] = layout.place(name).floor or UNPLACED
+        row["Gem. (°C)"] = round(float(days[name].mean()), 1) if days[name].notna().any() else None
+        change = round(-slope * 10, 1) + 0.0 if slope is not None else None  # + 0.0: no "-0,0"
+        row["Bij 10 °C kouder buiten"] = f"{c.nl(change, 1, sign=True)} °C" if change is not None else "–"
+        rows.append(row)
+    if len(rows) < 2:
+        return
+    with st.expander("Per kamer: wie zakt weg als het koud wordt?"):
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+        st.caption(
+            "Zakt één kamer veel verder weg dan de rest, dan krijgt die kamer te weinig van de warmte: kijk naar "
+            "inregelen of de radiator, niet naar de stooklijn van het hele huis."
         )
 
 
@@ -413,12 +556,12 @@ def floor_series(temp_df: pd.DataFrame, layout: Layout) -> pd.DataFrame:
 def floor_chart(data: c.Data, df: pd.DataFrame, since: int, layout: Layout) -> None:
     if df.empty:
         return
-    fig = make_subplots(specs=[[{"secondary_y": True}]])
+    flows = data.series(["supply_temp", "return_temp"], since).dropna(axis=1, how="all")
+    fig = make_subplots(specs=[[{"secondary_y": not flows.empty}]])
     for floor in df.columns:
         fig.add_trace(
             go.Scatter(x=df.index, y=df[floor], name=floor, line=dict(color=floor_color(floor, layout), width=2.5))
         )
-    flows = data.series(["supply_temp", "return_temp"], since)
     for role, name in (("supply_temp", "Aanvoer"), ("return_temp", "Retour")):
         if role in flows:
             series = a.thin(flows[[role]])[role]
@@ -433,9 +576,13 @@ def floor_chart(data: c.Data, df: pd.DataFrame, since: int, layout: Layout) -> N
                 secondary_y=True,
             )
     fig.update_yaxes(title_text="verdieping (°C)", secondary_y=False)
-    fig.update_yaxes(title_text="aanvoer en retour (°C)", secondary_y=True, showgrid=False)
+    if not flows.empty:
+        fig.update_yaxes(title_text="aanvoer en retour (°C)", secondary_y=True, showgrid=False)
     c.show(c.layout(fig, height=340, title="Temperatuur per verdieping"))
-    st.caption("Gemiddelde van de kamers per verdieping, per kwartier; gestippeld aanvoer en retour van de warmtepomp.")
+    st.caption(
+        "Gemiddelde van de kamers per verdieping, per kwartier"
+        + ("; gestippeld aanvoer en retour van de warmtepomp." if not flows.empty else ".")
+    )
 
 
 def temperature_chart(data: c.Data, df: pd.DataFrame, colors: dict[str, str], since: int) -> None:
