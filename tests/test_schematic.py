@@ -56,3 +56,14 @@ def test_elk_during_defrost_is_marked():
     assert "tijdens ontdooien" in both and "2 trappen" in both
     assert "tijdens ontdooien" not in schematic_svg(Fake({"compressor_hz": 60, "aux_heater": 2}))
     assert "tijdens ontdooien" not in schematic_svg(Fake({"compressor_hz": 60, "defrosting": 1, "aux_heater": 0}))
+
+
+def test_dots_and_valve_are_drawn_on_top_of_what_they_connect():
+    svg = schematic_svg(Fake({"compressor_hz": 60}))
+    # Refrigerant dots after the evaporator and condenser, not hidden behind them.
+    assert svg.index('cx="145" cy="110"') > svg.index('<rect x="115" y="85"')
+    assert svg.index('cx="355" cy="330"') > svg.index('<rect x="355" y="85"')
+    # The three-way valve after the pipes to the heating and the boiler, so none runs through it.
+    valve = svg.index('d="M700 110 L686 102')
+    assert valve > svg.index('d="M714 110 H800"') and valve > svg.index('d="M700 124 V205"')
+    assert 'd="M385 110 H700"' not in svg

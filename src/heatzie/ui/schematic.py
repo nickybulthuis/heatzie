@@ -124,8 +124,6 @@ def schematic_svg(data: Source) -> str:
     p.append(_pipe("M274 110 H355", refrig, running, 3, defrosting))  # hot gas
     p.append(_pipe("M355 330 H145", refrig, running, 3, defrosting))  # liquid
     p.append(_pipe("M145 110 H226", refrig, running, 3, defrosting))  # suction
-    for x, y in ((145, 110), (145, 330), (355, 110), (355, 330)):
-        p.append(_dot(x, y, refrig if running else IDLE))
 
     # Fan and evaporator.
     p.append(f'<circle cx="62" cy="220" r="38" fill="#fff" stroke="{LINE}" stroke-width="2"/>')
@@ -165,6 +163,9 @@ def schematic_svg(data: Source) -> str:
     # Condenser: refrigerant on the left, water on the right.
     p.append(f'<rect x="355" y="85" width="30" height="270" rx="6" fill="url(#cond)" stroke="{LINE}"/>')
     p.append(_t(370, 74, "Condensor", 12.5, INK, "bold"))
+    # Connection dots after the evaporator and condenser, so they sit on top of them.
+    for x, y in ((145, 110), (145, 330), (355, 110), (355, 330)):
+        p.append(_dot(x, y, refrig if running else IDLE))
 
     if defrosting:
         p.append(f'<rect x="135" y="394" width="200" height="26" rx="13" fill="{DEFROST}"/>')
@@ -173,7 +174,7 @@ def schematic_svg(data: Source) -> str:
         p.append(_t(235, 412, f"volgende ontdooiing over {data.text('time_to_defrost')}", 10.5, MUTED))
 
     # --- Water side ----------------------------------------------------------
-    p.append(_pipe("M385 110 H700", SUPPLY, water))  # supply to the valve
+    p.append(_pipe("M385 110 H686", SUPPLY, water))  # supply to the valve
     p.append(_pipe("M500 390 H470 V330 H385", RETURN, water))  # return into the condenser
     p.append(_dot(385, 110, SUPPLY if water else IDLE))
     p.append(_dot(385, 330, RETURN if water else IDLE))
@@ -199,16 +200,6 @@ def schematic_svg(data: Source) -> str:
         # The ELK keeps the house warm while the defrost takes heat from the water.
         p.append(_t(544, 168, "tijdens ontdooien", 10.5, DEFROST, "bold"))
     p.append(_ann(data, "supply_temp", 628, 74, "aanvoer"))
-
-    # Three-way valve: left in, right to heating, down to the boiler.
-    def port(path: str, on: bool) -> str:
-        fill = INK if on else "#fff"
-        return f'<path d="{path}" fill="{fill}" stroke="{INK}" stroke-width="1.8" stroke-linejoin="round"/>'
-
-    p.append(port("M700 110 L686 102 L686 118 Z", water))
-    p.append(port("M700 110 L714 102 L714 118 Z", to_heat))
-    p.append(port("M700 110 L692 124 L708 124 Z", to_hw))
-    p.append(_t(700, 92, "3-wegklep", 10.5, MUTED))
 
     # Heating system.
     p.append(_pipe("M714 110 H800", SUPPLY, to_heat))
@@ -250,6 +241,16 @@ def schematic_svg(data: Source) -> str:
     p.append(_ann(data, "dhw_top", 640, 225, "boven", "end"))
     p.append(_ann(data, "dhw_charge", 640, 270, "laad", "end"))
     p.append(_ann(data, "dhw_mode", 640, 315, "stand", "end"))
+
+    # Three-way valve: left in, right to heating, down to the boiler. Drawn after its pipes, so they end at it.
+    def port(path: str, on: bool) -> str:
+        fill = INK if on else "#fff"
+        return f'<path d="{path}" fill="{fill}" stroke="{INK}" stroke-width="1.8" stroke-linejoin="round"/>'
+
+    p.append(port("M700 110 L686 102 L686 118 Z", water))
+    p.append(port("M700 110 L714 102 L714 118 Z", to_heat))
+    p.append(port("M700 110 L692 124 L708 124 Z", to_hw))
+    p.append(_t(700, 92, "3-wegklep", 10.5, MUTED))
 
     # Return to the outdoor unit with the circulation pump.
     p.append(_pipe("M700 390 H500", RETURN, water))
