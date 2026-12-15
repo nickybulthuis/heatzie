@@ -53,6 +53,7 @@ ROOM_COLORS = ["#d9480f", "#1971c2", "#2f9e44", "#ae3ec9", "#e67700", "#0c8599",
 FLOOR_COLORS = ["#ae3ec9", "#c2255c", "#e8590c", "#f08c00", "#2f9e44", "#1971c2", "#495057"]  # top floor first
 HUMID, DRY = 65.0, 35.0  # relative humidity outside 35-65 % gets a remark
 UNPLACED = "Niet ingedeeld"
+TEMP_SPAN = 8.0  # K: the room and floor charts show at least this much, so a 0.1 K sensor step is not a jump
 
 # (upper limit, background, border, text): cold blue to hot red; grey without a value.
 BANDS = (
@@ -802,7 +803,7 @@ def floor_chart(data: c.Data, df: pd.DataFrame, since: int, layout: Layout) -> N
                 ),
                 secondary_y=True,
             )
-    fig.update_yaxes(title_text="verdieping (°C)", secondary_y=False)
+    fig.update_yaxes(title_text="verdieping (°C)", secondary_y=False, range=c.span_range(df, TEMP_SPAN))
     if not flows.empty:
         fig.update_yaxes(title_text="aanvoer en retour (°C)", secondary_y=True, showgrid=False)
     c.show(c.layout(fig, height=340, title="Temperatuur per verdieping"))
@@ -839,7 +840,7 @@ def temperature_chart(data: c.Data, df: pd.DataFrame, colors: dict[str, str], si
                 "compressor aan",
                 opacity=0.07,
             )
-    fig.update_yaxes(title_text="kamer (°C)", secondary_y=False)
+    fig.update_yaxes(title_text="kamer (°C)", secondary_y=False, range=c.span_range(df, TEMP_SPAN))
     c.show(c.layout(fig, height=380, title="Temperatuur per kamer"))
 
 

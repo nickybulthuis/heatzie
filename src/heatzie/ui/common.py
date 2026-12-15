@@ -371,6 +371,22 @@ def layout(fig: go.Figure, height: int = 380, **kw) -> go.Figure:
     return fig
 
 
+def span_range(values: pd.DataFrame | pd.Series, span: float) -> list[float] | None:
+    """A y range of at least ``span`` around the middle of the data, or None to keep autorange.
+
+    Keeps a chart with little variation (one room moving 0.5 K) from blowing every sensor step up into a jump;
+    data that already spans more gets the normal autorange."""
+    v = pd.DataFrame(values).to_numpy(dtype=float).ravel()
+    v = v[~pd.isna(v)]
+    if v.size == 0:
+        return None
+    low, high = float(v.min()), float(v.max())
+    if high - low >= span:
+        return None
+    mid = (low + high) / 2
+    return [mid - span / 2, mid + span / 2]
+
+
 def hline(fig: go.Figure, y: float | None, text: str, color: str = "#868e96", **kw) -> None:
     if y is None or pd.isna(y):
         return
