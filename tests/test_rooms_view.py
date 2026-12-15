@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 from heatzie.layout import GROUND, Layout, Place, floor_means
 from heatzie.profiles import load_profiles
@@ -240,3 +241,15 @@ def test_chart_step_keeps_long_periods_to_about_2000_points():
 
     assert chart_step(NOW - 3600, now=NOW) == 60  # at least a minute
     assert chart_step(NOW - 30 * 86400, now=NOW) == 30 * 86400 // 2000
+
+
+def test_span_range_widens_a_flat_series_around_its_middle():
+    df = pd.DataFrame({"Woonkamer": [20.3, 20.7, 21.1], "Slaapkamer": [None, 20.5, None]})
+    assert c.span_range(df, 8.0) == pytest.approx([16.7, 24.7])
+
+
+def test_span_range_keeps_autorange_when_data_is_wide_enough_or_empty():
+    assert c.span_range(pd.Series([12.0, 21.0]), 8.0) is None
+    assert c.span_range(pd.Series([12.0, 20.0]), 8.0) is None
+    assert c.span_range(pd.DataFrame({"a": [None, None]}), 8.0) is None
+    assert c.span_range(pd.DataFrame(), 8.0) is None
