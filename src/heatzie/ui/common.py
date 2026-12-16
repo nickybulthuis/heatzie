@@ -373,6 +373,8 @@ def layout(fig: go.Figure, height: int = 380, **kw) -> go.Figure:
         margin=dict(l=10, r=10, t=45 if title else 15, b=10),
         legend=dict(orientation="h", yanchor="top", y=-0.18, x=0.5, xanchor="center"),
         hovermode="x unified",
+        # Plotly cuts trace names in the tooltip after 15 characters ("Persgas (EB1..."); show them whole.
+        hoverlabel=dict(namelength=-1),
     )
     if title:
         settings_["title"] = dict(text=title, x=0, xanchor="left", y=0.98, yref="container", yanchor="top")
