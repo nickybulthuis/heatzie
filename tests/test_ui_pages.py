@@ -287,3 +287,12 @@ def test_setting_changes_and_notes_become_marks(filled, monkeypatch, tmp_path):
     at = run_view("changes", data_dir, monkeypatch)
     assert not at.exception, at.exception
     assert any("Stooklijn" in str(df.value) for df in at.dataframe)
+
+
+def test_chart_tooltips_show_whole_trace_names():
+    import plotly.graph_objects as go
+
+    from heatzie.ui import common as c
+
+    fig = c.layout(go.Figure(go.Scatter(x=[1], y=[1], name="Vloeistofleiding (EB101-BT15)")))
+    assert fig.layout.hoverlabel.namelength == -1
