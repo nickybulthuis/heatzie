@@ -20,6 +20,13 @@ class Fake:
     def code(self, role):
         return self.codes.get(role)
 
+    def sensor(self, role, code):
+        # A role may list several codes, "BT25,BT63", each read with the same value.
+        for full in (self.codes.get(role) or "").split(","):
+            if full and full.rsplit("-", 1)[-1] == code and role in self.values:
+                return full, self.text(role)
+        return None
+
 
 def test_svg_is_valid_and_shows_values_and_codes():
     svg = schematic_svg(
@@ -67,3 +74,24 @@ def test_dots_and_valve_are_drawn_on_top_of_what_they_connect():
     valve = svg.index('d="M700 110 L686 102')
     assert valve > svg.index('d="M714 110 H800"') and valve > svg.index('d="M700 124 V205"')
     assert 'd="M385 110 H700"' not in svg
+
+
+def _x_of(svg, label):
+    i = svg.index(f">{label}<")
+    return float(svg[svg.rindex('x="', 0, i) + 3 :].split('"', 1)[0])
+
+
+def test_supply_and_return_sensors_sit_where_they_are_mounted():
+    svg = schematic_svg(
+        Fake({"supply_temp": 40, "return_temp": 33}, {"supply_temp": "BT25,BT63", "return_temp": "BT71"})
+    )
+    ET.fromstring(svg)
+    # BT63 between the additional heater and the three-way valve; BT25 between the valve and the heating.
+    assert 574 < _x_of(svg, "BT63 na ELK") < 700 < _x_of(svg, "BT25 aanvoer") < 800
+    # BT71 on the heating return, right of where the boiler return (x 700) joins it.
+    assert _x_of(svg, "BT71 retour") > 700
+
+
+def test_supply_without_known_codes_still_shows():
+    svg = schematic_svg(Fake({"supply_temp": 41}, {"supply_temp": "BT2"}))
+    assert "BT2 aanvoer" in svg and "BT63" not in svg and "BT25" not in svg

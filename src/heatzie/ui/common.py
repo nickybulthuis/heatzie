@@ -182,6 +182,15 @@ class Data:
         reg = self.reg(role)
         return sensor_code(reg.name) if reg is not None else None
 
+    def sensor(self, role: str, code: str) -> tuple[str, str] | None:
+        """(full code, value text) of the usable register with this role and sensor code (BT25 matches
+        BT25 and EB101-BT25), for roles several sensors at different places share; None when there is none."""
+        for reg in self.regs(role):
+            full = sensor_code(reg.name)
+            if full and full.rsplit("-", 1)[-1] == code:
+                return full, fmt(self.reg_value(reg)[1], reg)
+        return None
+
     def label(self, role: str, text: str | None = None) -> str:
         """'Boiler boven (BT7)': a label with the sensor code of the register that provides the role."""
         text = text or ROLES.get(role, role)

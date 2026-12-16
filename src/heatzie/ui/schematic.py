@@ -27,6 +27,7 @@ class Source(Protocol):
     def value(self, role: str) -> float | None: ...
     def text(self, role: str, unit: bool = True) -> str: ...
     def code(self, role: str) -> str | None: ...
+    def sensor(self, role: str, code: str) -> tuple[str, str] | None: ...
 
 
 def _t(
@@ -55,6 +56,15 @@ def _ann(data: Source, role: str, x: float, y: float, name: str, anchor: str = "
     value = data.text(role) if present else "–"
     return _t(x, y, head, 11, MUTED, anchor=anchor) + _t(
         x, y + 16, value, 13.5, INK if present else MUTED, "bold", anchor, MONO
+    )
+
+
+def _ann_at(data: Source, role: str, code: str, x: float, y: float, name: str) -> str:
+    """Annotation for one sensor by its code, for a role several sensors at different places share."""
+    found = data.sensor(role, code)
+    value = found[1] if found else "–"
+    return _t(x, y, f"{code} {name}", 11, MUTED) + _t(
+        x, y + 16, value, 13.5, INK if found else MUTED, "bold", "middle", MONO
     )
 
 
@@ -199,7 +209,13 @@ def schematic_svg(data: Source) -> str:
     if aux_on and defrosting:
         # The ELK keeps the house warm while the defrost takes heat from the water.
         p.append(_t(544, 168, "tijdens ontdooien", 10.5, DEFROST, "bold"))
-    p.append(_ann(data, "supply_temp", 628, 74, "aanvoer"))
+    # Supply sensors: BT63 right after the additional heater, BT25 after the three-way valve towards the
+    # heating. Both provide supply_temp; a pump with neither code gets its supply sensor after the heater.
+    if data.sensor("supply_temp", "BT63") or data.sensor("supply_temp", "BT25"):
+        p.append(_ann_at(data, "supply_temp", "BT63", 628, 74, "na ELK"))
+        p.append(_ann_at(data, "supply_temp", "BT25", 760, 74, "aanvoer"))
+    else:
+        p.append(_ann(data, "supply_temp", 628, 74, "aanvoer"))
 
     # Heating system.
     p.append(_pipe("M714 110 H800", SUPPLY, to_heat))
@@ -263,7 +279,8 @@ def schematic_svg(data: Source) -> str:
     pump_code = (data.code("pump_speed") or "").rsplit("-", 1)[-1]
     pump_text = data.text("pump_speed") if data.has("pump_speed") else ("aan" if pump_on else "uit")
     p.append(_t(600, 422, f"{pump_code or 'pomp'} {pump_text}", 11.5, INK if pump_on else MUTED, "bold", family=MONO))
-    p.append(_ann(data, "return_temp", 535, 360, "retour"))
+    # Return from the heating, before the boiler return joins it (BT71 on a NIBE SMO).
+    p.append(_ann(data, "return_temp", 835, 360, "retour"))
 
     # Status line.
     status = [("Prioriteit", "priority"), ("SG Ready", "sg_ready_state"), ("Elektrisch", "electric_power")]
@@ -278,23 +295,25 @@ def schematic_svg(data: Source) -> str:
     )
 
 
-# What each sensor in the drawing is, in plain Dutch, in drawing order.
-SENSORS: list[tuple[str, str]] = [
-    ("outdoor_unit_outdoor_temp", "Buitenlucht bij het buitendeel"),
-    ("evaporator_temp", "Verdamper: hier neemt het koudemiddel warmte op uit de buitenlucht"),
-    ("suction_gas_temp", "Zuiggas: koudemiddel op weg naar de compressor"),
-    ("discharge_temp", "Persgas: heet koudemiddel direct na de compressor"),
-    ("liquid_line_temp", "Vloeistofleiding: koudemiddel na de condensor"),
-    ("condenser_temp", "Water uit de condensor (warmtepomp-aanvoer)"),
-    ("outdoor_unit_return_temp", "Retourwater het buitendeel in"),
-    ("supply_temp", "Aanvoer naar huis, na de bijverwarming"),
-    ("return_temp", "Retour uit huis"),
-    ("dhw_top", "Boiler boven: het warme water dat je tapt"),
-    ("dhw_charge", "Boiler laadvoeler: bepaalt start en stop van warm water"),
-    ("outdoor_temp", "Buitenvoeler aan de gevel, stuurt de stooklijn"),
-    ("supply_target", "Aanvoertemperatuur die de regelaar wil (stooklijn)"),
-    ("room_temp", "Kamertemperatuur"),
-    ("pump_speed", "Circulatiepomp, toerental in %"),
+# What each sensor in the drawing is, in plain Dutch, in drawing order. A code picks one sensor of a role
+# several sensors share; None means whichever register provides the role.
+SENSORS: list[tuple[str, str | None, str]] = [
+    ("outdoor_unit_outdoor_temp", None, "Buitenlucht bij het buitendeel"),
+    ("evaporator_temp", None, "Verdamper: hier neemt het koudemiddel warmte op uit de buitenlucht"),
+    ("suction_gas_temp", None, "Zuiggas: koudemiddel op weg naar de compressor"),
+    ("discharge_temp", None, "Persgas: heet koudemiddel direct na de compressor"),
+    ("liquid_line_temp", None, "Vloeistofleiding: koudemiddel na de condensor"),
+    ("condenser_temp", None, "Water uit de condensor (warmtepomp-aanvoer)"),
+    ("outdoor_unit_return_temp", None, "Retourwater het buitendeel in"),
+    ("supply_temp", "BT63", "Aanvoer na de bijverwarming, vóór de 3-wegklep"),
+    ("supply_temp", "BT25", "Aanvoer naar de verwarming, na de 3-wegklep"),
+    ("return_temp", None, "Retour uit de verwarming, vóór de boilerretour"),
+    ("dhw_top", None, "Boiler boven: het warme water dat je tapt"),
+    ("dhw_charge", None, "Boiler laadvoeler: bepaalt start en stop van warm water"),
+    ("outdoor_temp", None, "Buitenvoeler aan de gevel, stuurt de stooklijn"),
+    ("supply_target", None, "Aanvoertemperatuur die de regelaar wil (stooklijn)"),
+    ("room_temp", None, "Kamertemperatuur"),
+    ("pump_speed", None, "Circulatiepomp, toerental in %"),
 ]
 
 LEGEND = [
@@ -317,9 +336,13 @@ def legend_html(data: Source) -> str:
 
     rows = "".join(f'<div style="margin:3px 0;break-inside:avoid">{swatch(c)}{escape(t)}</div>' for c, _, t in LEGEND)
     sensors = []
-    for role, text in SENSORS:
-        code = data.code(role)
-        if not code or not data.has(role):
+    for role, short, text in SENSORS:
+        if short is not None:
+            found = data.sensor(role, short)
+            code = found[0] if found else None
+        else:
+            code = data.code(role) if data.has(role) else None
+        if not code:
             continue
         sensors.append(
             '<div style="margin:5px 0;line-height:1.25;break-inside:avoid">'
