@@ -167,7 +167,8 @@ def summarize(
                 columns["outdoor_min"], columns["outdoor_max"] = by_day.min(), by_day.max()
 
     if not columns or "coverage" not in columns:
-        return empty()
+        # A date index even without days, so callers can compare it with timestamps (a span without data).
+        return empty().set_axis(pd.DatetimeIndex([], tz=start.tz))
     days = columns["coverage"].index
     out = pd.DataFrame({k: v.reindex(days) for k, v in columns.items()}, index=days)
     out = out[(out.index >= start.normalize()) & (out.index < end)]

@@ -100,3 +100,26 @@ def test_summarize_counts_short_runs_step_hours_and_heating_supply():
     assert row["runs"] == 2 and row["short_runs"] == 1
     assert row["aux_h"] == pytest.approx(0.5) and row["aux_step_h"] == pytest.approx(1.0)
     assert row["supply_heating_mean"] == pytest.approx(30.0)  # the hot water hour does not count
+
+
+def test_summarize_without_data_has_a_date_index():
+    days = daily.summarize(pd.DataFrame(), {}, ts("2026-12-01"), ts("2026-12-15"), 60)
+    assert days.empty and isinstance(days.index, pd.DatetimeIndex)
+    assert not (days.index >= pd.Timestamp(0, unit="s", tz="UTC")).any()  # comparable, as record_daily does
+
+
+def test_collector_survives_weeks_without_samples(tmp_path):
+    settings = Settings.from_env(
+        {"HEATZIE_SIMULATE": "true", "HEATZIE_DATA_DIR": str(tmp_path), "HEATZIE_PROFILE_DIR": str(PROFILE_DIR)}
+    )
+    end = ts("2026-12-05 12:00").timestamp()
+    backfill_simulation(settings, days=3, step_s=120, end=end)
+    from heatzie.collector.service import Collector, load_profile
+
+    store = Store(settings.db_path)
+    collector = Collector(settings, load_profile(settings), store, None)
+    collector.active = list(collector.profile.registers)
+    # Six weeks on without a sample: whole two-week windows have no data at all.
+    later = ts("2027-01-16 12:00").timestamp()
+    collector.record_daily(later)
+    assert store.meta()["daily_until"] == "2027-01-16"
