@@ -127,7 +127,8 @@ def live(since: int) -> None:
     if (hot, cold) == OVER_PUMP:
         st.caption(
             f"ΔT over de warmtepomp zelf: {data.label(hot, 'water uit')} min {data.label(cold, 'water in')}. "
-            "Aanvoer en retour van de verwarming zitten achter de 3-wegklep en zien tijdens een warmwaterlading geen stroming."
+            "Aanvoer en retour van de verwarming zitten achter de 3-wegklep en zien tijdens een warmwaterlading "
+            "geen stroming."
         )
     timeline(data, a.thin(plot), df)
     by_frequency(on)
