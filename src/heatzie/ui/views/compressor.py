@@ -178,23 +178,59 @@ def by_outdoor(runs: pd.DataFrame) -> None:
     st.caption("Elke stip is een run. Veel stippen onder de rode lijn bij zacht weer: de pomp pendelt.")
 
 
+LENGTH_EDGES = [0, 5, 10, 20, 30, 60, 120, 240, 480, 1440, float("inf")]
+LENGTH_NAMES = ["< 5", "5–10", "10–20", "20–30", "30–60", "1–2 uur", "2–4 uur", "4–8 uur", "8–24 uur", "> 1 dag"]
+PURPOSES = (("verwarming", "hz"), ("warm water", "dhw"), ("onbekend", None))
+
+
+def length_bins(runs: pd.DataFrame) -> pd.DataFrame:
+    """Runs and their running time per duration class and purpose: columns class, purpose, runs, hours."""
+    df = pd.DataFrame(
+        {
+            "class": pd.cut(runs["minutes"], LENGTH_EDGES, labels=LENGTH_NAMES, right=False),
+            "purpose": pd.Categorical(runs["purpose"], [p for p, _ in PURPOSES if (runs["purpose"] == p).any()]),
+            "minutes": runs["minutes"],
+        }
+    )
+    out = df.groupby(["purpose", "class"], observed=False)["minutes"].agg(runs="count", hours="sum").reset_index()
+    return out.assign(
+        hours=out["hours"] / 60, purpose=out["purpose"].astype(str), **{"class": out["class"].astype(str)}
+    )
+
+
+def _duration(hours: float) -> str:
+    return "" if hours <= 0 else f"{c.nl(hours * 60, 0)} min" if hours < 1 else f"{c.nl(hours, 1)} uur"
+
+
 def length_histogram(runs: pd.DataFrame) -> None:
-    edges = [0, 5, 10, 20, 30, 60, 120, 240, float("inf")]
-    names = ["< 5", "5–10", "10–20", "20–30", "30–60", "1–2 uur", "2–4 uur", "> 4 uur"]
-    binned = pd.cut(runs["minutes"], edges, labels=names, right=False)
+    bins = length_bins(runs)
     fig = go.Figure()
-    for purpose, color in (("verwarming", c.COLORS["hz"]), ("warm water", c.COLORS["dhw"]), ("onbekend", "#868e96")):
-        sel = binned[runs["purpose"] == purpose]
+    for purpose, key in PURPOSES:
+        sel = bins[bins["purpose"] == purpose]
         if sel.empty:
             continue
-        counts = sel.value_counts().reindex(names, fill_value=0)
-        fig.add_trace(go.Bar(x=names, y=counts, name=purpose, marker_color=color))
-    fig.update_xaxes(title_text="duur (min)")
-    fig.update_yaxes(title_text="runs", rangemode="tozero")
+        fig.add_trace(
+            go.Bar(
+                x=sel["class"],
+                y=sel["runs"],
+                name=purpose,
+                marker_color=c.COLORS[key] if key else "#868e96",
+                # The running time on the bar: one run of a day says more than "1".
+                text=[_duration(h) for h in sel["hours"]],
+                textposition="inside",
+                customdata=sel["hours"],
+                hovertemplate="%{y} runs, samen %{customdata:.1f} uur<extra>%{fullData.name}</extra>",
+            )
+        )
+    most = int(bins.groupby("class", observed=False)["runs"].sum().max()) if not bins.empty else 0
+    fig.update_xaxes(title_text="duur van de run")
+    # Whole runs only: no 0.2 run on the axis.
+    fig.update_yaxes(title_text="runs", rangemode="tozero", tickformat="d", dtick=max(1, -(-most // 5)))
     c.show(c.layout(fig, height=300, title="Verdeling van de runduur", barmode="stack"))
     st.caption(
-        "Warmwaterladingen zijn vanzelf langere runs. Veel korte verwarmingsruns bij zacht weer betekenen dat de "
-        "pomp op zijn laagste frequentie nog te veel levert; een hogere startdrempel voor graadminuten of een lagere "
+        "In elke staaf staat hoe lang de compressor in die runs samen draaide. Warmwaterladingen zijn vanzelf "
+        "langere runs. Veel korte verwarmingsruns bij zacht weer betekenen dat de pomp op zijn laagste frequentie "
+        "nog te veel levert; een hogere startdrempel voor graadminuten of een lagere "
         "stooklijn kan dan helpen."
     )
 

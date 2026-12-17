@@ -370,3 +370,19 @@ def test_last_hour_adds_aux_and_needs_the_whole_log():
     assert last_hour(Fake(log)) == (3.0, 1.0)
     assert last_hour(Fake({k: v for k, v in log.items() if k != "energy_used_dhw"})) is None
     assert last_hour(Fake({**log, "heat_produced_dhw": None})) is None
+
+
+def test_run_lengths_split_long_runs_and_sum_hours():
+    import pandas as pd
+
+    from heatzie.ui.views.compressor import LENGTH_NAMES, length_bins
+
+    runs = pd.DataFrame({"minutes": [25.0, 150.0, 1300.0, 1500.0, 7.0], "purpose": ["verwarming"] * 4 + ["warm water"]})
+    bins = length_bins(runs)
+    heat = bins[bins["purpose"] == "verwarming"].set_index("class")
+    assert list(heat.index) == LENGTH_NAMES  # every class, also the empty ones
+    assert heat.loc["20–30", "runs"] == 1 and heat.loc["2–4 uur", "runs"] == 1
+    assert heat.loc["8–24 uur", "runs"] == 1 and heat.loc["> 1 dag", "runs"] == 1
+    assert heat.loc["> 1 dag", "hours"] == 25
+    assert heat["runs"].sum() == 4 and "onbekend" not in set(bins["purpose"])
+    assert bins[bins["purpose"] == "warm water"].set_index("class").loc["5–10", "runs"] == 1
