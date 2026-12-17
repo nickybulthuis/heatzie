@@ -104,7 +104,10 @@ def schematic_svg(data: Source) -> str:
     pump = data.value(water_pump)
     pump_on = running or aux_on or (pump is not None and pump > 0)
     to_hw = prio == PRIO_HW
-    to_heat = prio == PRIO_HEAT or (pump_on and not to_hw and prio is None)
+    heating = prio == PRIO_HEAT or (pump_on and not to_hw and prio is None)
+    # Without hot water priority the three-way valve rests towards the heating, so a running pump moves the
+    # water through the heating loop even when the priority is "off" (circulation, not heating).
+    to_heat = heating or (pump_on and not to_hw)
     water = pump_on or to_hw or to_heat
     refrig = DEFROST if defrosting else REFRIG
 
@@ -235,8 +238,8 @@ def schematic_svg(data: Source) -> str:
     for i in range(9):
         x = 812 + i * 15
         p.append(
-            f'<rect x="{x}" y="95" width="9" height="78" rx="4" fill="{"#ffc9c9" if to_heat else "#f1f3f5"}" '
-            f'stroke="{"#ff8787" if to_heat else LINE}"/>'
+            f'<rect x="{x}" y="95" width="9" height="78" rx="4" fill="{"#ffc9c9" if heating else "#f1f3f5"}" '
+            f'stroke="{"#ff8787" if heating else LINE}"/>'
         )
     p.append(_t(875, 74, "Verwarming", 12.5, INK, "bold"))
     p.append("</g>")
