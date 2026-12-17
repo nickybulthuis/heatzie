@@ -155,6 +155,8 @@ example in a `.env` file next to `docker-compose.yml` (see `.env.example`):
 | `MQTT_USER` / `MQTT_PASSWORD` | – | Broker login, if it asks for one. |
 | `MQTT_BASE_TOPIC` | `zigbee2mqtt` | Base topics the sensors publish under, separated by commas. Set but empty: every topic on the broker. |
 | `MQTT_MAX_AGE` | 7200 | Seconds after which a sensor's last message counts as missing. |
+| `MQTT_PUBLISH` | `false` | Publish every poll's values to the broker (or switch it on in the UI); see [Publishing to MQTT](#publishing-to-mqtt). |
+| `MQTT_PUBLISH_TOPIC` | `heatzie` | Topic to publish under. |
 | `HEATZIE_DHW_VOLUME` | – | Hot water cylinder content in litres, to turn standing loss into W (or set it in the UI). |
 | `HEATZIE_AUX_STEP_KW` | – | Electric power of one additional heat (ELK) step in kW, to estimate its kWh (or set it in the UI). |
 | `HEATZIE_DEGREE_DAY_BASE` | 18 | Base temperature (°C) for heating degree days. |
@@ -177,7 +179,8 @@ logged.
 
 Temperature and humidity sensors that publish to an MQTT broker can be shown
 per room: [Zigbee2MQTT](https://www.zigbee2mqtt.io/), ESPHome, Tasmota,
-Shelly or anything else. HeatZIE only listens; it never publishes.
+Shelly or anything else. For sensors HeatZIE only listens; publishing its own
+values is a separate switch (see [Publishing to MQTT](#publishing-to-mqtt)).
 
 1. On **Instellingen → Kamersensoren**, fill in the MQTT broker and the base
    topics your sensors publish under, separated by commas (for example
@@ -215,6 +218,32 @@ The file is an ordinary profile with MQTT registers (`device` is the topic after
 the base topic, `key` the field, `room` the room), so it can also be written by
 hand; see `profiles/zigbee2mqtt/example_rooms.yaml`. The simulator uses that
 example when no room sensors are configured.
+
+## Publishing to MQTT
+
+With **Waarden van de warmtepomp publiceren** ticked on **Instellingen →
+Kamersensoren** (or `MQTT_PUBLISH=true`), the collector puts every poll on the
+same broker, for Node-RED or anything else that speaks MQTT. It writes to the
+broker only, never to the heat pump.
+
+- `heatzie/state`: one retained JSON message per poll. Values are keyed by
+  role (the same names the UI uses), or by register id when a register has no
+  role or shares it with another. States also get their label as `<key>_text`.
+  Settings are read every ten minutes and keep their last value in between; a
+  register without a value is `null`. Room sensors from MQTT are left out,
+  they are on the broker already; the kWh meter is included.
+
+  ```json
+  {"ts": 1765960000, "outdoor_temp": 3.2, "degree_minutes": -120,
+   "compressor_hz": 42, "priority": 30, "priority_text": "Verwarming", ...}
+  ```
+
+- `heatzie/status`: `online` while the collector is connected, `offline`
+  when it stops or disappears (retained, the latter through the last will).
+
+The topic is set with `MQTT_PUBLISH_TOPIC`. The room sensor listener skips it,
+so HeatZIE never hears its own messages as a sensor, also with an empty base
+topic.
 
 ## kWh meter (HomeWizard)
 

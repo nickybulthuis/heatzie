@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- The collector can publish every poll's values to MQTT (`MQTT_PUBLISH`, or a
+  switch on Instellingen → Kamersensoren): one retained JSON message keyed by
+  role on `heatzie/state`, and `online`/`offline` on `heatzie/status`.
 - SMO S40: the electric power comes from the energy log (input 2305) instead of
   input 2176, which reads 0 W on an SMO S40 + S2060-6 while the compressor
   runs. `compare-export` accepts a register read in W where the export says kW.
