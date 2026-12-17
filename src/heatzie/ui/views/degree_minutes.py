@@ -9,15 +9,24 @@ from plotly.subplots import make_subplots
 
 from heatzie import analysis as a
 from heatzie.ui import common as c
+from heatzie.ui.glossary import HELP, intro
 
 DM_SETTINGS = ("dm_start_compressor", "dm_diff_start_aux", "heating_curve", "heating_offset")
 
 
 def render() -> None:
     st.header("Graadminuten")
-    st.caption(
-        "Graadminuten tellen op hoeveel warmte het huis tekortkomt: (aanvoer − berekende aanvoer) per minuut. "
-        "Zakken ze tot de startwaarde, dan start de compressor; zakken ze verder, dan springt de bijverwarming bij."
+    intro(
+        "Graadminuten zijn de teller waarmee een NIBE beslist wanneer de compressor en de bijverwarming starten. Hier "
+        "zie je hoe diep ze wegzakken en hoe vaak de dure bijverwarming (ELK) daardoor bijspringt.",
+        "Elke minuut telt de pomp het verschil tussen de werkelijke en de berekende aanvoer op: (aanvoer − berekende "
+        "aanvoer) per minuut. Is het water kouder dan de stooklijn vraagt, dan zakken de graadminuten onder nul.\n\n"
+        "- Zakken ze tot de **startwaarde van de compressor**, dan start de compressor.\n"
+        "- Zakken ze nog verder, tot de startwaarde min het **verschil voor de bijverwarming**, dan springt de "
+        "elektrische bijverwarming bij.\n"
+        "- Draait de compressor en is het water warm genoeg, dan lopen de graadminuten weer op tot de stopwaarde.\n\n"
+        "Beide drempels zijn instellingen van de pomp; HeatZIE tekent ze als horizontale lijn als de pomp ze "
+        "doorgeeft.",
     )
     data = c.Data.load()
     if not data.has("degree_minutes"):
@@ -38,19 +47,19 @@ def live(since: int) -> None:
     dm = df.get("degree_minutes")
 
     col = st.columns(4)
-    col[0].metric("Nu", data.text("degree_minutes"))
+    col[0].metric("Nu", data.text("degree_minutes"), help=HELP["degree_minutes"])
     col[1].metric("Laagste in periode", "–" if dm is None or dm.dropna().empty else f"{dm.min():.0f} DM")
     if start is not None and dm is not None:
         col[2].metric(
             "Uren onder start compressor",
             f"{a.time_below(dm, start, c.max_gap_s()):.1f}".replace(".", ","),
-            help=f"Tijd met graadminuten ≤ {start:.0f}",
+            help=f"Tijd met graadminuten ≤ {start:.0f}, de startwaarde van de compressor: de pomp had warmte nodig.",
         )
     if aux_start is not None and dm is not None:
         col[3].metric(
             "Uren onder start bijverwarming",
             f"{a.time_below(dm, aux_start, c.max_gap_s()):.1f}".replace(".", ","),
-            help=f"Tijd met graadminuten ≤ {aux_start:.0f}",
+            help=f"Tijd met graadminuten ≤ {aux_start:.0f}: vanaf hier mag de elektrische bijverwarming bijspringen.",
         )
 
     if df.empty or dm is None:
@@ -111,6 +120,10 @@ def live(since: int) -> None:
     fig.update_yaxes(title_text="Hz", row=2, col=1, rangemode="tozero")
     c.mark(fig, data.marks(since, DM_SETTINGS))
     c.show(c.layout(fig, height=520))
+    st.caption(
+        "Boven: de graadminuten met de drempels als lijn. Onder: compressor (Hz) en bijverwarming (trappen). Zie je de "
+        "paarse lijn onder de rode drempel zakken, dan mocht de bijverwarming aan."
+    )
     spread(dm, start, aux_start)
     c.missing_note(data, "dm_start_compressor", "dm_diff_start_aux", "compressor_hz", "aux_heater")
 

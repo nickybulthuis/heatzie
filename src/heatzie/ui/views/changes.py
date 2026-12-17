@@ -18,6 +18,7 @@ import streamlit as st
 from heatzie import analysis as a
 from heatzie.profiles.roles import ROLES
 from heatzie.ui import common as c
+from heatzie.ui.glossary import HELP, intro
 
 PERIODS = {"30 dagen": 30, "1 jaar": 365, "alles": 365 * 50}
 # Figure key -> (label, digits, better when lower: True/False, None when neither).
@@ -42,9 +43,14 @@ WEATHER_WARNING_K = 3.0  # mean outdoor temperature differs this much: the compa
 
 def render() -> None:
     st.header("Wijzigingen")
-    st.caption(
-        "Elke wijziging van een instelling van de pomp, wat er daarna gebeurde, en je eigen logboek. "
-        "Wijzigingen en notities staan ook als stippellijn in de grafieken op de andere pagina's."
+    intro(
+        "Heb je iets aan de pomp veranderd, zoals de stooklijn? Hier zie je of dat beter of slechter uitpakte: de "
+        "dagen "
+        "ervoor naast de dagen erna. Houd ook een logboek bij (filter schoongemaakt, monteur geweest).",
+        "HeatZIE ziet elke wijziging van een instelling van de pomp vanzelf. Wijzigingen en notities staan ook als "
+        "stippellijn in de grafieken op de andere pagina's.\n\n"
+        "De vergelijking gaat per graaddag, zodat een koudere week na de wijziging niet als slechtere instelling "
+        "telt. " + HELP["degree_days"],
     )
     data = c.Data.load()
     choice = st.segmented_control("Periode", list(PERIODS), default="1 jaar", key="changes_period") or "1 jaar"
@@ -117,8 +123,20 @@ def compare(data: c.Data, changes: pd.DataFrame) -> None:
         st.caption("Zodra er een wijziging of notitie is, vergelijk je hier de dagen ervoor met de dagen erna.")
         return
     cols = st.columns([3, 1])
-    label = cols[0].selectbox("Wijziging", [o[0] for o in options], key="compare_change")
-    n_days = cols[1].number_input("Dagen ervoor en erna", 3, 60, 7, key="compare_days")
+    label = cols[0].selectbox(
+        "Wijziging",
+        [o[0] for o in options],
+        key="compare_change",
+        help="De wijziging of notitie waarvan je het effect wilt zien.",
+    )
+    n_days = cols[1].number_input(
+        "Dagen ervoor en erna",
+        3,
+        60,
+        7,
+        key="compare_days",
+        help="Hoeveel dagen voor en na de wijziging je vergelijkt. Meer dagen middelt het weer beter uit.",
+    )
     at = dict(options)[label]
     since = int((at - pd.DateOffset(days=int(n_days) + 1)).timestamp())
     days = data.daily(since)

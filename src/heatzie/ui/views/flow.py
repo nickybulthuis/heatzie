@@ -19,6 +19,7 @@ from plotly.subplots import make_subplots
 from heatzie import analysis as a
 from heatzie import events as ev
 from heatzie.ui import common as c
+from heatzie.ui.glossary import HELP, intro
 
 HEATING = ("verwarming", "warm water")  # purposes during which the compressor heats water
 HZ_BIN = 10  # compressor frequency bins for the ΔT-per-frequency chart
@@ -26,10 +27,16 @@ HZ_BIN = 10  # compressor frequency bins for the ΔT-per-frequency chart
 
 def render() -> None:
     st.header("Aanvoer en retour")
-    st.caption(
-        "Het temperatuurverschil tussen aanvoer en retour (ΔT) zegt hoeveel warmte het water meeneemt. Een kleine ΔT "
-        "bij een hoge pompsnelheid betekent meer debiet dan nodig; een grote ΔT betekent te weinig debiet, waardoor "
-        "aanvoertemperatuur en compressor hoger moeten. Alleen tijden waarin de compressor draait tellen mee."
+    intro(
+        "Aanvoer is het warme water dat naar de verwarming gaat, retour het afgekoelde water dat terugkomt. Het "
+        "verschil "
+        "(ΔT) laat zien of er genoeg water rondgepompt wordt: dat bepaalt mee hoe warm de aanvoer moet en hoe hard de "
+        "compressor moet werken.",
+        "- Een **kleine ΔT** bij een hoge pompsnelheid betekent meer debiet (water per minuut) dan nodig: dat kost "
+        "pompstroom en geeft een warmere retour.\n"
+        "- Een **grote ΔT** betekent te weinig debiet: om dezelfde warmte kwijt te raken moeten aanvoertemperatuur en "
+        "compressor omhoog.\n\n"
+        "Alleen tijden waarin de compressor draait tellen mee; ontdooiingen zijn weggelaten.",
     )
     data = c.Data.load()
     if not data.has("supply_temp", "return_temp"):
@@ -68,11 +75,11 @@ def live(since: int) -> None:
     df = frame(data, since)
     supply, ret = data.value("supply_temp"), data.value("return_temp")
     col = st.columns(4)
-    col[0].metric(data.label("supply_temp", "Aanvoer"), data.text("supply_temp"))
-    col[1].metric(data.label("return_temp", "Retour"), data.text("return_temp"))
-    col[2].metric("ΔT nu", "–" if supply is None or ret is None else f"{c.nl(supply - ret)} K")
+    col[0].metric(data.label("supply_temp", "Aanvoer"), data.text("supply_temp"), help=HELP["supply_temp"])
+    col[1].metric(data.label("return_temp", "Retour"), data.text("return_temp"), help=HELP["return_temp"])
+    col[2].metric("ΔT nu", "–" if supply is None or ret is None else f"{c.nl(supply - ret)} K", help=HELP["delta_t"])
     if data.has("pump_speed"):
-        col[3].metric(data.label("pump_speed", "Circulatiepomp"), data.text("pump_speed"))
+        col[3].metric(data.label("pump_speed", "Circulatiepomp"), data.text("pump_speed"), help=HELP["pump_speed"])
     if df.empty:
         st.info("Nog geen gegevens in deze periode.")
         return
@@ -83,7 +90,12 @@ def live(since: int) -> None:
         for i, purpose in enumerate(("verwarming", "warm water")):
             sel = on.loc[on["purpose"] == purpose, "delta_t"]
             if not sel.empty:
-                sub[i].metric(f"Mediaan ΔT {purpose}", f"{c.nl(sel.median())} K", help="Over de gekozen periode")
+                sub[i].metric(
+                    f"Mediaan ΔT {purpose}",
+                    f"{c.nl(sel.median())} K",
+                    help="De middelste waarde van de ΔT over de gekozen periode, alleen terwijl de compressor "
+                    "draait voor dit doel.",
+                )
     # ΔT only while the compressor heats: off and defrosting would only add noise and dips below zero.
     plot = df.drop(columns="purpose").assign(delta_t=df["delta_t"].where(df["purpose"].isin(HEATING)))
     timeline(data, a.thin(plot), df)
@@ -111,6 +123,7 @@ def timeline(data: c.Data, thin: pd.DataFrame, df: pd.DataFrame) -> None:
     c.shade(fig, hw.tail(200), c.COLORS["dhw"], "warm water")
     fig.update_yaxes(title_text="K", secondary_y=False)
     c.show(c.layout(fig, height=360, title="ΔT en circulatiepomp"))
+    st.caption("ΔT alleen terwijl de compressor draait; roze vlakken zijn warmwaterladingen.")
 
 
 def by_frequency(on: pd.DataFrame) -> None:

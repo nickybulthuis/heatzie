@@ -17,6 +17,7 @@ import streamlit as st
 from heatzie import analysis as a
 from heatzie import daily as daily_mod
 from heatzie.ui import common as c
+from heatzie.ui.glossary import HELP, intro
 
 KWH_DHW, KWH_HEAT = "kWh warm water", "kWh verwarming"
 HOURS_DHW, HOURS_HEAT = "Compressor warm water (uur)", "Compressor verwarming (uur)"
@@ -24,6 +25,15 @@ HOURS_DHW, HOURS_HEAT = "Compressor warm water (uur)", "Compressor verwarming (u
 
 def render() -> None:
     st.header("Energie")
+    intro(
+        "Hoeveel stroom de warmtepomp per dag gebruikt, waarvoor (verwarmen of warm water) en hoe dat samenhangt met "
+        "het weer. Zo zie je of een kouder dagje of iets anders de rekening verklaart.",
+        "- **Looptijd**: hoeveel uur compressor en bijverwarming (ELK) per dag draaiden. Zonder elektrameting is dat "
+        "de beste maat voor het verbruik.\n"
+        "- **Energiesignatuur**: kWh per dag tegen de gemiddelde buitentemperatuur. Hoe kouder, hoe meer stroom; de "
+        "lijn laat zien hoeveel per graad.\n"
+        "- " + HELP["aux_heater"] + "\n- " + HELP["cop"],
+    )
     _, since, _, _ = c.period_picker("energy_period", ["7 dagen", "30 dagen", "1 jaar", "alles"], "30 dagen")
     data = c.Data.load()
     daily = per_day(data, since // 300 * 300)  # round so the cache can hit
@@ -46,12 +56,24 @@ def render() -> None:
         complete = complete[complete["Dekking"] >= daily_mod.COMPLETE]
     col = st.columns(4)
     if "kWh" in daily:
-        col[0].metric("kWh gisteren", c.nl(daily["kWh"].iloc[-2]) if len(daily) >= 2 else "–")
+        col[0].metric(
+            "kWh gisteren",
+            c.nl(daily["kWh"].iloc[-2]) if len(daily) >= 2 else "–",
+            help="Elektriciteit die de warmtepomp gisteren gebruikte, voor verwarmen en warm water samen.",
+        )
         col[1].metric("kWh vandaag (tot nu)", f"{daily['kWh'].iloc[-1]:.1f}".replace(".", ","))
     if "Compressor (uur)" in daily:
-        col[2].metric("Compressor vandaag", f"{daily['Compressor (uur)'].iloc[-1]:.1f} uur".replace(".", ","))
+        col[2].metric(
+            "Compressor vandaag",
+            f"{daily['Compressor (uur)'].iloc[-1]:.1f} uur".replace(".", ","),
+            help="Hoeveel uur de compressor vandaag draaide.",
+        )
     if "ELK (uur)" in daily:
-        col[3].metric("Bijverwarming vandaag", f"{daily['ELK (uur)'].iloc[-1]:.1f} uur".replace(".", ","))
+        col[3].metric(
+            "Bijverwarming vandaag",
+            f"{daily['ELK (uur)'].iloc[-1]:.1f} uur".replace(".", ","),
+            help=HELP["aux_heater"],
+        )
 
     tariff = c.settings().tariff_eur_kwh
     if "kWh" in daily:
@@ -196,6 +218,7 @@ def render() -> None:
         c.show(
             c.layout(fig, height=360, title=f"{y.split(' ')[0]} per dag tegen buitentemperatuur", hovermode="closest")
         )
+        st.caption("Elke stip is een volledige dag. Hoe kouder (links), hoe meer verbruik.")
         if fit is not None:
             unit = "kWh" if y == "kWh" else "uur"
             st.caption(
