@@ -483,6 +483,15 @@ def test_sensor_that_stays_zero_is_flagged(tmp_path):
     assert always_zero(store, regs, now) == {"bt29"}
 
 
+def test_energy_page_shows_cop_since_installation(filled, monkeypatch):
+    at = run_view("energy", filled, monkeypatch)
+    assert not at.exception
+    metrics = {m.label: m.value for m in at.metric}
+    assert float(metrics["Geschatte COP, sinds installatie"].replace(",", ".")) > 1
+    assert metrics["Warmte totaal (schatting pomp)"].endswith(" kWh")
+    assert any("Tot. productie" in cap.value for cap in at.caption)
+
+
 def test_firmware_update_shows_as_a_change(filled, tmp_path, monkeypatch):
     import shutil
 

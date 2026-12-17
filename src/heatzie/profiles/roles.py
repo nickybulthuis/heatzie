@@ -80,6 +80,8 @@ ROLES: dict[str, str] = {
     "meter_power": "Vermogen (kWh-meter)",
     "meter_energy": "Elektra totaal (kWh-meter)",
     # The pump's own energy log: energy in the last hour, estimated by the pump (no heat meter)
+    "heat_produced_total": "Warmte totaal (schatting pomp)",
+    "electricity_used_total": "Elektra totaal (schatting pomp)",
     "heat_produced_heating": "Geproduceerde warmte verwarming (laatste uur)",
     "heat_produced_dhw": "Geproduceerde warmte warm water (laatste uur)",
     "energy_used_heating": "Gebruikte elektra verwarming (laatste uur)",

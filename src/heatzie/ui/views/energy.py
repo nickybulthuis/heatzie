@@ -143,7 +143,7 @@ def render() -> None:
             "kWh per dag verschijnt zodra er een kWh-meter of een vermogensregister is."
         )
 
-    _estimated_cop(daily, complete, labels, opacity, marks, on_day)
+    lifetime(data, shown=_estimated_cop(daily, complete, labels, opacity, marks, on_day))
 
     split = HOURS_HEAT in daily
     compressor_cols = [HOURS_HEAT, HOURS_DHW] if split else ["Compressor (uur)"]
@@ -307,10 +307,34 @@ def electricity(days: pd.DataFrame, dhw: bool = False) -> pd.Series:
     return days[kwh] + (days[aux].fillna(0) if aux in days else 0)
 
 
-def _estimated_cop(daily, complete, labels, opacity, marks, on_day) -> None:
-    """Heat produced against electricity used, per day, from the pump's own energy log. Always an estimate."""
-    if HEAT not in daily or LOG_KWH not in daily or daily[HEAT].isna().all():
+def lifetime(data: c.Data, shown: bool) -> None:
+    """Heat and electricity since installation from the pump's own running totals, and their ratio. An estimate:
+    both come from the pump, there is no heat meter."""
+    heat, used = data.value("heat_produced_total"), data.value("electricity_used_total")
+    if heat is None or used is None:
         return
+    if not shown:
+        st.subheader("Geschatte COP")
+    ratio = cop(heat, used)
+    col = st.columns(4)
+    col[0].metric(
+        "Geschatte COP, sinds installatie",
+        c.nl(ratio, 1) if ratio else "–",
+        help=HELP["estimated_cop"] + " Hier uit de totalen die de pomp sinds de installatie bijhoudt.",
+    )
+    col[1].metric(c.ROLES["heat_produced_total"], f"{c.nl(heat, 0)} kWh")
+    col[2].metric(c.ROLES["electricity_used_total"], f"{c.nl(used, 0)} kWh")
+    st.caption(
+        "Een schatting, geen meting: warmte en elektra zijn de totalen van de pomp zelf (Tot. productie en Tot. "
+        "verbruik). Met een eigen kWh-meter kun je de elektra van de pomp naast de meter leggen."
+    )
+
+
+def _estimated_cop(daily, complete, labels, opacity, marks, on_day) -> bool:
+    """Heat produced against electricity used, per day, from the pump's own energy log. Always an estimate.
+    Whether the section was shown."""
+    if HEAT not in daily or LOG_KWH not in daily or daily[HEAT].isna().all():
+        return False
     st.subheader("Geschatte COP")
     used = electricity(daily)
     per_day = cop(daily[HEAT], used)
@@ -388,6 +412,7 @@ def _estimated_cop(daily, complete, labels, opacity, marks, on_day) -> None:
                 "Kouder buiten betekent meer verschil tussen buitenlucht en aanvoer, dus een lagere COP. Een dag ver "
                 "onder de andere bij dezelfde temperatuur: kijk naar bijverwarming, ontdooien of veel warm water."
             )
+    return True
 
 
 @st.cache_data(ttl=300, show_spinner="Gegevens per dag berekenen…")
