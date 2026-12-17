@@ -151,7 +151,9 @@ def test_compressor_page_shows_runs(filled, monkeypatch):
     metrics = {m.label: m.value for m in at.metric}
     # The simulated weather decides how many runs there are today; there are always some in three days.
     assert "Starts vandaag" in metrics
-    assert {"Zuiggas − verdamper", "Condensor − aanvoer", "Hoogste persgas"} <= set(metrics)
+    # With pressures and a refrigerant the real superheat replaces the suction-minus-evaporator indication.
+    assert {"Oververhitting", "Condensor − aanvoer", "Hoogste persgas"} <= set(metrics)
+    assert "Zuiggas − verdamper" not in metrics
     assert metrics["Mediaan run"].endswith("min")
 
 
@@ -388,6 +390,19 @@ def test_run_lengths_split_long_runs_and_sum_hours():
     assert heat.loc["> 1 dag", "hours"] == 25
     assert heat["runs"].sum() == 4 and "onbekend" not in set(bins["purpose"])
     assert bins[bins["purpose"] == "warm water"].set_index("class").loc["5–10", "runs"] == 1
+
+
+def test_compressor_page_shows_pressures_and_lifetime(filled, monkeypatch):
+    at = run_view("compressor", filled, monkeypatch)
+    metrics = {m.label: m.value for m in at.metric}
+    assert metrics["Oververhitting"].endswith(" K") and metrics["Onderkoeling"].endswith(" K")
+    assert "Draaiuren totaal" in metrics and "Starts totaal" in metrics
+    assert any("Koudemiddel R290" in cap.value for cap in at.caption)
+    import json
+
+    charts = [json.loads(ch.proto.spec) for ch in at.get("plotly_chart")]
+    pressures = next(ch for ch in charts if "Drukken" in str(ch["layout"].get("title", "")))
+    assert len(pressures["data"]) >= 2 and all(len(t["x"]) > 10 for t in pressures["data"][:2])
 
 
 def test_sensor_that_stays_zero_is_flagged(tmp_path):

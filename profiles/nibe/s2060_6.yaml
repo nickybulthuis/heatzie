@@ -15,6 +15,10 @@ profile:
   vendor: NIBE
   driver: modbus_tcp
   source: yozik04/nibe smos40.csv, checked against a NIBE register export (SMO S40 + S2060-6, 2026-12)
+  # R290 (propane). The pressure sensors read overpressure: on a live pump BP4 8.8 bar with the water leaving
+  # the condenser at 26.5 °C fits a condensing temperature of 26 °C only as bar(g); as bar absolute it would be
+  # 22 °C, below the water it heats.
+  refrigerant: {name: R290, pressure: gauge}
 
 registers:
   - id: eb101_compressor_hz
@@ -239,6 +243,7 @@ registers:
     factor: 10
     unit: bar
     group: refrigerant
+    role: condenser_pressure
     note: Titled "Druksensor, condensor (EB101-BP4)" in the export.
     verified: true
     source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
@@ -251,6 +256,7 @@ registers:
     factor: 10
     unit: bar
     group: refrigerant
+    role: low_pressure
     note: Titled "Lage druk (EB101-BP8)" in the export.
     verified: true
     source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
@@ -309,6 +315,7 @@ registers:
     type: u8
     unit: min
     group: compressor
+    role: compressor_time_to_start
     note: Titled "Compressor, tijd tot start (EB101-EP14)" in the export.
     verified: true
     source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
