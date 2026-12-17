@@ -5,6 +5,10 @@ high pump speed means more flow than needed (pump energy, higher return);
 too large a ΔT means too little flow, which pushes the supply temperature and
 the compressor up. Without a flow meter this page shows no heat in kW; that
 would need flow and ΔT together.
+
+The ΔT is taken over the heat pump itself where the profile has sensors there
+(condenser out and in, BT12/BT3 on a NIBE split): the supply and return of the
+heating sit behind the three-way valve and see no flow during a hot water charge.
 """
 
 from __future__ import annotations
@@ -24,6 +28,13 @@ from heatzie.ui.schematic import pump_role
 
 HEATING = ("verwarming", "warm water")  # purposes during which the compressor heats water
 HZ_BIN = 10  # compressor frequency bins for the ΔT-per-frequency chart
+OVER_PUMP = ("condenser_temp", "outdoor_unit_return_temp")  # water out of and into the heat pump
+HEATING_SIDE = ("supply_temp", "return_temp")  # supply and return of the heating, after the three-way valve
+
+
+def pair(data: c.Data) -> tuple[str, str]:
+    """The roles to take the ΔT over: the heat pump's own water in and out when the profile has them."""
+    return OVER_PUMP if data.has(*OVER_PUMP) else HEATING_SIDE
 
 
 def render() -> None:
@@ -40,7 +51,7 @@ def render() -> None:
         "Alleen tijden waarin de compressor draait tellen mee; ontdooiingen zijn weggelaten.",
     )
     data = c.Data.load()
-    if not data.has("supply_temp", "return_temp"):
+    if not data.has(*pair(data)):
         st.info("Hiervoor zijn aanvoer- en retourtemperatuur nodig; deze pomp levert ze niet.")
         c.missing_note(data, "supply_temp", "return_temp")
         return
@@ -51,10 +62,12 @@ def render() -> None:
 def frame(data: c.Data, since: int) -> pd.DataFrame:
     """Samples with ΔT and a purpose per sample (heating, hot water, off), defrosts left out."""
     pump = pump_role(data)
-    df = data.series(["supply_temp", "return_temp", pump, "compressor_hz"], since)
-    if df.empty:
-        return df
-    df = df.rename(columns={pump: "pump_speed"})  # one column name for either pump
+    hot, cold = pair(data)
+    df = data.series([hot, cold, pump, "compressor_hz"], since)
+    if df.empty or hot not in df or cold not in df:
+        return pd.DataFrame()
+    # One column name for either pump and either pair of sensors.
+    df = df.rename(columns={pump: "pump_speed", hot: "supply_temp", cold: "return_temp"})
     df = df.dropna(subset=["supply_temp", "return_temp"])
     df["delta_t"] = df["supply_temp"] - df["return_temp"]
     running = df["compressor_hz"] > 0 if "compressor_hz" in df else pd.Series(True, index=df.index)
@@ -80,10 +93,15 @@ def pump_name(role: str) -> str:
 def live(since: int) -> None:
     data = c.Data.load()
     df = frame(data, since)
-    supply, ret = data.value("supply_temp"), data.value("return_temp")
+    hot, cold = pair(data)
+    supply, ret = data.value(hot), data.value(cold)
     col = st.columns(4)
-    col[0].metric(data.label("supply_temp", "Aanvoer"), data.text("supply_temp"), help=HELP["supply_temp"])
-    col[1].metric(data.label("return_temp", "Retour"), data.text("return_temp"), help=HELP["return_temp"])
+    if (hot, cold) == OVER_PUMP:
+        col[0].metric(data.label(hot, "Uit de warmtepomp"), data.text(hot), help=HELP["condenser_temp"])
+        col[1].metric(data.label(cold, "In de warmtepomp"), data.text(cold), help=HELP["outdoor_unit_return_temp"])
+    else:
+        col[0].metric(data.label(hot, "Aanvoer"), data.text(hot), help=HELP["supply_temp"])
+        col[1].metric(data.label(cold, "Retour"), data.text(cold), help=HELP["return_temp"])
     col[2].metric("ΔT nu", "–" if supply is None or ret is None else f"{c.nl(supply - ret)} K", help=HELP["delta_t"])
     pump = pump_role(data)
     if data.has(pump):
@@ -106,6 +124,12 @@ def live(since: int) -> None:
                 )
     # ΔT only while the compressor heats: off and defrosting would only add noise and dips below zero.
     plot = df.drop(columns="purpose").assign(delta_t=df["delta_t"].where(df["purpose"].isin(HEATING)))
+    if (hot, cold) == OVER_PUMP:
+        st.caption(
+            f"ΔT over de warmtepomp zelf: {data.label(hot, 'water uit')} min {data.label(cold, 'water in')}. "
+            "Aanvoer en retour van de verwarming zitten achter de 3-wegklep en zien tijdens een warmwaterlading "
+            "geen stroming."
+        )
     timeline(data, a.thin(plot), df)
     by_frequency(on)
     c.missing_note(data, pump, "compressor_hz", "priority")
