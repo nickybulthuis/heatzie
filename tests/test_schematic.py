@@ -117,3 +117,18 @@ def test_no_defrost_countdown_without_a_value():
     svg = schematic_svg(Fake({"compressor_hz": 25, "time_to_defrost": None}))
     assert "volgende ontdooiing" not in svg
     assert "volgende ontdooiing over 42" in schematic_svg(Fake({"compressor_hz": 25, "time_to_defrost": 42}))
+
+
+def test_pump_without_priority_circulates_through_the_heating():
+    # Priority "off" (10) with the charge pump running: the water passes the valve's rest position to the
+    # heating instead of stopping at the valve, but the radiators do not show as heating.
+    svg = schematic_svg(Fake({"compressor_hz": 0, "priority": 10, "charge_pump_speed": 100}))
+    ET.fromstring(svg)
+    heat_pipe = svg.index('d="M714 110 H800"')
+    assert 'class="flow"' in svg[heat_pipe : heat_pipe + 300]
+    assert "#ffc9c9" not in svg[svg.index('<rect x="800" y="85"') :]
+    boiler_pipe = svg.index('d="M700 124 V205"')
+    assert 'class="flow"' not in svg[boiler_pipe : boiler_pipe + 200]
+    # With the pump off nothing flows to the heating.
+    idle = schematic_svg(Fake({"priority": 10, "charge_pump_speed": 0}))
+    assert 'class="flow"' not in idle
