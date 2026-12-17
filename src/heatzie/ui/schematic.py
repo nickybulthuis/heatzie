@@ -103,11 +103,16 @@ def schematic_svg(data: Source) -> str:
     water_pump = pump_role(data)  # the pump on the return to the outdoor unit
     pump = data.value(water_pump)
     pump_on = running or aux_on or (pump is not None and pump > 0)
-    to_hw = prio == PRIO_HW
-    heating = prio == PRIO_HEAT or (pump_on and not to_hw and prio is None)
-    # Without hot water priority the three-way valve rests towards the heating, so a running pump moves the
-    # water through the heating loop even when the priority is "off" (circulation, not heating).
-    to_heat = heating or (pump_on and not to_hw)
+    # The three-way valve (QN10 on a NIBE) sends the water to the boiler or the heating. Read its position when
+    # the pump reports it (assumed: 0 = heating, its rest position; anything else = hot water); otherwise derive
+    # it from the priority. Without hot water it rests towards the heating, so a running pump moves the water
+    # through the heating loop even when the priority is "off" (circulation, not heating).
+    valve = data.value("dhw_valve")
+    valve_hw = prio == PRIO_HW if valve is None else valve > 0
+    flowing = pump_on or prio in (PRIO_HW, PRIO_HEAT)
+    to_hw = valve_hw and flowing
+    to_heat = not valve_hw and flowing
+    heating = not valve_hw and (prio == PRIO_HEAT or (pump_on and prio is None))
     water = pump_on or to_hw or to_heat
     refrig = DEFROST if defrosting else REFRIG
 
@@ -278,7 +283,8 @@ def schematic_svg(data: Source) -> str:
     p.append(port("M700 110 L686 102 L686 118 Z", water))
     p.append(port("M700 110 L714 102 L714 118 Z", to_heat))
     p.append(port("M700 110 L692 124 L708 124 Z", to_hw))
-    p.append(_t(700, 92, "3-wegklep", 10.5, MUTED))
+    valve_code = (data.code("dhw_valve") or "").rsplit("-", 1)[-1] if data.has("dhw_valve") else ""
+    p.append(_t(700, 92, f"{valve_code} 3-wegklep".strip(), 10.5, MUTED))
 
     # Return to the outdoor unit with the circulation pump.
     p.append(_pipe("M700 390 H500", RETURN, water))
@@ -322,6 +328,7 @@ SENSORS: list[tuple[str, str | None, str]] = [
     ("return_temp", None, "Retour uit de verwarming, vóór de boilerretour"),
     ("dhw_top", None, "Boiler boven: het warme water dat je tapt"),
     ("dhw_charge", None, "Boiler laadvoeler: bepaalt start en stop van warm water"),
+    ("dhw_valve", None, "3-wegklep: stuurt het water naar de verwarming of de boiler"),
     ("outdoor_temp", None, "Buitenvoeler aan de gevel, stuurt de stooklijn"),
     ("supply_target", None, "Aanvoertemperatuur die de regelaar wil (stooklijn)"),
     ("room_temp", None, "Kamertemperatuur"),

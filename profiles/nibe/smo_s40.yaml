@@ -640,7 +640,7 @@ registers:
     unit: ""
     group: status
     role: dhw_valve
-    note: Titled "Wisselklep warmwater (QN10)" in the export. Which value means hot water is not documented; check against the priority before relying on it.
+    note: Titled "Wisselklep warmwater (QN10)" in the export. Which value means hot water is not documented. The schematic assumes 0 = heating (rest position) and anything else = hot water; check against the priority during a hot water charge.
     verified: true
     source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
