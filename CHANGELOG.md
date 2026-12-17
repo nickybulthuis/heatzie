@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format follows
 - The schematic no longer shows "volgende ontdooiing over –" when the pump
   gives no time to the next defrost; the help for the charge pump explains
   that 1 % is its minimum, not 1 % of the flow.
+- Nu shows the estimated COP of the last hour and of today under the electric
+  power, when the pump keeps an energy log.
 - Energie shows an estimated COP from the pump's own energy log (heat produced
   and electricity used per hour, both estimated by the pump): per day, for the
   period, for heating and hot water apart, and against the outdoor temperature.

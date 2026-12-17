@@ -27,6 +27,7 @@ HEAT, HEAT_DHW = "Warmte (schatting pomp)", "Warmte warm water (schatting pomp)"
 LOG_KWH, LOG_KWH_DHW = "Elektra (energielog)", "Elektra warm water (energielog)"
 LOG_AUX, LOG_AUX_DHW = "Bijverwarming (energielog)", "Bijverwarming warm water (energielog)"
 MIN_COP_KWH = 0.5  # a day with less electricity than this gets no COP of its own: too little to divide by
+MIN_HOUR_KWH = 0.1  # the same for a single hour (Nu)
 
 
 def render() -> None:
@@ -264,11 +265,38 @@ COLUMNS = {
 }
 
 
-def cop(heat: pd.Series | float, used: pd.Series | float):
+def cop(heat: pd.Series | float, used: pd.Series | float, min_kwh: float = MIN_COP_KWH):
     """Heat produced per kWh of electricity, both from the pump's energy log; empty when too little was used."""
     if isinstance(used, pd.Series):
-        return (heat / used).where(used >= MIN_COP_KWH)
-    return heat / used if used >= MIN_COP_KWH else None
+        return (heat / used).where(used >= min_kwh)
+    return heat / used if used >= min_kwh else None
+
+
+def last_hour(data: c.Data) -> tuple[float, float] | None:
+    """Heat produced and electricity used (compressor plus additional heat) in the last hour, from the energy log.
+
+    None when the pump keeps no energy log or a part of it has no value yet."""
+    heat_roles = ("heat_produced_heating", "heat_produced_dhw")
+    used_roles = ("energy_used_heating", "energy_used_dhw")
+    if not data.has(*heat_roles, *used_roles):
+        return None
+    values = [data.value(r) for r in (*heat_roles, *used_roles)]
+    if any(v is None for v in values):
+        return None
+    aux = sum(data.value(r) or 0.0 for r in ("aux_energy_heating", "aux_energy_dhw") if data.has(r))
+    return values[0] + values[1], values[2] + values[3] + aux
+
+
+def today_cop(data: c.Data) -> float | None:
+    """Estimated COP of today so far, from the day summary (cached like the Energie page)."""
+    midnight = int(pd.Timestamp.now(tz=c.tz()).normalize().timestamp())
+    days = per_day(data, midnight)
+    if days.empty or HEAT not in days or LOG_KWH not in days:
+        return None
+    today = days.iloc[[-1]].dropna(subset=[HEAT, LOG_KWH])
+    if today.empty:
+        return None
+    return cop(float(today[HEAT].iloc[0]), float(electricity(today).iloc[0]))
 
 
 def electricity(days: pd.DataFrame, dhw: bool = False) -> pd.Series:
