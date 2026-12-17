@@ -151,7 +151,7 @@ def test_valve_position_decides_the_branch():
     ET.fromstring(svg)
     assert _flows(svg, BOILER_PIPE) and not _flows(svg, HEAT_PIPE)
     assert "#ffc9c9" not in svg[svg.index('<rect x="800" y="85"') :]
-    assert "QN10 3-wegklep" in svg
+    assert ">QN10<" in svg and ">3-wegklep<" in svg
     # QN10 at rest while the priority says hot water: the water goes to the heating.
     svg = schematic_svg(Fake({"compressor_hz": 40, "priority": PRIO_HW, "dhw_valve": 0, "charge_pump_speed": 60}))
     assert _flows(svg, HEAT_PIPE) and not _flows(svg, BOILER_PIPE)
