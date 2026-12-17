@@ -170,24 +170,68 @@ def compare(data: c.Data, changes: pd.DataFrame) -> None:
 
 
 def logbook(data: c.Data, since: int) -> None:
-    with st.form("note", clear_on_submit=True):
+    # The fields get a fixed key and their default once, through session state: a default of "now" passed as
+    # ``value`` changes every minute, which makes Streamlit see a new widget and throw away the time you set.
+    if "note_day" not in st.session_state:
+        now = _now()
+        st.session_state["note_day"] = now.date()
+        st.session_state["note_time"] = now.time().replace(second=0, microsecond=0)
+    with st.form("note"):
         cols = st.columns([1, 1, 4])
-        now = pd.Timestamp(time.time(), unit="s", tz="UTC").tz_convert(c.tz())
-        day = cols[0].date_input("Datum", value=now.date(), format="DD-MM-YYYY")
-        moment = cols[1].time_input("Tijd", value=now.time().replace(second=0, microsecond=0))
-        text = cols[2].text_input("Notitie", placeholder="bijv. filter schoongemaakt, radiatorkraan zolder open")
+        day = cols[0].date_input("Datum", key="note_day", format="DD-MM-YYYY")
+        moment = cols[1].time_input("Tijd", key="note_time", step=60)
+        text = cols[2].text_input(
+            "Notitie", key="note_text", placeholder="bijv. filter schoongemaakt, radiatorkraan zolder open"
+        )
         if st.form_submit_button("Toevoegen") and text.strip():
-            when = pd.Timestamp(dt.datetime.combine(day, moment)).tz_localize(c.tz())
-            data.store.add_note(int(when.timestamp()), text)
+            data.store.add_note(_ts(day, moment), text)
+            for key in ("note_day", "note_time", "note_text"):
+                del st.session_state[key]
             st.rerun()
     notes = data.notes(since)
     if notes.empty:
         st.caption("Nog geen notities in deze periode.")
         return
+    editing = st.session_state.get("note_editing")
     for note_id, when, text in notes.iloc[::-1].itertuples(index=False):
-        cols = st.columns([1, 5, 1])
+        note_id = int(note_id)
+        if note_id == editing:
+            edit_note(data, note_id, when, text)
+            continue
+        cols = st.columns([1, 5, 1, 1])
         cols[0].write(f"{when:%d-%m-%Y %H:%M}")
         cols[1].write(text)
-        if cols[2].button("Verwijderen", key=f"note_del_{note_id}", type="tertiary"):
-            data.store.delete_note(int(note_id))
+        if cols[2].button("Bewerken", key=f"note_edit_{note_id}", type="tertiary"):
+            st.session_state["note_editing"] = note_id
             st.rerun()
+        if cols[3].button("Verwijderen", key=f"note_del_{note_id}", type="tertiary"):
+            data.store.delete_note(note_id)
+            st.rerun()
+
+
+def edit_note(data: c.Data, note_id: int, when: pd.Timestamp, text: str) -> None:
+    with st.form(f"note_form_{note_id}"):
+        cols = st.columns([1, 1, 4])
+        day = cols[0].date_input("Datum", value=when.date(), format="DD-MM-YYYY", key=f"note_day_{note_id}")
+        moment = cols[1].time_input(
+            "Tijd", value=when.time().replace(second=0, microsecond=0), step=60, key=f"note_time_{note_id}"
+        )
+        new_text = cols[2].text_input("Notitie", value=text, key=f"note_text_{note_id}")
+        buttons = st.columns([1, 1, 6])
+        save = buttons[0].form_submit_button("Opslaan", type="primary")
+        cancel = buttons[1].form_submit_button("Annuleren")
+    if save and new_text.strip():
+        data.store.update_note(note_id, _ts(day, moment), new_text)
+    if save or cancel:
+        st.session_state.pop("note_editing", None)
+        for key in (f"note_day_{note_id}", f"note_time_{note_id}", f"note_text_{note_id}"):
+            st.session_state.pop(key, None)
+        st.rerun()
+
+
+def _now() -> pd.Timestamp:
+    return pd.Timestamp(time.time(), unit="s", tz="UTC").tz_convert(c.tz())
+
+
+def _ts(day: dt.date, moment: dt.time) -> int:
+    return int(pd.Timestamp(dt.datetime.combine(day, moment)).tz_localize(c.tz()).timestamp())
