@@ -160,6 +160,8 @@ def test_flow_page_shows_delta_t(filled, monkeypatch):
     metrics = {m.label: m.value for m in at.metric}
     assert metrics["ΔT nu"].endswith(" K")
     assert "Mediaan ΔT verwarming" in metrics or "Mediaan ΔT warm water" in metrics
+    # The simulated split has the condenser sensors: the ΔT is taken over the heat pump, not the heating.
+    assert any("ΔT over de warmtepomp zelf" in cap.value for cap in at.caption)
 
 
 def test_hot_water_page_lists_charges(filled, monkeypatch):
