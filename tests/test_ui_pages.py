@@ -187,7 +187,7 @@ def test_energy_splits_heating_and_hot_water(filled, monkeypatch):
 
 def test_settings_page_offers_seen_room_sensors(filled, monkeypatch):
     at = run_view("settings", filled, monkeypatch)
-    assert "Kamersensoren (MQTT)" in [h.value for h in at.subheader]
+    assert [t.label for t in at.tabs] == ["Warmtepomp", "Kamersensoren", "kWh-meter", "Installatie"]
     # The simulator's rooms are listed (saving is not clicked here: it would write into profiles/user).
     assert any(b.label == "Kamersensoren opslaan" for b in at.button)
 
