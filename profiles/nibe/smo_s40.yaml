@@ -455,6 +455,23 @@ registers:
     note: Meaning of 0/1 assumed; check against the actual contact.
 
   # --- Electricity ----------------------------------------------------------
+  - id: energy_log_power
+    name: Huidig stroomverbruik (energielog)
+    address: 2305
+    function: input
+    type: u32
+    factor: 0.1
+    unit: W
+    group: energy
+    role: electric_power
+    note: >-
+      The pump's own estimate, not a meter reading. The export gives it in kW with
+      division factor 100 (28 = 0.28 kW); read here in W (28 / 0.1 = 280 W), the
+      unit HeatZIE uses for power. On an SMO S40 + S2060-6 it reads about 0.28 kW
+      with the compressor at its minimum, where 2176 reads 0 W.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
   - id: current_power
     name: Actueel vermogen
     address: 2176
@@ -462,23 +479,11 @@ registers:
     type: u32
     unit: W
     group: energy
-    role: electric_power
-    note: Unclear which consumers this covers; compare with an external meter.
+    note: >-
+      Reads 0 W on an SMO S40 + S2060-6 while the compressor runs; probably the
+      power of an energy meter when one is installed. Not used as electric_power.
     verified: true
     source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
-
-  - id: energy_log_power
-    name: Huidig stroomverbruik (energielog)
-    address: 2305
-    function: input
-    type: u32
-    factor: 100
-    unit: kW
-    group: energy
-    note: The pump's own estimate, not a meter reading.
-    verified: true
-    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
-
 
   - id: current_be1
     name: Stroom (BE1)

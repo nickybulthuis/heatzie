@@ -66,11 +66,15 @@ def test_verified_shipped_registers_match_the_register_export():
     for reg in verified:
         row = rows.get((reg.function, reg.address))
         assert row is not None, f"{reg.id}: {reg.function.value} {reg.address} not in the export"
-        assert (row.size, row.factor) == (reg.type.value, reg.factor), (
-            f"{reg.id}: export has {row.size} /{row.factor:g}"
-        )
+        assert row.size == reg.type.value, f"{reg.id}: export has {row.size}"
+        # The same value per raw unit: a register may be read in W where the export says kW (factor 1000x smaller).
+        prefix = {"kW": 1000, "kWh": 1000}
+        export_scale = prefix.get(row.unit, 1) / row.factor
+        profile_scale = prefix.get(reg.unit, 1) / reg.factor
+        assert export_scale == pytest.approx(profile_scale), f"{reg.id}: export has {row.unit} /{row.factor:g}"
         if row.unit:
-            assert row.unit == reg.unit, f"{reg.id}: export unit {row.unit!r}, profile {reg.unit!r}"
+            same = row.unit.removeprefix("k") == reg.unit.removeprefix("k")
+            assert same, f"{reg.id}: export unit {row.unit!r}, profile {reg.unit!r}"
 
 
 def test_unverified_shipped_registers_say_why():

@@ -177,6 +177,9 @@ registers:
     unit: "%"
     group: outdoor_unit
     role: charge_pump_speed
+    note: >-
+      Percent of the control range. 1 % is the minimum: seen with the compressor
+      at 25 Hz and a normal ΔT of about 4 K, so the pump runs and moves water.
     verified: true
     source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 

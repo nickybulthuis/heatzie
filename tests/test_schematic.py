@@ -111,3 +111,9 @@ def test_charge_pump_is_drawn_instead_of_the_controllers_pump():
     legend = legend_html(data)
     assert "EB101-GP12" in legend and "EB100" not in legend
     assert pump_role(Fake({"pump_speed": 50})) == "pump_speed"
+
+
+def test_no_defrost_countdown_without_a_value():
+    svg = schematic_svg(Fake({"compressor_hz": 25, "time_to_defrost": None}))
+    assert "volgende ontdooiing" not in svg
+    assert "volgende ontdooiing over 42" in schematic_svg(Fake({"compressor_hz": 25, "time_to_defrost": 42}))
