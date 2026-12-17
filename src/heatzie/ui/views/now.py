@@ -159,6 +159,12 @@ def status_line(data: c.Data) -> str:
     sg = data.value("sg_ready_state")
     if sg is not None:
         parts.append(f"SG Ready: {data.text('sg_ready_state')}")
+    if data.value("external_blocking"):
+        parts.append("extern geblokkeerd")
+    if data.value("aux_blocked") or data.value("aux_step_blocking"):
+        parts.append("bijverwarming geblokkeerd")
+    if data.value("dhw_more"):
+        parts.append("meer warm water")
     return " · ".join(parts) or "Status onbekend"
 
 
