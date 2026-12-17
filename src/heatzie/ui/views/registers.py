@@ -50,6 +50,8 @@ def always_zero(store, registers, now: float) -> set[str]:
         if value is not None:
             seen.setdefault(rid, []).append(value)
     return {rid for rid, values in seen.items() if len(values) >= ZERO_MIN_SAMPLES and not any(values)}
+
+
 ROLE_HELP = {
     "Rol": "De naam van de rol zoals pagina's erom vragen.",
     "Omschrijving": "Wat de rol betekent.",
