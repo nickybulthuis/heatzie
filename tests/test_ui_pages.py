@@ -386,3 +386,34 @@ def test_run_lengths_split_long_runs_and_sum_hours():
     assert heat.loc["> 1 dag", "hours"] == 25
     assert heat["runs"].sum() == 4 and "onbekend" not in set(bins["purpose"])
     assert bins[bins["purpose"] == "warm water"].set_index("class").loc["5–10", "runs"] == 1
+
+
+class _Values:
+    def __init__(self, **values):
+        self.values = values
+
+    def value(self, role):
+        return self.values.get(role)
+
+
+def test_own_curve_only_when_it_is_the_curve_in_use():
+    from heatzie.ui.views.heating_curve import auto_mode_text, own_curve
+
+    points = {f"own_curve_p{n}": v for n, v in zip(range(1, 8), (45, 40, 35, 32, 26, 15, 15), strict=True)}
+    own = own_curve(_Values(heating_curve=0, **points))
+    assert own is not None and own[-30] == 45 and own[0] == 32 and own[30] == 15
+    assert own_curve(_Values(heating_curve=4, **points)) is None  # a NIBE curve is in use, not the own one
+    assert auto_mode_text(_Values(auto_heating_start=17.0, auto_aux_stop=5.0)) == (
+        "Automodus: de pomp verwarmt pas onder 17 °C buiten en de bijverwarming mag alleen onder 5 °C bijspringen."
+    )
+    assert auto_mode_text(_Values()) is None
+
+
+def test_heating_curve_page_shows_auto_mode_limits(filled, monkeypatch):
+    import json
+
+    at = run_view("heating_curve", filled, monkeypatch)
+    assert not at.exception
+    assert any(cap.value.startswith("Automodus:") for cap in at.caption)
+    spec = json.loads(at.get("plotly_chart")[0].proto.spec)
+    assert any("verwarmen onder 17" in (a.get("text") or "") for a in spec["layout"].get("annotations", []))
