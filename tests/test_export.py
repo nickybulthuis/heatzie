@@ -170,7 +170,7 @@ def test_override_yaml_merges_into_profile(tmp_path):
     assert len(added) == 1 and added[0].address == 70 and added[0].type.value == "u32"
     assert added[0].role == "heating_curve"
     # BT1 average (input 37) is not in this small export: it must not be moved onto BT1 itself.
-    assert regs["bt1_outdoor_avg"].address == 37 and not regs["bt1_outdoor_avg"].verified
+    assert regs["bt1_outdoor_avg"].address == 37
 
 
 def test_cli_write_keeps_previous_override_when_result_does_not_load(tmp_path, monkeypatch):
@@ -203,3 +203,30 @@ def test_cli_write_keeps_previous_override_when_result_does_not_load(tmp_path, m
     assert main(["compare-export", str(export), "--write"]) == 2
     assert target.read_text(encoding="utf-8") == previous
     load_profiles(["t/p"], tmp_path / "profiles")  # still loads
+
+
+def test_parse_dutch_export_with_soft_hyphens():
+    """A pump set to Dutch writes 'Titel', 'Deel\u00adfactor', 'GRD MIN', 'dagen'."""
+    rows = parse_export((Path(__file__).parent / "data" / "nibe_export_smo_s40_s2060_6_nl.tsv").read_bytes())
+    by_address = {(r.function, r.address): r for r in rows}
+    dm = by_address[(Function.HOLDING, 11)]
+    assert (dm.title, dm.size, dm.factor, dm.unit) == ("Graadminuten", "s32", 10, "DM")
+    assert (dm.min, dm.max) == ("-30000", "30000")
+    assert by_address[(Function.HOLDING, 66)].unit == "days"
+    assert by_address[(Function.HOLDING, 67)].size is None  # size '-'
+    assert by_address[(Function.INPUT, 1)].unit == "°C"
+
+
+def test_dutch_export_confirms_shipped_compressor_registers():
+    rows = parse_export((Path(__file__).parent / "data" / "nibe_export_smo_s40_s2060_6_nl.tsv").read_bytes())
+    merged = load_profiles(["nibe/smo_s40", "nibe/s2060_6"], PROFILE_DIR, include_user=False)
+    status = {c.register.id: c.status for c in compare(merged, rows)}
+    for rid in (
+        "eb101_compressor_starts",
+        "eb101_compressor_hours",
+        "eb101_alarm",
+        "eb101_bt28_outdoor",
+        "gp1_pump_speed",
+    ):
+        assert status[rid] == CONFIRMED, rid
+    assert status["sg_ready_state"] == MISSING

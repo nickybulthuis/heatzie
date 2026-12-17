@@ -5,6 +5,9 @@ text file with the header::
 
     Title  Register type  Register  Division factor  Unit  Size of variable  Min value  Max value  Default value
 
+or, on a pump set to Dutch, ``Titel  Type register  Register  Deelfactor  Eenheid  Grootte van variabele ...``
+(sometimes with soft hyphens inside the words).
+
 where Register type is MODBUS_INPUT_REGISTER / MODBUS_HOLDING_REGISTER and
 Register is the wire address. NIBE ModbusManager (F-series) writes a similar
 list separated by ';' after a few preamble lines; both are accepted. This
@@ -23,7 +26,15 @@ from typing import Any
 
 import yaml
 
-from heatzie.profiles.model import Function, MergedProfile, ProfileError, Register, RegType, load_profiles
+from heatzie.profiles.model import (
+    ALLOWED_UNITS,
+    Function,
+    MergedProfile,
+    ProfileError,
+    Register,
+    RegType,
+    load_profiles,
+)
 
 _FUNCTIONS = {
     "MODBUS_INPUT_REGISTER": Function.INPUT,
@@ -42,7 +53,19 @@ _HEADER_ALIASES = {
     "min value": "min",
     "max value": "max",
     "default value": "default",
+    # Dutch export
+    "titel": "title",
+    "type register": "type",
+    "deelfactor": "factor",
+    "eenheid": "unit",
+    "grootte van variabele": "size",
+    "min. waarde": "min",
+    "max. waarde": "max",
+    "standaardwaarde": "default",
 }
+# Units in the export that HeatZIE spells differently; anything else unknown becomes "".
+_UNIT_ALIASES = {"grd min": "DM", "gm": "DM", "dagen": "days", "dag": "days", "rpm": "rpm"}
+_SOFT_HYPHEN = "\u00ad"
 _CODE_RE = re.compile(r"\b(?:[A-Z]{2}\d{2,3}-)?(?:BT|BE|BF|BP|GP|QN|EB|EP|AZ|AA)\d{1,3}\b")
 
 
@@ -100,13 +123,18 @@ def _decode(data: bytes) -> str:
 
 def parse_export(data: bytes | str) -> list[ExportRow]:
     text = _decode(data) if isinstance(data, bytes) else data
-    text = text.replace("Â°", "°")  # double-encoded degree sign
+    text = text.replace("Â°", "°").replace(_SOFT_HYPHEN, "")  # double-encoded degree sign, soft hyphens
     lines = text.splitlines()
     header_at = next(
-        (i for i, line in enumerate(lines[:20]) if "title" in line.lower() and "register" in line.lower()), None
+        (
+            i
+            for i, line in enumerate(lines[:20])
+            if ("title" in line.lower() or "titel" in line.lower()) and "register" in line.lower()
+        ),
+        None,
     )
     if header_at is None:
-        raise ExportError("no header with 'Title' and 'Register' found; is this a NIBE register export?")
+        raise ExportError("no header with 'Title' (or 'Titel') and 'Register' found; is this a NIBE register export?")
     header_line = lines[header_at]
     delimiter = "\t" if "\t" in header_line else (";" if ";" in header_line else ",")
     reader = csv.reader(io.StringIO("\n".join(lines[header_at:])), delimiter=delimiter)
@@ -136,7 +164,7 @@ def parse_export(data: bytes | str) -> list[ExportRow]:
                 function=function,
                 address=address,
                 factor=factor,
-                unit=cells.get("unit", ""),
+                unit=_unit(cells.get("unit", "")),
                 size=size if size in {t.value for t in RegType} else None,
                 min=_clean(cells.get("min", "")),
                 max=_clean(cells.get("max", "")),
@@ -146,6 +174,11 @@ def parse_export(data: bytes | str) -> list[ExportRow]:
     if not rows:
         raise ExportError("the file contains no input or holding registers")
     return rows
+
+
+def _unit(value: str) -> str:
+    unit = _UNIT_ALIASES.get(value.lower(), value)
+    return unit if unit in ALLOWED_UNITS else ""
 
 
 def _clean(value: str) -> str:
