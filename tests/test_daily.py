@@ -123,3 +123,44 @@ def test_collector_survives_weeks_without_samples(tmp_path):
     later = ts("2027-01-16 12:00").timestamp()
     collector.record_daily(later)
     assert store.meta()["daily_until"] == "2027-01-16"
+
+
+def test_hourly_log_adds_up_the_hours_of_each_day():
+    from heatzie import analysis as a
+
+    # Samples every 5 minutes on 2 December; each shows the energy of the hour before it (1.5 kWh).
+    idx = pd.date_range(ts("2026-12-02 00:00"), ts("2026-12-02 23:55"), freq="300s")
+    per_day = a.hourly_log_per_day(pd.Series(1.5, index=idx))
+    # The samples between 00:00 and 01:00 belong to 23:00-24:00 on the day before.
+    assert per_day[ts("2026-12-01")] == pytest.approx(1.5)
+    assert per_day[ts("2026-12-02")] == pytest.approx(23 * 1.5)
+
+
+def test_hourly_log_counts_the_extra_hour_when_the_clocks_go_back():
+    from heatzie import analysis as a
+
+    idx = pd.date_range(ts("2026-10-25 01:00"), ts("2026-10-26 00:55"), freq="300s")
+    per_day = a.hourly_log_per_day(pd.Series(1.0, index=idx))
+    assert per_day[ts("2026-10-25")] == pytest.approx(25.0)
+
+
+def test_summarize_adds_the_energy_log():
+    idx = pd.date_range(ts("2026-12-01 00:00"), ts("2026-12-02 00:55"), freq="300s")
+    df = pd.DataFrame(
+        {
+            "heat_produced_heating": 2.0,
+            "heat_produced_dhw": 1.0,
+            "energy_used_heating": 0.5,
+            "energy_used_dhw": 0.4,
+            "aux_energy_heating": 0.0,
+            "outdoor_temp": 3.0,
+        },
+        index=idx,
+    )
+    out = daily.summarize(df, {}, ts("2026-12-01"), ts("2026-12-02"), 600)
+    day = out.loc[ts("2026-12-01")]
+    assert day["log_heat_kwh"] == pytest.approx(24 * 3.0)
+    assert day["log_heat_kwh_dhw"] == pytest.approx(24 * 1.0)
+    assert day["log_kwh"] == pytest.approx(24 * 0.9)
+    assert day["log_kwh_dhw"] == pytest.approx(24 * 0.4)
+    assert day["log_aux_kwh"] == pytest.approx(0.0)

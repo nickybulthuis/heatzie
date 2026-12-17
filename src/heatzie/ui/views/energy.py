@@ -3,7 +3,9 @@
 Electricity comes from the external kWh meter (HomeWizard) when there is one,
 else from the pump's own power register, labelled as such. With a tariff set,
 the page also shows what it cost.
-HeatZIE is not a COP tool: without a heat source there is no COP here.
+HeatZIE is not a COP tool and measures no heat. When the pump keeps an energy log (heat produced and electricity
+used per hour, both its own estimates), the page shows the ratio as an estimated COP, always labelled as such;
+without a heat source there is no COP here.
 """
 
 from __future__ import annotations
@@ -21,6 +23,10 @@ from heatzie.ui.glossary import HELP, intro
 
 KWH_DHW, KWH_HEAT = "kWh warm water", "kWh verwarming"
 HOURS_DHW, HOURS_HEAT = "Compressor warm water (uur)", "Compressor verwarming (uur)"
+HEAT, HEAT_DHW = "Warmte (schatting pomp)", "Warmte warm water (schatting pomp)"
+LOG_KWH, LOG_KWH_DHW = "Elektra (energielog)", "Elektra warm water (energielog)"
+LOG_AUX, LOG_AUX_DHW = "Bijverwarming (energielog)", "Bijverwarming warm water (energielog)"
+MIN_COP_KWH = 0.5  # a day with less electricity than this gets no COP of its own: too little to divide by
 
 
 def render() -> None:
@@ -32,7 +38,10 @@ def render() -> None:
         "de beste maat voor het verbruik.\n"
         "- **Energiesignatuur**: kWh per dag tegen de gemiddelde buitentemperatuur. Hoe kouder, hoe meer stroom; de "
         "lijn laat zien hoeveel per graad.\n"
-        "- " + HELP["aux_heater"] + "\n- " + HELP["cop"],
+        "- "
+        + HELP["aux_heater"]
+        + "\n- **Geschatte COP** (als de pomp een energielog bijhoudt): "
+        + HELP["estimated_cop"],
     )
     _, since, _, _ = c.period_picker("energy_period", ["7 dagen", "30 dagen", "1 jaar", "alles"], "30 dagen")
     data = c.Data.load()
@@ -132,6 +141,8 @@ def render() -> None:
             "Geen elektrameting beschikbaar. Hieronder staat de looptijd van compressor en bijverwarming; "
             "kWh per dag verschijnt zodra er een kWh-meter of een vermogensregister is."
         )
+
+    _estimated_cop(daily, complete, labels, opacity, marks, on_day)
 
     split = HOURS_HEAT in daily
     compressor_cols = [HOURS_HEAT, HOURS_DHW] if split else ["Compressor (uur)"]
@@ -243,8 +254,112 @@ COLUMNS = {
     "aux_h": "ELK (uur)",
     "starts": "Starts",
     "outdoor_mean": "Buiten (°C)",
+    "log_heat_kwh": HEAT,
+    "log_heat_kwh_dhw": HEAT_DHW,
+    "log_kwh": LOG_KWH,
+    "log_kwh_dhw": LOG_KWH_DHW,
+    "log_aux_kwh": LOG_AUX,
+    "log_aux_kwh_dhw": LOG_AUX_DHW,
     "coverage": "Dekking",
 }
+
+
+def cop(heat: pd.Series | float, used: pd.Series | float):
+    """Heat produced per kWh of electricity, both from the pump's energy log; empty when too little was used."""
+    if isinstance(used, pd.Series):
+        return (heat / used).where(used >= MIN_COP_KWH)
+    return heat / used if used >= MIN_COP_KWH else None
+
+
+def electricity(days: pd.DataFrame, dhw: bool = False) -> pd.Series:
+    """Electricity in the energy log: compressor plus additional heat (logged separately by the pump).
+
+    ``dhw`` gives the part for hot water only."""
+    kwh, aux = (LOG_KWH_DHW, LOG_AUX_DHW) if dhw else (LOG_KWH, LOG_AUX)
+    return days[kwh] + (days[aux].fillna(0) if aux in days else 0)
+
+
+def _estimated_cop(daily, complete, labels, opacity, marks, on_day) -> None:
+    """Heat produced against electricity used, per day, from the pump's own energy log. Always an estimate."""
+    if HEAT not in daily or LOG_KWH not in daily or daily[HEAT].isna().all():
+        return
+    st.subheader("Geschatte COP")
+    used = electricity(daily)
+    per_day = cop(daily[HEAT], used)
+    col = st.columns(4)
+    if len(complete) and HEAT in complete:
+        done = complete.dropna(subset=[HEAT, LOG_KWH])
+        total = cop(done[HEAT].sum(), electricity(done).sum())
+        col[0].metric("Geschatte COP, periode", c.nl(total, 1) if total else "–", help=HELP["estimated_cop"])
+        if HEAT_DHW in done and LOG_KWH_DHW in done:
+            all_kwh, dhw_kwh = electricity(done).sum(), electricity(done, dhw=True).sum()
+            heat = cop(done[HEAT].sum() - done[HEAT_DHW].sum(), all_kwh - dhw_kwh)
+            dhw = cop(done[HEAT_DHW].sum(), dhw_kwh)
+            col[1].metric("Verwarming", c.nl(heat, 1) if heat else "–")
+            col[2].metric("Warm water", c.nl(dhw, 1) if dhw else "–")
+        col[3].metric("Warmte, periode", f"{c.nl(done[HEAT].sum(), 0)} kWh")
+
+    fig = go.Figure()
+    fig.add_trace(
+        go.Bar(
+            x=labels, y=daily[HEAT], name="warmte (schatting)", marker_color=c.COLORS["supply"], marker_opacity=opacity
+        )
+    )
+    fig.add_trace(go.Bar(x=labels, y=used, name="elektra", marker_color=c.COLORS["power"], marker_opacity=opacity))
+    fig.add_trace(
+        go.Scatter(
+            x=labels,
+            y=per_day,
+            name="geschatte COP",
+            yaxis="y2",
+            mode="lines+markers",
+            line=dict(color="#495057"),
+            hovertemplate="%{y:.1f}<extra>geschatte COP</extra>",
+        )
+    )
+    fig.update_yaxes(title_text="kWh")
+    c.mark(fig, marks, on_day)
+    c.show(
+        c.layout(
+            fig,
+            height=320,
+            title="Warmte en elektra per dag volgens de pomp",
+            barmode="group",
+            yaxis2=dict(
+                overlaying="y", side="right", showgrid=False, title="COP (schatting)", rangemode="tozero", dtick=1
+            ),
+        )
+    )
+    st.caption(
+        "Een schatting, geen meting: zowel de warmte als de elektra komen uit het energielog dat de pomp zelf "
+        "bijhoudt, er zit geen warmtemeter in de installatie. Elektra is compressor plus bijverwarming; de pomp "
+        "documenteert niet precies wat ze meetelt. Gebruik het om dagen en instellingen met elkaar te vergelijken, "
+        f"niet als absoluut rendement. Dagen met minder dan {c.nl(MIN_COP_KWH, 1)} kWh krijgen geen eigen COP."
+    )
+
+    days = complete.dropna(subset=[HEAT, LOG_KWH]) if HEAT in complete else complete.iloc[0:0]
+    if "Buiten (°C)" in days and len(days) >= 3:
+        days = days.assign(cop=cop(days[HEAT], electricity(days))).dropna(subset=["cop", "Buiten (°C)"])
+        if len(days) >= 3:
+            fig = go.Figure(
+                go.Scatter(
+                    x=days["Buiten (°C)"],
+                    y=days["cop"],
+                    mode="markers",
+                    text=days.index.strftime("%d-%m"),
+                    marker=dict(color=c.COLORS["supply"], size=9),
+                    hovertemplate="%{text}: %{x:.1f} °C, COP %{y:.1f}<extra></extra>",
+                )
+            )
+            fig.update_xaxes(title_text="gemiddelde buitentemperatuur (°C)")
+            fig.update_yaxes(title_text="geschatte COP", rangemode="tozero")
+            c.show(
+                c.layout(fig, height=320, title="Geschatte COP per dag tegen buitentemperatuur", hovermode="closest")
+            )
+            st.caption(
+                "Kouder buiten betekent meer verschil tussen buitenlucht en aanvoer, dus een lagere COP. Een dag ver "
+                "onder de andere bij dezelfde temperatuur: kijk naar bijverwarming, ontdooien of veel warm water."
+            )
 
 
 @st.cache_data(ttl=300, show_spinner="Gegevens per dag berekenen…")

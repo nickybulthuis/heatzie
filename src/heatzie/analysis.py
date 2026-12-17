@@ -44,6 +44,24 @@ def counter_per_day(counter: pd.Series) -> pd.Series:
     return steps.groupby(counter.index.normalize()).sum()
 
 
+def hourly_log_per_day(last_hour: pd.Series) -> pd.Series:
+    """Daily sum of a register that holds the energy of the last hour (the pump's energy log).
+
+    Every sample during an hour shows the hour before it, so take the median per clock hour, count it for the
+    hour before and add those up per local day. Hours without a sample count as nothing; the coverage of the
+    day says how complete it is. Grouped in UTC, so the extra hour when the clocks go back is not merged."""
+    last_hour = last_hour.dropna()
+    if last_hour.empty:
+        return pd.Series(dtype=float)
+    tz = last_hour.index.tz
+    utc = last_hour.tz_convert("UTC") if tz is not None else last_hour
+    per_hour = utc.groupby(utc.index.floor("h")).median()
+    per_hour.index = per_hour.index - pd.Timedelta(hours=1)
+    if tz is not None:
+        per_hour.index = per_hour.index.tz_convert(tz)
+    return per_hour.groupby(per_hour.index.normalize()).sum()
+
+
 def daily_mean(series: pd.Series) -> pd.Series:
     series = series.dropna()
     return series.groupby(series.index.normalize()).mean()

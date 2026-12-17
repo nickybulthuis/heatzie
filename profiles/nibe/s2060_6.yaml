@@ -5,15 +5,16 @@
 # another unit (EB102, ...) the addresses differ.
 #
 # Source: SMO S40 register list in the open source yozik04/nibe project
-# (nibe/data/smos40.csv). Not verified against a real installation; some were
-# derived from that list's numbering, see the notes. Check against your own
-# USB register export.
+# (nibe/data/smos40.csv), checked against the register export (Dutch) of a real
+# SMO S40 with an S2060-6 as EB101 in December 2026. Registers found there are
+# verified: true; the rest keeps verified: false with a note. Check against
+# your own USB register export.
 profile:
   id: nibe/s2060_6
   name: NIBE S2060-6 (EB101 via SMO S40)
   vendor: NIBE
   driver: modbus_tcp
-  source: yozik04/nibe smos40.csv (derived from NIBE register export)
+  source: yozik04/nibe smos40.csv, checked against a NIBE register export (SMO S40 + S2060-6, 2026-12)
 
 registers:
   - id: eb101_compressor_hz
@@ -25,7 +26,9 @@ registers:
     unit: Hz
     group: compressor
     role: compressor_hz
-    note: Derived from the source list numbering; most uncertain register here.
+    note: Titled "Huidige compressorfrequentie (EB101)" in the export.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: eb101_compressor_hz_requested
     name: Gevraagde compressorfrequentie (warmtepomp 1)
@@ -35,42 +38,52 @@ registers:
     unit: Hz
     group: compressor
     role: compressor_hz_requested
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: eb101_compressor_starts
-    name: Compressorstarts (EB101)
+    name: Compressorstarts (EB101-EP14)
     address: 1489
     function: input
     type: u32
     unit: ""
     group: compressor
     role: compressor_starts
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: eb101_compressor_hours
-    name: Bedrijfsuren compressor (EB101)
+    name: Bedrijfsuren compressor (EB101-EP14)
     address: 1491
     function: input
     type: u32
     unit: h
     group: compressor
     role: compressor_hours
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: eb101_compressor_hours_hw
-    name: Bedrijfsuren compressor warm water (EB101)
+    name: Bedrijfsuren compressor warm water (EB101-EP14)
     address: 1493
     function: input
     type: u32
     unit: h
     group: compressor
     role: compressor_hours_dhw
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: eb101_alarm
-    name: Alarmnummer buitendeel (EB101)
-    address: 400
+    name: Alarmnummer buitendeel (EB101-EP14)
+    address: 1495
     function: input
-    type: u8
+    type: u16
     unit: ""
     group: status
     role: alarm_outdoor_unit
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: eb101_bt28_outdoor
     name: Buitentemperatuur buitendeel (EB101-BT28)
@@ -81,6 +94,8 @@ registers:
     unit: "°C"
     group: outdoor_unit
     role: outdoor_unit_outdoor_temp
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: eb101_bt3_return
     name: Retour buitendeel (EB101-BT3)
@@ -91,6 +106,8 @@ registers:
     unit: "°C"
     group: outdoor_unit
     role: outdoor_unit_return_temp
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: eb101_bt12_condenser
     name: Condensor aanvoer (EB101-BT12)
@@ -101,6 +118,8 @@ registers:
     unit: "°C"
     group: outdoor_unit
     role: condenser_temp
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: eb101_bt14_discharge
     name: Persgas (EB101-BT14)
@@ -111,6 +130,8 @@ registers:
     unit: "°C"
     group: outdoor_unit
     role: discharge_temp
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: eb101_bt15_liquid
     name: Vloeistofleiding (EB101-BT15)
@@ -121,6 +142,8 @@ registers:
     unit: "°C"
     group: outdoor_unit
     role: liquid_line_temp
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: eb101_bt17_suction
     name: Zuiggas (EB101-BT17)
@@ -131,6 +154,8 @@ registers:
     unit: "°C"
     group: outdoor_unit
     role: suction_gas_temp
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: eb101_bt16_evaporator
     name: Verdamper (EB101-BT16)
@@ -141,7 +166,31 @@ registers:
     unit: "°C"
     group: outdoor_unit
     role: evaporator_temp
-    note: Derived from the source list numbering.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: eb101_gp12_pump_speed
+    name: Snelheid laadpomp (EB101-GP12)
+    address: 1636
+    function: input
+    type: u8
+    unit: "%"
+    group: outdoor_unit
+    role: charge_pump_speed
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: eb101_compressor_current
+    name: Stroom compressor (EB101-EP14)
+    address: 1903
+    function: input
+    type: s16
+    factor: 10
+    unit: A
+    group: compressor
+    role: compressor_current
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   # --- Defrosting -------------------------------------------------------------
   - id: eb101_defrosting
@@ -154,6 +203,8 @@ registers:
     role: defrosting
     enum: {0: Nee, 1: Ja}
     note: Every change is logged, so each 0 -> 1 is one defrost with start and end time.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: eb101_time_to_defrost
     name: Tijd tot ontdooien (EB101)
@@ -163,6 +214,7 @@ registers:
     unit: min
     group: defrost
     role: time_to_defrost
+    note: Not in the register export of an SMO S40 + S2060-6 (2026-12); may not answer on that firmware.
 
   - id: eb101_defrost_index
     name: Ontdooi-index (EB101)
@@ -171,4 +223,6 @@ registers:
     type: u16
     unit: ""
     group: defrost
-    note: Internal NIBE value; meaning not documented. Shown on the register page only.
+    note: >-
+      Internal NIBE value; meaning not documented. Shown on the register page only.
+      Not in the register export of an SMO S40 + S2060-6 (2026-12).

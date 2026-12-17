@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Energie shows an estimated COP from the pump's own energy log (heat produced
+  and electricity used per hour, both estimated by the pump): per day, for the
+  period, for heating and hot water apart, and against the outdoor temperature.
+  Always labelled as an estimate; the day summaries keep the logged kWh.
+- The schematic and Aanvoer en retour show the charge pump (GP12) of the
+  outdoor unit when the profile has one, and the schematic shows the
+  compressor current under its frequency.
+- The NIBE profiles are checked against the register export of a real SMO S40
+  with an S2060-6: registers found there are `verified: true`. The outdoor unit
+  alarm moved to input 1495; added the pump's own energy log (kWh per hour,
+  totals), auxiliary heater hours for heating and hot water, the charge pump
+  (GP12) and the compressor current. SG Ready state (1911-1913), current
+  sensors BE1-BE3 and a few defrost and degree minute registers are not in
+  that export; their notes say so.
+- `compare-export` and the import page read an export written by a pump set to
+  Dutch (`Titel`, `Deelfactor`, `GRD MIN`, soft hyphens).
 - Every room can say how it is heated (underfloor, radiator, convector with
   or without fans) on the Instellingen page; Huis draws it, and the convector fans turn
   while the pump heats the house.

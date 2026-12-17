@@ -11,7 +11,7 @@ build/
 dist/
 
 # Local data and secrets
-data/
+/data/
 .env
 
 # IDE

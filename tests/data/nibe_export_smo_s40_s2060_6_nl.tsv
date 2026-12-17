@@ -1,0 +1,64 @@
+Titel	Type register	Register	Deel­factor	Eenheid	Grootte van varia­bele	Min. waarde	Max. waarde	Stan­daard­waarde	
+Huidige buitentemperatuur (BT1)	MODBUS_INPUT_REGISTER	1	10	°C	s16	0	0	0
+WW top (BT7)	MODBUS_INPUT_REGISTER	8	10	°C	s16	0	0	0
+Productie warmwater (BT6)	MODBUS_INPUT_REGISTER	9	10	°C	s16	0	0	0
+Gemiddelde temperatuur (BT1)	MODBUS_INPUT_REGISTER	37	10	°C	s16	0	0	0
+Externe aanvoerleiding (BT25)	MODBUS_INPUT_REGISTER	39	10	°C	s16	0	0	0
+Bijverwarming (BT63)	MODBUS_INPUT_REGISTER	72	10	°C	s16	0	0	0
+Retourleiding (BT71)	MODBUS_INPUT_REGISTER	88	10	°C	s16	0	0	0
+Gewenste compressorfrequentie warmtepomp 1	MODBUS_INPUT_REGISTER	301	1	Hz	u8	0	0	0
+Graadminuten	MODBUS_HOLDING_REGISTER	11	10	GRD MIN	s32	-30000	30000	0
+Berekende toevoer klimaatsysteem 1	MODBUS_INPUT_REGISTER	1017	10	°C	s16	0	0	0
+Totale tijdsduur bijverwarming	MODBUS_INPUT_REGISTER	1025	10	h	s32	0	1000000	0
+Prioriteit	MODBUS_INPUT_REGISTER	1028	1		u8	0	0	0
+Geblokkeerd	MODBUS_INPUT_REGISTER	1059	1		u8	0	0	0
+Retourleiding (EB101-BT3)	MODBUS_INPUT_REGISTER	1475	10	°C	s16	0	0	0
+Condensorsensor aanvoerleiding (EB101-BT12)	MODBUS_INPUT_REGISTER	1478	10	°C	s16	0	0	0
+Heetgas (EB101-BT14)	MODBUS_INPUT_REGISTER	1479	10	°C	s16	0	0	0
+Vloeistofleiding (EB101-BT15)	MODBUS_INPUT_REGISTER	1480	10	°C	s16	0	0	0
+Aanzuiggas (EB101-BT17)	MODBUS_INPUT_REGISTER	1481	10	°C	s16	0	0	0
+Compressor, aantal starts (EB101-EP14)	MODBUS_INPUT_REGISTER	1489	1		u32	0	2147483647	0
+Compressor, bedrijfstijd, totaal (EB101-EP14)	MODBUS_INPUT_REGISTER	1491	1	h	u32	-2147483648	2147483647	0
+Compressor, bedrijfstijd, warmtapwater (EB101-EP14)	MODBUS_INPUT_REGISTER	1493	1	h	u32	-2147483648	2147483647	0
+Alarmnummer (EB101-EP14)	MODBUS_INPUT_REGISTER	1495	1		u16	0	0	0
+Cv-pomp afgiftesys. (EB100)	MODBUS_INPUT_REGISTER	1532	1	%	u8	0	0	0
+Warmtapw. incl. int. bijverwarming	MODBUS_INPUT_REGISTER	1575	10	kWh	u32	0	0	0
+Warmtapw, alleen compr.	MODBUS_INPUT_REGISTER	1583	10	kWh	u32	0	0	0
+Verw., alleen compr.	MODBUS_INPUT_REGISTER	1585	10	kWh	u32	0	0	0
+Buitentemp. (EB101-BT28)	MODBUS_INPUT_REGISTER	1621	10	°C	s16	0	0	0
+Verdamper (EB101-BT16)	MODBUS_INPUT_REGISTER	1622	10	°C	s16	0	0	0
+Snelheid laadpomp (EB101-GP12)	MODBUS_INPUT_REGISTER	1636	1	%	u8	0	0	0
+Huidige compressorfrequentie (EB101)	MODBUS_INPUT_REGISTER	1803	10	Hz	s16	0	0	0
+Ontdooien (EB101)	MODBUS_INPUT_REGISTER	1805	1		u8	0	0	0
+Stroom (EB101-EP14)	MODBUS_INPUT_REGISTER	1903	10	A	s16	0	0	0
+Alarmnummer	MODBUS_INPUT_REGISTER	1975	1		s16	0	0	0
+Huidig vermogen	MODBUS_INPUT_REGISTER	2176	1	W	u32	0	0	0
+Bedr.tijd el.bijverw. v. verw.	MODBUS_INPUT_REGISTER	2182	10	h	s32	0	9999999	0
+Bedr.tijd el.bijverw. v. warmtapw.	MODBUS_INPUT_REGISTER	2184	10	h	s32	0	9999999	0
+Energielog - Geproduceerde energie voor verwarming gedurende laatste uur	MODBUS_INPUT_REGISTER	2283	100	kWh	u32	0	0	0
+Energielog - Geproduceerde energie voor warmtapwater gedurende laatste uur	MODBUS_INPUT_REGISTER	2285	100	kWh	u32	0	0	0
+Energielog - Gebruikte energie voor verwarming gedurende laatste uur	MODBUS_INPUT_REGISTER	2291	100	kWh	u32	0	0	0
+Energielog - Gebruikte energie voor warmtapwater gedurende laatste uur	MODBUS_INPUT_REGISTER	2293	100	kWh	u32	0	0	0
+Energielog - Gebruikte energie door bijverwarming voor verwarming gedurende laatste uur	MODBUS_INPUT_REGISTER	2299	100	kWh	u32	0	0	0
+Energielog - Gebruikte energie door bijverwarming voor warmtapwater gedurende laatste uur	MODBUS_INPUT_REGISTER	2301	100	kWh	u32	0	0	0
+Energielog - Huidig stroomverbruik	MODBUS_INPUT_REGISTER	2305	100	kW	u32	0	0	0
+Act. stappen ext. bijverwarm.	MODBUS_INPUT_REGISTER	2454	1		u8	0	0	0
+Stooklijn klimaatsysteem 1	MODBUS_HOLDING_REGISTER	26	1		s8	0	15	9
+Verschuiving stooklijn klimaatsysteem 1	MODBUS_HOLDING_REGISTER	30	1		s8	-10	10	0
+Min. aanvoer klimaatsysteem 1	MODBUS_HOLDING_REGISTER	34	10	°C	s16	50	800	200
+Max. aanvoer klimaatsysteem 1	MODBUS_HOLDING_REGISTER	38	10	°C	s16	50	800	600
+Warmwaterbedrijf	MODBUS_HOLDING_REGISTER	56	1		s8	0	4	1
+Starttemperatuur WW hoge temperatuur	MODBUS_HOLDING_REGISTER	58	10	°C	s16	50	700	490
+Starttemperatuur WW normale temperatuur	MODBUS_HOLDING_REGISTER	59	10	°C	s16	50	700	460
+Starttemperatuur WW lage temperatuur	MODBUS_HOLDING_REGISTER	60	10	°C	s16	50	700	420
+Stoptemperatuur WW periodieke verhoging	MODBUS_HOLDING_REGISTER	61	10	°C	s16	55	700	550
+Stoptemperatuur WW hoge temperatuur	MODBUS_HOLDING_REGISTER	62	10	°C	s16	50	700	530
+Stoptemperatuur WW normale temperatuur	MODBUS_HOLDING_REGISTER	63	10	°C	s16	50	700	500
+Stoptemperatuur WW lage temperatuur	MODBUS_HOLDING_REGISTER	64	10	°C	s16	50	700	480
+Periodiek warmwater	MODBUS_HOLDING_REGISTER	65	1		s8	0	1	1
+Periodiek warmwaterinterval	MODBUS_HOLDING_REGISTER	66	1	dagen	s8	1	90	7
+Starttijd periodiek warmwater	MODBUS_HOLDING_REGISTER	67	1		-	-	-	-
+Verwarming (SG Ready)	MODBUS_HOLDING_REGISTER	760	1		u8	0	1	1
+Ingang AUX1	MODBUS_HOLDING_REGISTER	215	1		u8	0	69	0
+Ingang AUX2	MODBUS_HOLDING_REGISTER	214	1		u8	0	69	0
+Start andere GM, stapgeregelde bijverwarming	MODBUS_HOLDING_REGISTER	703	1	GRD MIN	s16	0	2000	400

@@ -20,6 +20,7 @@ from heatzie import analysis as a
 from heatzie import events as ev
 from heatzie.ui import common as c
 from heatzie.ui.glossary import HELP, intro
+from heatzie.ui.schematic import pump_role
 
 HEATING = ("verwarming", "warm water")  # purposes during which the compressor heats water
 HZ_BIN = 10  # compressor frequency bins for the ΔT-per-frequency chart
@@ -49,9 +50,11 @@ def render() -> None:
 
 def frame(data: c.Data, since: int) -> pd.DataFrame:
     """Samples with ΔT and a purpose per sample (heating, hot water, off), defrosts left out."""
-    df = data.series(["supply_temp", "return_temp", "pump_speed", "compressor_hz"], since)
+    pump = pump_role(data)
+    df = data.series(["supply_temp", "return_temp", pump, "compressor_hz"], since)
     if df.empty:
         return df
+    df = df.rename(columns={pump: "pump_speed"})  # one column name for either pump
     df = df.dropna(subset=["supply_temp", "return_temp"])
     df["delta_t"] = df["supply_temp"] - df["return_temp"]
     running = df["compressor_hz"] > 0 if "compressor_hz" in df else pd.Series(True, index=df.index)
@@ -69,6 +72,10 @@ def frame(data: c.Data, since: int) -> pd.DataFrame:
     return df
 
 
+def pump_name(role: str) -> str:
+    return "Laadpomp" if role == "charge_pump_speed" else "Circulatiepomp"
+
+
 @st.fragment(run_every=c.refresh_s())
 def live(since: int) -> None:
     data = c.Data.load()
@@ -78,8 +85,9 @@ def live(since: int) -> None:
     col[0].metric(data.label("supply_temp", "Aanvoer"), data.text("supply_temp"), help=HELP["supply_temp"])
     col[1].metric(data.label("return_temp", "Retour"), data.text("return_temp"), help=HELP["return_temp"])
     col[2].metric("ΔT nu", "–" if supply is None or ret is None else f"{c.nl(supply - ret)} K", help=HELP["delta_t"])
-    if data.has("pump_speed"):
-        col[3].metric(data.label("pump_speed", "Circulatiepomp"), data.text("pump_speed"), help=HELP["pump_speed"])
+    pump = pump_role(data)
+    if data.has(pump):
+        col[3].metric(data.label(pump, pump_name(pump)), data.text(pump), help=HELP[pump])
     if df.empty:
         st.info("Nog geen gegevens in deze periode.")
         return
@@ -100,7 +108,7 @@ def live(since: int) -> None:
     plot = df.drop(columns="purpose").assign(delta_t=df["delta_t"].where(df["purpose"].isin(HEATING)))
     timeline(data, a.thin(plot), df)
     by_frequency(on)
-    c.missing_note(data, "pump_speed", "compressor_hz", "priority")
+    c.missing_note(data, pump, "compressor_hz", "priority")
 
 
 def timeline(data: c.Data, thin: pd.DataFrame, df: pd.DataFrame) -> None:
@@ -113,7 +121,7 @@ def timeline(data: c.Data, thin: pd.DataFrame, df: pd.DataFrame) -> None:
             go.Scatter(
                 x=thin.index,
                 y=thin["pump_speed"],
-                name=data.label("pump_speed", "Circulatiepomp"),
+                name=data.label(pump_role(data), pump_name(pump_role(data))),
                 line=dict(color=c.COLORS["return"], shape="hv", width=1),
             ),
             secondary_y=True,

@@ -18,8 +18,17 @@ from heatzie import events as ev
 
 # Raise when a key is added or computed differently: the collector then summarises every day again. Days whose
 # raw samples are gone keep the values they had and only get the keys they lacked (aggregates are coarser).
-VERSION = 2
+VERSION = 3
 
+# The pump's energy log: each register holds the kWh of the last hour.
+ENERGY_LOG = (
+    "heat_produced_heating",
+    "heat_produced_dhw",
+    "energy_used_heating",
+    "energy_used_dhw",
+    "aux_energy_heating",
+    "aux_energy_dhw",
+)
 # Sampled roles and logged states a summary uses; each is optional.
 SAMPLED = (
     "meter_energy",
@@ -31,6 +40,7 @@ SAMPLED = (
     "return_temp",
     "compressor_starts",
     "compressor_hours_dhw",
+    *ENERGY_LOG,
 )
 STATES = ("priority", "aux_heater", "defrosting")
 
@@ -54,7 +64,23 @@ KEYS: dict[str, str] = {
     "supply_mean": "Aanvoer gemiddeld (°C)",
     "supply_heating_mean": "Aanvoer tijdens verwarmen (°C)",
     "return_mean": "Retour gemiddeld (°C)",
+    # The pump's own energy log: estimates by the pump, not measured (there is no heat meter).
+    "log_heat_kwh": "Warmte volgens de pomp, schatting (kWh)",
+    "log_heat_kwh_dhw": "Warmte warm water volgens de pomp, schatting (kWh)",
+    "log_kwh": "Elektra volgens het energielog van de pomp (kWh)",
+    "log_kwh_dhw": "Elektra warm water volgens het energielog (kWh)",
+    "log_aux_kwh": "Elektra bijverwarming volgens het energielog (kWh)",
+    "log_aux_kwh_dhw": "Elektra bijverwarming warm water volgens het energielog (kWh)",
     "coverage": "Dekking (0-1)",
+}
+# Energy log key -> the roles it adds up (heating plus hot water).
+LOG_KEYS: dict[str, tuple[str, ...]] = {
+    "log_heat_kwh": ("heat_produced_heating", "heat_produced_dhw"),
+    "log_heat_kwh_dhw": ("heat_produced_dhw",),
+    "log_kwh": ("energy_used_heating", "energy_used_dhw"),
+    "log_kwh_dhw": ("energy_used_dhw",),
+    "log_aux_kwh": ("aux_energy_heating", "aux_energy_dhw"),
+    "log_aux_kwh_dhw": ("aux_energy_dhw",),
 }
 # Durations and counts are 0 on a day with data but nothing running; means stay empty without data.
 ZERO_WHEN_IDLE = (
@@ -158,6 +184,10 @@ def summarize(
         defrost = a.intervals_from_changes(states["defrosting"], start, end)
         columns["defrosts"] = a.entries_per_day(defrost[defrost["start"] > start], 1).astype(float)
         columns["defrost_h"] = a.hours_per_day(a.where(defrost, lambda v: v >= 1))
+    for key, roles in LOG_KEYS.items():
+        parts = [a.hourly_log_per_day(df[r]) for r in roles if r in df and df[r].notna().any()]
+        if parts:
+            columns[key] = pd.concat(parts, axis=1).sum(axis=1, min_count=1)
     for role, key in (("outdoor_temp", "outdoor"), ("supply_temp", "supply"), ("return_temp", "return")):
         if role in df:
             series = df[role].dropna()

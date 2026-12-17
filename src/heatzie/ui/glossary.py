@@ -21,6 +21,8 @@ HELP = {
     "retour: hoeveel graden het water in het huis heeft afgegeven.",
     "pump_speed": "Hoe hard de circulatiepomp het verwarmingswater rondpompt, in procent van zijn maximum. Meer "
     "snelheid geeft meer debiet (liters per minuut) en een kleinere ΔT.",
+    "charge_pump_speed": "Hoe hard de laadpomp (GP12) het water door het buitendeel pompt, in procent van zijn "
+    "maximum. Meer snelheid geeft meer debiet en een kleinere ΔT.",
     "delta_t": "ΔT = aanvoer − retour. Hoe groter, hoe meer warmte elke liter water afgeeft. Voor dezelfde warmte "
     "geeft minder debiet een grotere ΔT.",
     "dhw_top": "Temperatuur bovenin de boiler (warm water). Daar tap je uit; onderin is het water kouder.",
@@ -69,8 +71,12 @@ HELP = {
     "bijverwarming daarbij, dus die ladingen kosten meer.",
     "dhw_charge": "Een lading is een keer dat de pomp de boiler opwarmt. De pomp start als de boiler onder de "
     "starttemperatuur zakt en stopt bij de stoptemperatuur.",
-    "cop": "HeatZIE meet geen warmte, alleen elektra en temperaturen. Daarom geen COP, maar maten per graaddag die "
-    "wel iets zeggen over hoe zuinig de installatie loopt.",
+    "cop": "HeatZIE meet zelf geen warmte, alleen elektra en temperaturen. Houdt de pomp een energielog bij, dan "
+    "toont Energie een geschatte COP uit dat log; hier staan maten per graaddag die ook zonder warmtemeting iets "
+    "zeggen over hoe zuinig de installatie loopt.",
+    "estimated_cop": "COP = warmte gedeeld door elektra. Hier allebei volgens het energielog van de pomp zelf, "
+    "zonder warmtemeter: een schatting om dagen en instellingen te vergelijken, geen gemeten rendement. Elektra is "
+    "compressor plus bijverwarming.",
 }
 
 

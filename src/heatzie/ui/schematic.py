@@ -30,6 +30,12 @@ class Source(Protocol):
     def sensor(self, role: str, code: str) -> tuple[str, str] | None: ...
 
 
+def pump_role(data: Source) -> str:
+    """The pump that moves water through the heat pump: its charge pump (GP12 on a NIBE split) when the profile
+    has one, else the circulation pump of the controller."""
+    return "charge_pump_speed" if data.has("charge_pump_speed") else "pump_speed"
+
+
 def _t(
     x: float,
     y: float,
@@ -94,7 +100,8 @@ def schematic_svg(data: Source) -> str:
     defrosting = bool(data.value("defrosting"))
     aux = data.value("aux_heater") or 0
     aux_on = aux > 0
-    pump = data.value("pump_speed")
+    water_pump = pump_role(data)  # the pump on the return to the outdoor unit
+    pump = data.value(water_pump)
     pump_on = running or aux_on or (pump is not None and pump > 0)
     to_hw = prio == PRIO_HW
     to_heat = prio == PRIO_HEAT or (pump_on and not to_hw and prio is None)
@@ -159,6 +166,8 @@ def schematic_svg(data: Source) -> str:
     p.append(_t(250, 74, "Compressor", 12.5, INK, "bold"))
     hz_text = f"{hz:.0f} Hz" if data.has("compressor_hz") else "–"
     p.append(_t(250, 155, hz_text, 15, INK if running else MUTED, "bold", family=MONO))
+    if data.has("compressor_current"):
+        p.append(_t(250, 172, data.text("compressor_current"), 11.5, INK if running else MUTED, family=MONO))
     p.append(_ann(data, "suction_gas_temp", 186, 128, "zuiggas"))
     p.append(_ann(data, "discharge_temp", 314, 128, "persgas"))
 
@@ -276,8 +285,8 @@ def schematic_svg(data: Source) -> str:
     p.append(
         f'<path d="M608 381 L590 390 L608 399" fill="none" stroke="{pc}" stroke-width="2.5" stroke-linejoin="round"/>'
     )
-    pump_code = (data.code("pump_speed") or "").rsplit("-", 1)[-1]
-    pump_text = data.text("pump_speed") if data.has("pump_speed") else ("aan" if pump_on else "uit")
+    pump_code = (data.code(water_pump) or "").rsplit("-", 1)[-1]
+    pump_text = data.text(water_pump) if data.has(water_pump) else ("aan" if pump_on else "uit")
     p.append(_t(600, 422, f"{pump_code or 'pomp'} {pump_text}", 11.5, INK if pump_on else MUTED, "bold", family=MONO))
     # Return from the heating, before the boiler return joins it (BT71 on a NIBE SMO).
     p.append(_ann(data, "return_temp", 835, 360, "retour"))
@@ -313,6 +322,7 @@ SENSORS: list[tuple[str, str | None, str]] = [
     ("outdoor_temp", None, "Buitenvoeler aan de gevel, stuurt de stooklijn"),
     ("supply_target", None, "Aanvoertemperatuur die de regelaar wil (stooklijn)"),
     ("room_temp", None, "Kamertemperatuur"),
+    ("charge_pump_speed", None, "Laadpomp: pompt het water door het buitendeel, toerental in %"),
     ("pump_speed", None, "Circulatiepomp, toerental in %"),
 ]
 
@@ -336,7 +346,10 @@ def legend_html(data: Source) -> str:
 
     rows = "".join(f'<div style="margin:3px 0;break-inside:avoid">{swatch(c)}{escape(t)}</div>' for c, _, t in LEGEND)
     sensors = []
+    drawn_pump = pump_role(data)
     for role, short, text in SENSORS:
+        if role in ("charge_pump_speed", "pump_speed") and role != drawn_pump:
+            continue  # only the pump in the drawing
         if short is not None:
             found = data.sensor(role, short)
             code = found[0] if found else None

@@ -23,7 +23,26 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from heatzie.profiles.roles import ROLES, SETTING_ROLES
 
-ALLOWED_UNITS = {"", "°C", "K", "Hz", "W", "kW", "kWh", "A", "V", "%", "h", "min", "s", "days", "DM", "l/min", "bar"}
+ALLOWED_UNITS = {
+    "",
+    "°C",
+    "K",
+    "Hz",
+    "W",
+    "kW",
+    "kWh",
+    "A",
+    "V",
+    "%",
+    "h",
+    "min",
+    "s",
+    "days",
+    "DM",
+    "l/min",
+    "bar",
+    "rpm",
+}
 
 
 METER_DEVICE = "homewizard"  # device of the registers read from the external kWh meter, not from MQTT
