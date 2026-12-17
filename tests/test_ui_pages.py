@@ -242,6 +242,13 @@ def test_menu_groups_every_view_once_and_keeps_old_addresses():
     assert set(FORWARDS) == old and len(PAGES) == 9
 
 
+def test_start_page_answers_on_its_own_name_too():
+    from heatzie.ui.pages import HOME, PAGES, pages
+
+    assert PAGES["nu"].url_path == "nu"  # not the default page: Streamlit would serve that only at "/"
+    assert HOME.url_path == "" and HOME in pages(False)
+
+
 def test_group_shows_the_view_from_the_url(filled, monkeypatch):
     for key, value in env(filled).items():
         monkeypatch.setenv(key, value)
