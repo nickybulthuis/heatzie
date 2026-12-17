@@ -417,6 +417,8 @@ class Simulation:
             "compressor_time_to_start": lambda: 0,
             "heat_produced_total": lambda: s.produced_total_wh / 1000,
             "electricity_used_total": lambda: s.used_total_wh / 1000,
+            "controller_version": lambda: 1039,
+            "outdoor_unit_version": lambda: 1400,
             "charge_pump_speed": lambda: 0 if s.priority == PRIO_OFF else 45 + s.compressor_hz / 2,
             "compressor_current": lambda: s.compressor_power_w / 230,  # the S2060-6 has one phase
             **{

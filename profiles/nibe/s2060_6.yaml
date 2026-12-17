@@ -327,6 +327,9 @@ registers:
     type: u16
     unit: ""
     group: status
-    note: Titled "Versie (EB101)" in the export. Firmware of the outdoor unit; encoding not documented.
+    role: outdoor_unit_version
+    note: >-
+      Titled "Versie (EB101)" in the export. Firmware of the outdoor unit; encoding not documented. A setting role,
+      so a firmware update shows on the changes page.
     verified: true
     source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
