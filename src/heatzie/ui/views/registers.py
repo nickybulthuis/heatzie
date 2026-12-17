@@ -32,7 +32,24 @@ REGISTER_HELP = {
     "Geverifieerd": "Ja: het adres is gecontroleerd tegen een registerexport van een pomp. Nee: nog onzeker.",
     "Tijd": "Wanneer de waarde voor het laatst gelezen is.",
     "Fout": "De foutmelding van de laatste poging, als het lezen mislukte.",
+    "Opmerking": "Bijvoorbeeld: een temperatuur of druk die al een dag precies 0 is. De pomp antwoordt dan wel, maar "
+    "waarschijnlijk zit er geen sensor op.",
 }
+# A temperature or pressure that reads exactly 0 for a day is no measurement: the pump answers, but has no sensor.
+SENSOR_UNITS = {"°C", "bar"}
+ZERO_WINDOW_S = 86400
+ZERO_MIN_SAMPLES = 10
+
+
+def always_zero(store, registers, now: float) -> set[str]:
+    """Ids of sensor registers whose every sample of the last day is exactly 0 (and there are enough of them)."""
+    ids = [r.id for r in registers if r.unit in SENSOR_UNITS and not r.is_setting]
+    seen: dict[str, list[float]] = {}
+    # Averaged per 10 minutes in the database: a day of 30 s samples would be thousands of rows per sensor.
+    for _, rid, value in store.series(ids, int(now - ZERO_WINDOW_S), int(now) + 1, step=600):
+        if value is not None:
+            seen.setdefault(rid, []).append(value)
+    return {rid for rid, values in seen.items() if len(values) >= ZERO_MIN_SAMPLES and not any(values)}
 ROLE_HELP = {
     "Rol": "De naam van de rol zoals pagina's erom vragen.",
     "Omschrijving": "Wat de rol betekent.",
@@ -101,6 +118,7 @@ def register_table() -> None:
     )
     # "bt6" should find BT6 but not BT63: a term ending in a digit may not be followed by another digit.
     patterns = [re.compile(re.escape(t) + r"(?!\d)") for t in query.lower().split()]
+    zero = always_zero(c.store(), data.profile.registers, time.time())
     rows = []
     for reg in data.profile.registers:
         haystack = " ".join([reg.name, reg.id, reg.role or "", reg.group, reg.where, reg.room or ""]).lower()
@@ -122,6 +140,7 @@ def register_table() -> None:
                 "Geverifieerd": "ja" if reg.verified else "nee",
                 "Tijd": datetime.fromtimestamp(ts, c.tz()).strftime("%H:%M:%S") if ts else "",
                 "Fout": (probe.error or "") if probe else "",
+                "Opmerking": "altijd 0: waarschijnlijk geen sensor" if reg.id in zero else "",
             }
         )
     if patterns:

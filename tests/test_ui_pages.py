@@ -386,3 +386,24 @@ def test_run_lengths_split_long_runs_and_sum_hours():
     assert heat.loc["> 1 dag", "hours"] == 25
     assert heat["runs"].sum() == 4 and "onbekend" not in set(bins["purpose"])
     assert bins[bins["purpose"] == "warm water"].set_index("class").loc["5–10", "runs"] == 1
+
+
+def test_sensor_that_stays_zero_is_flagged(tmp_path):
+    from heatzie.db.store import Store
+    from heatzie.profiles.model import Register
+    from heatzie.ui.views.registers import always_zero
+
+    store = Store(tmp_path / "z.sqlite")
+    now = 1_800_000_000
+    for i in range(30):
+        ts = now - 3600 * 12 + i * 600
+        store.insert_samples(
+            ts, [("bt29", 0.0), ("bt3", 22.5 if i else 0.0), ("starts", 0.0), ("bt99", 0.0 if i < 3 else None)]
+        )
+
+    def reg(rid, unit):
+        return Register(id=rid, name=rid, address=1, function="input", type="s16", unit=unit, group="g")
+
+    regs = [reg("bt29", "°C"), reg("bt3", "°C"), reg("starts", ""), reg("bt99", "°C")]
+    # bt3 was 0 once but not always; a counter may well be 0; bt99 has too few samples to judge.
+    assert always_zero(store, regs, now) == {"bt29"}
