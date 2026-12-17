@@ -654,6 +654,8 @@ registers:
     unit: kWh
     group: energy_log
     note: Titled "Tot. verbruik"; electricity used as counted by the pump.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   # --- Added from the register export (2026-12) -----------------------------
   - id: qn10_dhw_valve
