@@ -283,8 +283,11 @@ def schematic_svg(data: Source) -> str:
     p.append(port("M700 110 L686 102 L686 118 Z", water))
     p.append(port("M700 110 L714 102 L714 118 Z", to_heat))
     p.append(port("M700 110 L692 124 L708 124 Z", to_hw))
+    p.append(_t(700, 92, "3-wegklep", 10.5, MUTED))
+    # The valve's code under it, right of the pipe to the boiler: above it there is no room between BT63 and BT25.
     valve_code = (data.code("dhw_valve") or "").rsplit("-", 1)[-1] if data.has("dhw_valve") else ""
-    p.append(_t(700, 92, f"{valve_code} 3-wegklep".strip(), 10.5, MUTED))
+    if valve_code:
+        p.append(_t(710, 142, valve_code, 10.5, MUTED, anchor="start"))
 
     # Return to the outdoor unit with the circulation pump.
     p.append(_pipe("M700 390 H500", RETURN, water))
