@@ -16,10 +16,15 @@ from plotly.subplots import make_subplots
 
 from heatzie import analysis as a
 from heatzie import events as ev
+from heatzie.refrigerant import saturation_temp
 from heatzie.ui import common as c
 from heatzie.ui.glossary import HELP, intro
 
 # Refrigerant circuit sensors, hot side first.
+PRESSURES = (
+    ("condenser_pressure", "Hogedruk", "#c92a2a"),
+    ("low_pressure", "Lagedruk", "#1864ab"),
+)
 REFRIGERANT = (
     ("discharge_temp", "Persgas", "#c92a2a"),
     ("condenser_temp", "Condensor", "#e8590c"),
@@ -55,6 +60,7 @@ def live(since: int) -> None:
     runs = with_cycle_columns(data.events(ev.COMPRESSOR_RUN, since))
     today = pd.Timestamp(time.time(), unit="s", tz="UTC").tz_convert(c.tz()).normalize()
     summary(runs, today)
+    lifetime(data)
     if runs.empty:
         st.info("Nog geen compressorruns in deze periode.")
     else:
@@ -64,6 +70,46 @@ def live(since: int) -> None:
     requested_vs_actual(data, since)
     refrigerant(data, since)
     c.missing_note(data, "compressor_hz", "compressor_hz_requested", "priority", "outdoor_temp", "electric_power")
+
+
+def lifetime(data: c.Data) -> None:
+    """The pump's own counters since installation, and when the compressor starts again while it is off."""
+    hours, starts = data.value("compressor_hours"), data.value("compressor_starts")
+    hz, wait = data.value("compressor_hz"), data.value("compressor_time_to_start")
+    tiles = []
+    if hours is not None:
+        tiles.append(
+            (
+                "Draaiuren totaal",
+                f"{c.nl(hours, 0)} uur",
+                "Uren dat de compressor gedraaid heeft sinds de installatie, volgens de teller van de pomp.",
+            )
+        )
+    if hours is not None and starts:
+        tiles.append(
+            (
+                "Draaiuren per start",
+                f"{c.nl(hours / starts, 1)} uur",
+                "Draaiuren gedeeld door het aantal "
+                "starts sinds de installatie. Hoe hoger, hoe rustiger de compressor draait; onder een half uur "
+                "pendelt hij veel.",
+            )
+        )
+    if starts is not None:
+        tiles.append(("Starts totaal", c.nl(starts, 0), "Hoe vaak de compressor gestart is sinds de installatie."))
+    if hz == 0 and wait:
+        tiles.append(
+            (
+                "Compressor start over",
+                f"{c.nl(wait, 0)} min",
+                "De compressor staat stil en wacht nog zo "
+                "lang voor hij weer mag starten (beveiliging tegen te vaak starten).",
+            )
+        )
+    if not tiles:
+        return
+    for col, (label, value, help_) in zip(st.columns(4), tiles, strict=False):
+        col.metric(label, value, help=help_)
 
 
 def with_cycle_columns(runs: pd.DataFrame) -> pd.DataFrame:
@@ -295,7 +341,8 @@ def refrigerant(data: c.Data, since: int) -> None:
     if not roles:
         return
     since = max(since, int(time.time() - 7 * 86400))
-    df = data.series([*roles, "compressor_hz", "outdoor_temp", "supply_temp"], since)
+    pressures = [r for r in ("condenser_pressure", "low_pressure") if data.has(r)]
+    df = data.series([*roles, *pressures, "compressor_hz", "outdoor_temp", "supply_temp"], since)
     if df.empty:
         return
     st.subheader("Koudemiddelcircuit")
@@ -305,8 +352,25 @@ def refrigerant(data: c.Data, since: int) -> None:
     )
     running = df["compressor_hz"] > 0 if "compressor_hz" in df else pd.Series(True, index=df.index)
     on = df[running]
-    col = st.columns(3)
-    if {"suction_gas_temp", "evaporator_temp"} <= set(on) and not on.empty:
+    sat = saturation(data, on)
+    col = st.columns(4)
+    if sat is not None:
+        evap, cond = sat
+        if "suction_gas_temp" in on and evap is not None:
+            col[0].metric(
+                "Oververhitting",
+                f"{c.nl((on['suction_gas_temp'] - evap).median())} K",
+                help="Zuiggas min de verdampingstemperatuur, uitgerekend uit de lagedruk. Mediaan terwijl de "
+                "compressor draait. Meestal tussen 3 en 10 K; veel hoger kan op te weinig koudemiddel wijzen.",
+            )
+        if "liquid_line_temp" in on and cond is not None:
+            col[3].metric(
+                "Onderkoeling",
+                f"{c.nl((cond - on['liquid_line_temp']).median())} K",
+                help="Condensatietemperatuur, uitgerekend uit de hogedruk, min de vloeistofleiding. Mediaan terwijl "
+                "de compressor draait. Een paar kelvin is normaal; rond 0 kan op te weinig koudemiddel wijzen.",
+            )
+    elif {"suction_gas_temp", "evaporator_temp"} <= set(on) and not on.empty:
         superheat = (on["suction_gas_temp"] - on["evaporator_temp"]).median()
         col[0].metric(
             "Zuiggas − verdamper",
@@ -340,8 +404,44 @@ def refrigerant(data: c.Data, since: int) -> None:
         c.shade(fig, a.runs(df["compressor_hz"] > 0, c.max_gap_s()).tail(200), c.COLORS["hz"], "compressor aan")
     fig.update_yaxes(title_text="°C")
     c.show(c.layout(fig, height=400))
+    pressure_chart(data, df)
     st.caption(
         "Voor diagnose: een persgastemperatuur die over weken oploopt bij gelijk weer, of een verdamper die steeds "
         "verder onder de buitentemperatuur zakt (ijs, vuil), is reden om het buitendeel te laten bekijken. "
         "Waarden gelden alleen terwijl de compressor draait (oranje achtergrond)."
     )
+
+
+def saturation(data: c.Data, on: pd.DataFrame) -> tuple[pd.Series | None, pd.Series | None] | None:
+    """Evaporating and condensing temperature from the pressures, when the profile names the refrigerant."""
+    ref = data.profile.refrigerant
+    if ref is None or on.empty or not ({"low_pressure", "condenser_pressure"} & set(on)):
+        return None
+    gauge = ref.pressure == "gauge"
+
+    def temp(role: str) -> pd.Series | None:
+        if role not in on:
+            return None
+        return pd.Series(saturation_temp(ref.name, on[role].to_numpy(), gauge), index=on.index)
+
+    return temp("low_pressure"), temp("condenser_pressure")
+
+
+def pressure_chart(data: c.Data, df: pd.DataFrame) -> None:
+    roles = [(r, n, col) for r, n, col in PRESSURES if r in df]
+    if not roles:
+        return
+    fig = go.Figure()
+    for role, name, color in roles:
+        fig.add_trace(go.Scatter(x=df.index, y=df[role], name=data.label(role, name), line=dict(color=color)))
+    if "compressor_hz" in df:
+        c.shade(fig, a.runs(df["compressor_hz"] > 0, c.max_gap_s()).tail(200), c.COLORS["hz"], "compressor aan")
+    ref = data.profile.refrigerant
+    unit = "bar" if ref is None else ("bar (overdruk)" if ref.pressure == "gauge" else "bar (absoluut)")
+    fig.update_yaxes(title_text=unit, rangemode="tozero")
+    c.show(c.layout(fig, height=300, title="Drukken in het koudemiddelcircuit"))
+    if ref is not None:
+        st.caption(
+            f"Koudemiddel {ref.name}. Oververhitting en onderkoeling hierboven zijn uit deze drukken berekend met de "
+            "dampspanningstabel van het koudemiddel."
+        )

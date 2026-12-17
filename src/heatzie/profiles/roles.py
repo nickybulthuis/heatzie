@@ -91,6 +91,9 @@ ROLES: dict[str, str] = {
     "liquid_line_temp": "Vloeistofleiding",
     "suction_gas_temp": "Zuiggas",
     "evaporator_temp": "Verdamper",
+    "condenser_pressure": "Hogedruk (condensor)",
+    "low_pressure": "Lagedruk (verdamper)",
+    "compressor_time_to_start": "Compressor start over",
 }
 
 # Roles that are settings of the pump, not measurements: they change only when someone changes them. The collector
