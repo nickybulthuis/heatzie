@@ -296,3 +296,29 @@ def test_chart_tooltips_show_whole_trace_names():
 
     fig = c.layout(go.Figure(go.Scatter(x=[1], y=[1], name="Vloeistofleiding (EB101-BT15)")))
     assert fig.layout.hoverlabel.namelength == -1
+
+
+def test_logbook_keeps_the_chosen_time_and_edits_a_note(monkeypatch, tmp_path):
+    import datetime as dt
+
+    from heatzie.db.store import Store
+
+    at = run_view("changes", tmp_path, monkeypatch)
+    at.date_input(key="note_day").set_value(dt.date(2026, 12, 1))
+    at.time_input(key="note_time").set_value(dt.time(7, 42))
+    at.text_input(key="note_text").set_value("filter schoongemaakt")
+    at.button(key="FormSubmitter:note-Toevoegen").click().run()
+    assert not at.exception, at.exception
+    store = Store(tmp_path / "heatzie.sqlite")
+    note_id, ts, text = store.notes()[0]
+    assert text == "filter schoongemaakt"
+    assert dt.datetime.fromtimestamp(ts, dt.UTC).strftime("%H:%M") == "06:42"  # 07:42 in Amsterdam
+
+    at.button(key=f"note_edit_{note_id}").click().run()
+    at.time_input(key=f"note_time_{note_id}").set_value(dt.time(9, 5))
+    at.text_input(key=f"note_text_{note_id}").set_value("filter vervangen")
+    at.button(key=f"FormSubmitter:note_form_{note_id}-Opslaan").click().run()
+    assert not at.exception, at.exception
+    _, ts, text = store.notes()[0]
+    assert text == "filter vervangen"
+    assert dt.datetime.fromtimestamp(ts, dt.UTC).strftime("%H:%M") == "08:05"
