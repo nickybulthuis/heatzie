@@ -170,8 +170,9 @@ def test_hot_water_page_lists_charges(filled, monkeypatch):
     table = at.dataframe[0].value
     assert len(table) > 0
     # A charge at the edge of the simulated history can lack readings; the page shows those cells empty. The oldest
-    # charge (last row, newest first) may also have begun before the history did and show no rise: skip it.
-    measured = table.iloc[:-1].dropna(subset=["Boiler voor (°C)", "Boiler na (°C)"])
+    # charge (last row, newest first) may have begun before the history did, and the newest may still be running
+    # when the history ends (the history ends at the time the tests run): neither need show a rise, so skip both.
+    measured = table.iloc[1:-1].dropna(subset=["Boiler voor (°C)", "Boiler na (°C)"])
     assert len(measured) > 0
     assert (measured["Boiler na (°C)"] > measured["Boiler voor (°C)"]).all()
 
