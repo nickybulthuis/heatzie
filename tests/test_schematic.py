@@ -95,3 +95,19 @@ def test_supply_and_return_sensors_sit_where_they_are_mounted():
 def test_supply_without_known_codes_still_shows():
     svg = schematic_svg(Fake({"supply_temp": 41}, {"supply_temp": "BT2"}))
     assert "BT2 aanvoer" in svg and "BT63" not in svg and "BT25" not in svg
+
+
+def test_charge_pump_is_drawn_instead_of_the_controllers_pump():
+    from heatzie.ui.schematic import legend_html, pump_role
+
+    data = Fake(
+        {"compressor_hz": 40, "pump_speed": 0, "charge_pump_speed": 72, "compressor_current": 6.5},
+        {"pump_speed": "EB100", "charge_pump_speed": "EB101-GP12"},
+    )
+    assert pump_role(data) == "charge_pump_speed"
+    svg = schematic_svg(data)
+    ET.fromstring(svg)
+    assert "GP12 72" in svg and "6.5" in svg
+    legend = legend_html(data)
+    assert "EB101-GP12" in legend and "EB100" not in legend
+    assert pump_role(Fake({"pump_speed": 50})) == "pump_speed"

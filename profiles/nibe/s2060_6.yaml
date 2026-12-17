@@ -176,6 +176,7 @@ registers:
     type: u8
     unit: "%"
     group: outdoor_unit
+    role: charge_pump_speed
     verified: true
     source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
@@ -187,6 +188,7 @@ registers:
     factor: 10
     unit: A
     group: compressor
+    role: compressor_current
     verified: true
     source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
