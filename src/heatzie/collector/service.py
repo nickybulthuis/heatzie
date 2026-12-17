@@ -26,6 +26,7 @@ from heatzie.collector.drivers.simulator import SimulatedMeter, SimulatedRooms, 
 from heatzie.collector.meter import METER_PROFILE, HomeWizardMeter, Sources
 from heatzie.collector.mqtt import MqttSource, RoomSource
 from heatzie.collector.probe import ERROR, FOUND, MISSING, NOT_FOUND, probe, read_register
+from heatzie.collector.publish import MqttPublisher
 from heatzie.config import Settings
 from heatzie.db.store import Store
 from heatzie.profiles.model import MergedProfile, Register, load_profiles
@@ -89,7 +90,10 @@ def describe(settings: Settings, driver: Driver | None, rooms: RoomSource | None
         room_text = f"mqtt {settings.mqtt_host}:{settings.mqtt_port}"
     else:
         room_text = getattr(rooms, "name", "?")
-    return f"heat pump: {pump}; room sensors: {room_text}"
+    published = (
+        f"; publishing to mqtt {settings.mqtt_publish_topic}/#" if settings.mqtt_publish and settings.mqtt_host else ""
+    )
+    return f"heat pump: {pump}; room sensors: {room_text}{published}"
 
 
 def load_profile(settings: Settings) -> MergedProfile:
@@ -125,6 +129,20 @@ def _make_room_sensors(settings: Settings) -> RoomSource | None:
             settings.mqtt_password,
             settings.mqtt_base_topic,
             settings.mqtt_max_age_s,
+            skip=(settings.mqtt_publish_topic,),
+        )
+    return None
+
+
+def make_publisher(settings: Settings) -> MqttPublisher | None:
+    """Publishing every poll to the broker, when switched on and a broker is set."""
+    if settings.mqtt_publish and settings.mqtt_host:
+        return MqttPublisher(
+            settings.mqtt_host,
+            settings.mqtt_port,
+            settings.mqtt_user,
+            settings.mqtt_password,
+            settings.mqtt_publish_topic,
         )
     return None
 
@@ -156,12 +174,14 @@ class Collector:
         driver: Driver | None,
         env: dict[str, str] | None = None,
         rooms: RoomSource | None = None,
+        publisher: MqttPublisher | None = None,
     ):
         self.settings = settings
         self.profile = profile
         self.store = store
         self.driver = driver
         self.rooms = rooms
+        self.publisher = publisher
         self._env = env  # where new settings are read from; None = os.environ
         self.active: list[Register] = []
         self._stop = threading.Event()
@@ -263,11 +283,16 @@ class Collector:
             self.driver.close()
         if self.rooms is not None:
             self.rooms.close()
+        if self.publisher is not None:
+            self.publisher.close()
         self.settings, self.profile = settings, profile
         self.driver = make_driver(settings, profile) if settings.configured else None
         self.rooms = make_rooms(settings, self.driver)
         if self.rooms is not None:
             self.rooms.connect()
+        self.publisher = make_publisher(settings)
+        if self.publisher is not None:
+            self.publisher.connect()
         self.active = []
         self._failed_polls = 0
         self.store.set_meta(
@@ -359,6 +384,7 @@ class Collector:
         self._failed_polls = 0 if ok else self._failed_polls + 1
         if ok and values:
             self._summary(dict(values), ts)
+            self._publish(dict(values), ts)
         self.store.set_meta(
             last_poll=ts,
             last_poll_values=len(values),
@@ -483,6 +509,15 @@ class Collector:
         if rooms:
             log.info("rooms: %s", ", ".join(rooms))
 
+    def _publish(self, values: dict[str, float | None], ts: int) -> None:
+        """Put this poll on the MQTT bus; a broker problem never stops the poll."""
+        if self.publisher is None:
+            return
+        try:
+            self.publisher.publish(self.active, values, ts)
+        except Exception as exc:
+            log.warning("mqtt publish failed: %s", exc)
+
     def _rooms_meta(self) -> None:
         """Tell the UI which MQTT devices were seen, so sensors can be picked on the settings page."""
         if self.rooms is not None:
@@ -538,6 +573,8 @@ class Collector:
         )
         if self.rooms is not None:
             self.rooms.connect()
+        if self.publisher is not None:
+            self.publisher.connect()
         self.store.set_meta(
             source=self.driver.name if self.driver else None,
             profiles=self.profile.profile_ids,
@@ -585,6 +622,8 @@ class Collector:
             self.driver.close()
         if self.rooms is not None:
             self.rooms.close()
+        if self.publisher is not None:
+            self.publisher.close()
         log.info("collector stopped")
 
     def _recover(self, exc: Exception, backoff: float) -> None:
@@ -634,4 +673,6 @@ def build(settings: Settings) -> Collector:
     profile = load_profile(settings)
     store = Store(settings.db_path)
     driver = make_driver(settings, profile) if settings.configured else None
-    return Collector(settings, profile, store, driver, rooms=make_rooms(settings, driver))
+    return Collector(
+        settings, profile, store, driver, rooms=make_rooms(settings, driver), publisher=make_publisher(settings)
+    )

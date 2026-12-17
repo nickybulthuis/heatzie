@@ -60,8 +60,8 @@ def render() -> None:
         st.caption(
             "Optioneel: temperatuur en luchtvochtigheid per kamer via MQTT, bijvoorbeeld uit Zigbee2MQTT, ESPHome, "
             "Tasmota of Shelly. MQTT is een berichtensysteem waarop sensoren hun metingen publiceren bij een "
-            "centrale broker. HeatZIE luistert alleen mee op de broker en stuurt niets. De sensoren verschijnen op de "
-            "pagina Huis."
+            "centrale broker. HeatZIE luistert mee op de broker; de sensoren verschijnen op de pagina Huis. Wil je de "
+            "waarden van de warmtepomp zelf op de broker, bijvoorbeeld voor Node-RED, zet dan publiceren aan."
         )
         mqtt_form(s)
         sensor_picker(s)
@@ -349,11 +349,22 @@ def mqtt_form(s: Settings) -> None:
             type="password",
             help="Wordt opgeslagen in settings.json in de datamap, niet in git.",
         )
+        col = st.columns([3, 2])
+        publish = col[0].checkbox(
+            "Waarden van de warmtepomp publiceren",
+            value=s.mqtt_publish,
+            help="Na elke uitlezing één JSON-bericht (retained) met alle waarden op <topic>/state, en online/offline "
+            "op <topic>/status. Handig voor Node-RED. Er wordt alleen naar de broker geschreven, nooit naar de pomp.",
+        )
+        publish_topic = col[1].text_input("Topic", value=s.mqtt_publish_topic, help="Standaard heatzie")
         submitted = st.form_submit_button("Opslaan en verbinden", key="mqtt_save")
     if submitted:
         host = clean_host(host)
         if " " in host or host.count(":") == 1:
             st.error("Vul alleen het IP-adres of de hostnaam van de broker in; de poort heeft een eigen veld.")
+            return
+        if any(c in publish_topic for c in "#+ "):
+            st.error("Het topic mag geen spaties, # of + bevatten.")
             return
         update_ui_settings(
             s.data_dir,
@@ -363,6 +374,8 @@ def mqtt_form(s: Settings) -> None:
                 "MQTT_BASE_TOPIC": ", ".join(base_topics(base)),
                 "MQTT_USER": user.strip(),
                 "MQTT_PASSWORD": password,
+                "MQTT_PUBLISH": "true" if publish else "false",
+                "MQTT_PUBLISH_TOPIC": publish_topic.strip().strip("/") or "heatzie",
             },
         )
         applied()

@@ -16,7 +16,8 @@ subscribes and keeps the latest message per device; the collector reads from tha
 cache at each poll, just like it reads a Modbus register. A message older than
 ``max_age_s`` counts as missing (the sensor dropped off, or its battery is empty).
 
-Read-only: nothing is ever published.
+This source only listens; publishing the collector's own values is
+:mod:`heatzie.collector.publish`, whose topic is skipped here.
 """
 
 from __future__ import annotations
@@ -104,8 +105,10 @@ def number(value: Any) -> float | None:
 class DeviceCache:
     """Latest JSON message per device; shared by the real client and tests."""
 
-    def __init__(self, max_age_s: float, clock: Callable[[], float] = time.time):
+    def __init__(self, max_age_s: float, clock: Callable[[], float] = time.time, skip: tuple[str, ...] = ()):
         self.max_age_s = max_age_s
+        # Topics of our own (what the collector publishes): never a sensor, also not when listening to everything
+        self._skip_topics = tuple(t.strip("/") + "/" for t in skip if t.strip("/"))
         self._clock = clock
         self._lock = threading.Lock()
         self._latest: dict[str, tuple[dict[str, Any], float]] = {}
@@ -115,6 +118,8 @@ class DeviceCache:
         """Store a message if it is a sensor state; returns whether it was kept. The device is the topic after the
         base topic it falls under, or the whole topic without base topics."""
         bases = base_topics(bases) if isinstance(bases, str) else bases
+        if topic.startswith(self._skip_topics):
+            return False  # our own messages: not logged, there is one every poll
         name = topic if not bases else None
         for base in bases:
             if topic.startswith(base + "/"):
@@ -190,11 +195,12 @@ class MqttSource:
         password: str | None = None,
         base_topic: str = "zigbee2mqtt",
         max_age_s: float = 7200,
+        skip: tuple[str, ...] = (),
     ):
         import paho.mqtt.client as mqtt  # imported here so the rest works without a broker
 
         self.host, self.port, self.bases = host, port, base_topics(base_topic)
-        self.cache = DeviceCache(max_age_s)
+        self.cache = DeviceCache(max_age_s, skip=skip)
         self._state = "verbinden"
         self._client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="", clean_session=True)
         self._has_user = bool(username)
