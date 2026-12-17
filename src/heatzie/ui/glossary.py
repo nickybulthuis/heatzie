@@ -24,6 +24,10 @@ HELP = {
     "charge_pump_speed": "Hoe hard de laadpomp (GP12) het water door het buitendeel pompt, in procent van zijn "
     "regelbereik, niet van het debiet. De pomp regelt op de ΔT over het buitendeel: draait de compressor laag, dan "
     "is weinig debiet nodig en staat de pomp op zijn minimum (1 %) en draait toch gewoon.",
+    "condenser_temp": "Water uit de condensor van het buitendeel: zo warm komt het water uit de warmtepomp, vóór de "
+    "bijverwarming en de 3-wegklep.",
+    "outdoor_unit_return_temp": "Water dat het buitendeel in gaat: de retour van verwarming of boiler, net vóór de "
+    "warmtepomp.",
     "delta_t": "ΔT = aanvoer − retour. Hoe groter, hoe meer warmte elke liter water afgeeft. Voor dezelfde warmte "
     "geeft minder debiet een grotere ΔT.",
     "dhw_top": "Temperatuur bovenin de boiler (warm water). Daar tap je uit; onderin is het water kouder.",

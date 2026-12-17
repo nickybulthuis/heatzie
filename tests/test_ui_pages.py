@@ -162,6 +162,8 @@ def test_flow_page_shows_delta_t(filled, monkeypatch):
     metrics = {m.label: m.value for m in at.metric}
     assert metrics["ΔT nu"].endswith(" K")
     assert "Mediaan ΔT verwarming" in metrics or "Mediaan ΔT warm water" in metrics
+    # The simulated split has the condenser sensors: the ΔT is taken over the heat pump, not the heating.
+    assert any("ΔT over de warmtepomp zelf" in cap.value for cap in at.caption)
 
 
 def test_hot_water_page_lists_charges(filled, monkeypatch):
@@ -401,3 +403,24 @@ def test_compressor_page_shows_pressures_and_lifetime(filled, monkeypatch):
     charts = [json.loads(ch.proto.spec) for ch in at.get("plotly_chart")]
     pressures = next(ch for ch in charts if "Drukken" in str(ch["layout"].get("title", "")))
     assert len(pressures["data"]) >= 2 and all(len(t["x"]) > 10 for t in pressures["data"][:2])
+
+
+def test_sensor_that_stays_zero_is_flagged(tmp_path):
+    from heatzie.db.store import Store
+    from heatzie.profiles.model import Register
+    from heatzie.ui.views.registers import always_zero
+
+    store = Store(tmp_path / "z.sqlite")
+    now = 1_800_000_000
+    for i in range(30):
+        ts = now - 3600 * 12 + i * 600
+        store.insert_samples(
+            ts, [("bt29", 0.0), ("bt3", 22.5 if i else 0.0), ("starts", 0.0), ("bt99", 0.0 if i < 3 else None)]
+        )
+
+    def reg(rid, unit):
+        return Register(id=rid, name=rid, address=1, function="input", type="s16", unit=unit, group="g")
+
+    regs = [reg("bt29", "°C"), reg("bt3", "°C"), reg("starts", ""), reg("bt99", "°C")]
+    # bt3 was 0 once but not always; a counter may well be 0; bt99 has too few samples to judge.
+    assert always_zero(store, regs, now) == {"bt29"}
