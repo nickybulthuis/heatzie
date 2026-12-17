@@ -6,15 +6,18 @@
 #
 # Source: register list for the SMO S40 as published in the open source
 # yozik04/nibe project (nibe/data/smos40.csv), which is derived from NIBE's
-# export. NONE of these have been checked against a real SMO S40 yet, so every
-# register is verified: false. Compare with your own USB export and correct
-# them in profiles/user/ (set verified: true once confirmed).
+# export, checked against the register export (Dutch) of a real SMO S40 with an
+# S2060-6 as EB101 in December 2026. Registers found there with the same
+# address, function, type and factor are verified: true; the rest stays
+# verified: false and its note says what the export showed. Registers differ
+# per firmware and accessories: compare with your own USB export and correct
+# them in profiles/user/.
 profile:
   id: nibe/smo_s40
   name: NIBE SMO S40
   vendor: NIBE
   driver: modbus_tcp
-  source: yozik04/nibe smos40.csv (derived from NIBE register export)
+  source: yozik04/nibe smos40.csv, checked against a NIBE register export (SMO S40 + S2060-6, 2026-12)
 
 registers:
   # --- Temperatures ---------------------------------------------------------
@@ -27,6 +30,8 @@ registers:
     unit: "°C"
     group: temperatures
     role: outdoor_temp
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: bt1_outdoor_avg
     name: Gemiddelde buitentemperatuur (BT1)
@@ -37,6 +42,8 @@ registers:
     unit: "°C"
     group: temperatures
     role: outdoor_temp_avg
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: bt25_supply
     name: Externe aanvoer (BT25)
@@ -47,6 +54,8 @@ registers:
     unit: "°C"
     group: temperatures
     role: supply_temp
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: bt63_add_supply
     name: Aanvoer na bijverwarming (BT63)
@@ -58,6 +67,8 @@ registers:
     group: temperatures
     role: supply_temp
     note: Fallback for supply_temp when BT25 is not installed.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: calc_supply_s1
     name: Berekende aanvoer klimaatsysteem 1
@@ -68,6 +79,8 @@ registers:
     unit: "°C"
     group: temperatures
     role: supply_target
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: bt71_return
     name: Externe retour (BT71)
@@ -78,6 +91,8 @@ registers:
     unit: "°C"
     group: temperatures
     role: return_temp
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   # --- Hot water ------------------------------------------------------------
   - id: bt7_hw_top
@@ -89,6 +104,8 @@ registers:
     unit: "°C"
     group: hot_water
     role: dhw_top
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: bt6_hw_charge
     name: Boiler laden (BT6)
@@ -99,6 +116,8 @@ registers:
     unit: "°C"
     group: hot_water
     role: dhw_charge
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: hw_mode
     name: Warmwaterstand
@@ -109,6 +128,8 @@ registers:
     group: hot_water
     role: dhw_mode
     enum: {0: Zuinig, 1: Normaal, 2: Luxe, 4: Smart Control}
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: hw_start_high
     name: Starttemperatuur warm water luxe
@@ -119,6 +140,8 @@ registers:
     unit: "°C"
     group: hot_water
     role: dhw_start_high
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: hw_start_normal
     name: Starttemperatuur warm water normaal
@@ -129,6 +152,8 @@ registers:
     unit: "°C"
     group: hot_water
     role: dhw_start_normal
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: hw_start_low
     name: Starttemperatuur warm water zuinig
@@ -139,6 +164,8 @@ registers:
     unit: "°C"
     group: hot_water
     role: dhw_start_low
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: hw_stop_high
     name: Stoptemperatuur warm water luxe
@@ -149,6 +176,8 @@ registers:
     unit: "°C"
     group: hot_water
     role: dhw_stop_high
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: hw_stop_normal
     name: Stoptemperatuur warm water normaal
@@ -159,6 +188,8 @@ registers:
     unit: "°C"
     group: hot_water
     role: dhw_stop_normal
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: hw_stop_low
     name: Stoptemperatuur warm water zuinig
@@ -169,6 +200,8 @@ registers:
     unit: "°C"
     group: hot_water
     role: dhw_stop_low
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   # Periodic increase (legionella).
   - id: hw_periodic
@@ -179,6 +212,8 @@ registers:
     group: hot_water
     role: dhw_periodic
     enum: {0: Uit, 1: Aan}
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: hw_periodic_interval
     name: Interval periodiek verhogen
@@ -188,6 +223,8 @@ registers:
     unit: days
     group: hot_water
     role: dhw_periodic_interval
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: hw_periodic_stop
     name: Stoptemperatuur periodiek verhogen
@@ -198,6 +235,8 @@ registers:
     unit: "°C"
     group: hot_water
     role: dhw_periodic_stop
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   # --- Heating curve (climate system 1) -------------------------------------
   # Settings of the pump; climate system 2 uses 25, 29, 33 and 37.
@@ -208,6 +247,8 @@ registers:
     type: s8
     group: heating_curve
     role: heating_curve
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: heating_offset_s1
     name: Stooklijnverschuiving klimaatsysteem 1
@@ -217,6 +258,8 @@ registers:
     unit: K
     group: heating_curve
     role: heating_offset
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: supply_min_s1
     name: Minimale aanvoer klimaatsysteem 1
@@ -227,6 +270,8 @@ registers:
     unit: "°C"
     group: heating_curve
     role: supply_min
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: supply_max_s1
     name: Maximale aanvoer klimaatsysteem 1
@@ -237,6 +282,8 @@ registers:
     unit: "°C"
     group: heating_curve
     role: supply_max
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   # --- Degree minutes -------------------------------------------------------
   - id: degree_minutes
@@ -251,6 +298,8 @@ registers:
     note: >-
       S-series holding register 11 (32 bit). Older NIBE controllers (F-series,
       SMO 40) use 43005 instead. Check against your export and the word order.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: dm_start_heating
     name: Graadminuten start verwarming
@@ -260,6 +309,7 @@ registers:
     unit: DM
     group: degree_minutes
     role: dm_start_compressor
+    note: Not in the register export of an SMO S40 + S2060-6 (2026-12); may not answer on that firmware.
 
   - id: dm_diff_start_add
     name: Graadminuten verschil start bijverwarming
@@ -269,6 +319,7 @@ registers:
     unit: DM
     group: degree_minutes
     role: dm_diff_start_aux
+    note: Not in the register export of an SMO S40 + S2060-6 (2026-12); may not answer on that firmware.
 
   # --- Status ---------------------------------------------------------------
   - id: priority
@@ -280,6 +331,8 @@ registers:
     group: status
     role: priority
     enum: {10: Uit, 20: Warm water, 30: Verwarming, 40: Zwembad, 60: Koeling}
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: alarm_number
     name: Alarmnummer
@@ -290,15 +343,20 @@ registers:
     group: status
     role: alarm
     note: 0 means no alarm.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: gp1_pump_speed
-    name: Circulatiepomp (GP1)
+    name: Circulatiepomp afgiftesysteem (EB100)
     address: 1532
     function: input
     type: u8
     unit: "%"
     group: status
     role: pump_speed
+    note: Titled "Cv-pomp afgiftesys. (EB100)" in the export. With an outdoor unit the charge pump is EB101-GP12.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   # --- Additional heat (ELK) ------------------------------------------------
   - id: aux_steps_active
@@ -310,6 +368,8 @@ registers:
     group: aux_heater
     role: aux_heater
     note: Titled "External addition steps active" in the source list.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: aux_blocked
     name: Bijverwarming geblokkeerd
@@ -320,6 +380,8 @@ registers:
     group: aux_heater
     role: aux_blocked
     enum: {0: Nee, 1: Ja}
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   - id: aux_hours
     name: Bedrijfsuren bijverwarming
@@ -330,8 +392,36 @@ registers:
     unit: h
     group: aux_heater
     role: aux_hours
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: aux_hours_heating
+    name: Bedrijfsuren bijverwarming voor verwarming
+    address: 2182
+    function: input
+    type: s32
+    factor: 10
+    unit: h
+    group: aux_heater
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: aux_hours_dhw
+    name: Bedrijfsuren bijverwarming voor warm water
+    address: 2184
+    function: input
+    type: s32
+    factor: 10
+    unit: h
+    group: aux_heater
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   # --- SG Ready -------------------------------------------------------------
+  # None of 1911-1913 is in the register export of an SMO S40 + S2060-6
+  # (2026-12): on that firmware the SG Ready state is not readable over Modbus.
+  # The export does list the settings (holding 760 "Verwarming (SG Ready)",
+  # holding 211-215/767 = function of AUX inputs 1-6).
   - id: sg_ready_state
     name: SG Ready-stand
     address: 1911
@@ -374,6 +464,21 @@ registers:
     group: energy
     role: electric_power
     note: Unclear which consumers this covers; compare with an external meter.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: energy_log_power
+    name: Huidig stroomverbruik (energielog)
+    address: 2305
+    function: input
+    type: u32
+    factor: 100
+    unit: kW
+    group: energy
+    note: The pump's own estimate, not a meter reading.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
 
   - id: current_be1
     name: Stroom (BE1)
@@ -384,7 +489,9 @@ registers:
     unit: A
     group: energy
     role: current_l1
-    note: Only present when current sensors BE1-BE3 are installed.
+    note: >-
+      Only present when current sensors BE1-BE3 are installed; BE1-BE3 are not in
+      the register export of an SMO S40 + S2060-6 without them (2026-12).
 
   - id: current_be2
     name: Stroom (BE2)
@@ -395,6 +502,7 @@ registers:
     unit: A
     group: energy
     role: current_l2
+    note: Like BE1, not in an export without current sensors.
 
   - id: current_be3
     name: Stroom (BE3)
@@ -405,3 +513,109 @@ registers:
     unit: A
     group: energy
     role: current_l3
+    note: Like BE1, not in an export without current sensors.
+
+  # --- Energy log -------------------------------------------------------------
+  # Estimates computed by the pump itself (no heat meter involved). "Produced"
+  # is heat delivered, "used" electricity consumed. Any efficiency derived from
+  # these is an estimate and must be labelled as such.
+  - id: energy_produced_heating_hour
+    name: Geproduceerde energie verwarming (laatste uur)
+    address: 2283
+    function: input
+    type: u32
+    factor: 100
+    unit: kWh
+    group: energy_log
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: energy_produced_dhw_hour
+    name: Geproduceerde energie warm water (laatste uur)
+    address: 2285
+    function: input
+    type: u32
+    factor: 100
+    unit: kWh
+    group: energy_log
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: energy_used_heating_hour
+    name: Gebruikte energie verwarming (laatste uur)
+    address: 2291
+    function: input
+    type: u32
+    factor: 100
+    unit: kWh
+    group: energy_log
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: energy_used_dhw_hour
+    name: Gebruikte energie warm water (laatste uur)
+    address: 2293
+    function: input
+    type: u32
+    factor: 100
+    unit: kWh
+    group: energy_log
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: energy_used_aux_heating_hour
+    name: Gebruikte energie bijverwarming, verwarming (laatste uur)
+    address: 2299
+    function: input
+    type: u32
+    factor: 100
+    unit: kWh
+    group: energy_log
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: energy_used_aux_dhw_hour
+    name: Gebruikte energie bijverwarming, warm water (laatste uur)
+    address: 2301
+    function: input
+    type: u32
+    factor: 100
+    unit: kWh
+    group: energy_log
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: energy_heating_compressor_total
+    name: Energie verwarming, alleen compressor (totaal)
+    address: 1585
+    function: input
+    type: u32
+    factor: 10
+    unit: kWh
+    group: energy_log
+    note: Titled "Verw., alleen compr."; whether this is heat produced or electricity used is not stated.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: energy_dhw_compressor_total
+    name: Energie warm water, alleen compressor (totaal)
+    address: 1583
+    function: input
+    type: u32
+    factor: 10
+    unit: kWh
+    group: energy_log
+    note: Titled "Warmtapw, alleen compr."; whether this is heat produced or electricity used is not stated.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: energy_dhw_with_aux_total
+    name: Energie warm water incl. interne bijverwarming (totaal)
+    address: 1575
+    function: input
+    type: u32
+    factor: 10
+    unit: kWh
+    group: energy_log
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)

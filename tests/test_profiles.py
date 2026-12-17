@@ -52,10 +52,33 @@ def test_shipped_combination_merges_without_conflicts():
         assert merged.by_role(role), f"no register provides {role}"
 
 
-def test_shipped_registers_are_marked_unverified():
-    # Nothing has been checked against a real pump yet; flip only after comparing with the USB export.
+NL_EXPORT = Path(__file__).parent / "data" / "nibe_export_smo_s40_s2060_6_nl.tsv"
+
+
+def test_verified_shipped_registers_match_the_register_export():
+    """verified: true in a shipped profile means: found like this in a real SMO S40 + S2060-6 export."""
+    from heatzie.profiles.export import parse_export
+
+    rows = {(r.function, r.address): r for r in parse_export(NL_EXPORT.read_bytes())}
     merged = load_profiles(SHIPPED, PROFILE_DIR, include_user=False)
-    assert not any(r.verified for r in merged.registers)
+    verified = [r for r in merged.registers if r.verified]
+    assert verified
+    for reg in verified:
+        row = rows.get((reg.function, reg.address))
+        assert row is not None, f"{reg.id}: {reg.function.value} {reg.address} not in the export"
+        assert (row.size, row.factor) == (reg.type.value, reg.factor), (
+            f"{reg.id}: export has {row.size} /{row.factor:g}"
+        )
+        if row.unit:
+            assert row.unit == reg.unit, f"{reg.id}: export unit {row.unit!r}, profile {reg.unit!r}"
+
+
+def test_unverified_shipped_registers_say_why():
+    merged = load_profiles(SHIPPED, PROFILE_DIR, include_user=False)
+    sg = {"sg_ready_state", "sg_ready_input_a", "sg_ready_input_b"}  # explained in a comment above them
+    for reg in merged.registers:
+        if not reg.verified and reg.id not in sg:
+            assert reg.note and "export" in reg.note, f"{reg.id} is unverified without a note"
 
 
 # --- validation -------------------------------------------------------------------
