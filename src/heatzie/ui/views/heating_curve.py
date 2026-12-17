@@ -183,6 +183,19 @@ def chart(df: pd.DataFrame, curve: pd.DataFrame, data: c.Data) -> go.Figure:
     return c.layout(fig, height=480, hovermode="closest")
 
 
+TABLE_HELP = {
+    "Buiten (°C)": "De buitentemperatuur, afgerond op hele graden. Elke rij is één graad.",
+    "Berekend (°C)": "De aanvoertemperatuur die de pomp volgens de stooklijn wilde halen: de middelste "
+    "waarde (mediaan) van alle metingen bij deze buitentemperatuur.",
+    "Werkelijk bij verwarmen (°C)": "De aanvoertemperatuur die de pomp echt haalde: de mediaan van de metingen "
+    "terwijl hij het huis verwarmde, dus zonder warmwaterladingen.",
+    "Verschil (K)": "Werkelijk min berekend. Negatief: het water bleef kouder dan de stooklijn vraagt.",
+    "Kamer (°C)": "De binnentemperatuur van de hoofdkamer bij deze buitentemperatuur (mediaan).",
+    "Uren": "Hoeveel uur het in de gekozen periode deze buitentemperatuur was. Weinig uren: het gemiddelde zegt "
+    "minder.",
+}
+
+
 def table(curve: pd.DataFrame, hours: pd.Series, data: c.Data) -> None:
     if curve.empty:
         return
@@ -198,7 +211,7 @@ def table(curve: pd.DataFrame, hours: pd.Series, data: c.Data) -> None:
         out["Kamer (°C)"] = curve["room_temp"].round(1)
     out["Uren"] = hours.reindex(curve.index).round(1)
     with st.expander("Per graad buitentemperatuur"):
-        st.dataframe(out.sort_index(ascending=False), hide_index=True, width="stretch")
+        c.table(out.sort_index(ascending=False), help=TABLE_HELP, hide_index=True, width="stretch")
 
 
 def advice(data: c.Data) -> None:

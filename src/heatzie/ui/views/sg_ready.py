@@ -24,6 +24,12 @@ EXPLANATION = pd.DataFrame(
     ],
     columns=["Stand", "Ingang A", "Ingang B", "Betekenis"],
 )
+EXPLANATION_HELP = {
+    "Stand": "De naam van de SG Ready-stand.",
+    "Ingang A": "Het eerste contact (A): open of dicht. Een energiemanagementsysteem of relais schakelt het.",
+    "Ingang B": "Het tweede contact (B): open of dicht.",
+    "Betekenis": "Wat de pomp in deze stand doet.",
+}
 
 
 def render() -> None:
@@ -43,7 +49,7 @@ def render() -> None:
     _, since, _, _ = c.period_picker("sg_period", ["24 uur", "7 dagen", "30 dagen"], "7 dagen")
     live(since)
     with st.expander("Wat betekenen de standen?"):
-        st.dataframe(EXPLANATION, hide_index=True, width="stretch")
+        c.table(EXPLANATION, help=EXPLANATION_HELP, hide_index=True, width="stretch")
         st.caption("De ingangen A en B zijn potentiaalvrije contacten, in te stellen in menu 7.4 van de pomp.")
 
 

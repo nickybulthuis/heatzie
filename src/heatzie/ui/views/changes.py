@@ -38,6 +38,14 @@ FIGURES: dict[str, tuple[str, int, bool | None]] = {
     "lift": ("Lift aanvoer − buiten tijdens verwarmen (K)", 1, True),
     "dhw_charges_per_day": ("Warmwaterladingen per dag", 1, None),
 }
+COMPARE_HELP = {
+    "Cijfer": "Wat er vergeleken wordt. Cijfers per graaddag zijn gecorrigeerd voor het weer.",
+    "Ervoor": "Gemiddelde over de volledige dagen vóór de wijziging.",
+    "Erna": "Gemiddelde over de volledige dagen na de wijziging.",
+    "Verschil": "Erna min ervoor.",
+    "Oordeel": "Of het verschil gunstig is, met de verandering in procenten. Leeg: bij dit cijfer is hoger of lager "
+    "niet beter of slechter.",
+}
 WEATHER_WARNING_K = 3.0  # mean outdoor temperature differs this much: the comparison says little
 
 
@@ -79,8 +87,15 @@ def timeline(data: c.Data, changes: pd.DataFrame, since: int) -> None:
         Was=changes["before_text"],
         Wordt=changes["after_text"],
     )
-    st.dataframe(
+    c.table(
         table[["Wanneer", "Instelling", "Was", "Wordt"]].iloc[::-1],
+        help={
+            "Wanneer": "Wanneer HeatZIE de wijziging zag. Instellingen worden elke tien minuten gelezen, dus het kan "
+            "tot tien minuten eerder zijn gebeurd.",
+            "Instelling": "De instelling van de pomp die veranderde.",
+            "Was": "De waarde vóór de wijziging.",
+            "Wordt": "De nieuwe waarde.",
+        },
         hide_index=True,
         width="stretch",
         height=min(360, 38 + 35 * len(table)),
@@ -176,10 +191,10 @@ def compare(data: c.Data, changes: pd.DataFrame) -> None:
                 "Ervoor": "–" if pd.isna(before) else c.nl(before, digits),
                 "Erna": "–" if pd.isna(after) else c.nl(after, digits),
                 "Verschil": "–" if pd.isna(change) else c.nl(change, digits, sign=True),
-                "": verdict,
+                "Oordeel": verdict,
             }
         )
-    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+    c.table(pd.DataFrame(rows), help=COMPARE_HELP, hide_index=True, width="stretch")
     st.caption(
         "Alleen volledige dagen (minstens 90% gemeten), zonder de dag van de wijziging zelf. Graaddagen met basis "
         f"{c.nl(s.degree_day_base, 1)} °C. Een andere wijziging in dezelfde dagen, zon, wind of bezoek beïnvloeden "

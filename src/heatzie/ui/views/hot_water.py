@@ -147,6 +147,23 @@ def live(since: int) -> None:
     c.missing_note(data, "dhw_top", "dhw_charge", "dhw_mode", "priority", "aux_heater", "electric_power")
 
 
+CHARGE_HELP = {
+    "Start": "Wanneer de warmwaterlading begon.",
+    "Duur (min)": "Hoe lang de pomp warm water maakte, in minuten.",
+    "Boiler voor (°C)": "Temperatuur bovenin de boiler bij de eerste meting van de lading.",
+    "Boiler na (°C)": "Temperatuur bovenin de boiler bij de laatste meting van de lading.",
+    "Opwarming (K)": "Hoeveel graden de boiler opwarmde: na min voor.",
+    "Laad max (°C)": "De hoogste laadtemperatuur tijdens de lading: het water dat de pomp naar de boiler stuurt.",
+    "Max Hz": "Het hoogste toerental van de compressor tijdens de lading.",
+    "kWh": "Elektriciteit die de lading kostte, opgeteld uit het vermogen (van de kWh-meter of zoals de pomp het "
+    "zelf berekent).",
+    "ELK (min)": "Minuten dat de elektrische bijverwarming meehielp. Zulke ladingen kosten veel meer stroom.",
+    "Stop gehaald": "Of de laadtemperatuur (bijna) de huidige stoptemperatuur haalde. Nee: de lading stopte "
+    "eerder, bijvoorbeeld door SG Ready of verwarmingsvraag.",
+    "Periodiek": "Of dit een periodieke verhoging was (legionellabescherming): die gaat heter en kost meer.",
+}
+
+
 def charges(data: c.Data, since: int, stop_t: float | None) -> None:
     """One row per hot water charge: how far, how long, how much electricity, and whether the ELK helped."""
     if not data.has("priority"):
@@ -210,7 +227,7 @@ def charges(data: c.Data, since: int, stop_t: float | None) -> None:
         }
     )
     table = table.dropna(axis=1, how="all").iloc[::-1]
-    st.dataframe(table, hide_index=True, width="stretch", height=min(400, 38 + 35 * len(table)))
+    c.table(table, help=CHARGE_HELP, hide_index=True, width="stretch", height=min(400, 38 + 35 * len(table)))
     st.caption(
         "Boiler voor en na: de eerste en laatste meting van boiler boven tijdens de lading. "
         + (

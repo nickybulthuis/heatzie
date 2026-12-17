@@ -32,6 +32,26 @@ TILE_HELP = {
     "lift": HELP["lift"],
 }
 
+# Per month only fully measured days count, like everywhere on this page.
+MONTH_HELP = {
+    "Maand": "De kalendermaand.",
+    "Dagen": "Aantal volledig gemeten dagen in deze maand; alleen die tellen mee.",
+    "Buiten (°C)": "Gemiddelde buitentemperatuur over die dagen.",
+    "Graaddagen": "Hoe koud de maand was, opgeteld per dag. " + HELP["degree_days"],
+    "kWh": "Elektriciteit die de warmtepomp in deze maand gebruikte.",
+    "kWh verw. / graaddag": "Elektra voor verwarmen (zonder warm water) gedeeld door de graaddagen. Zo vergelijk je "
+    "maanden los van het weer: lager is zuiniger.",
+    "Warm water (%)": "Deel van de elektra dat naar warm water ging.",
+    "Compressor (uur)": "Uren dat de compressor draaide, voor verwarmen en warm water samen.",
+    "ELK (uur)": "Uren dat de elektrische bijverwarming aan stond. Minder is beter.",
+    "Starts": "Hoe vaak de compressor startte.",
+    "Korte runs (%)": "Deel van de compressorstarts dat binnen 10 minuten weer stopte (pendelen). Lager is beter "
+    "voor de compressor.",
+    "Ontdooiingen": "Hoe vaak het buitendeel ontdooide.",
+    "Lift (K)": HELP["lift"] + " Gemiddeld over de uren dat de compressor verwarmde.",
+    "Kosten (€)": "kWh keer het stroomtarief dat je op Instellingen invulde.",
+}
+
 MONTHS_NL = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"]
 
 
@@ -163,7 +183,7 @@ def months(season: pd.DataFrame, s) -> None:
         out[name] = values.round(digits).to_numpy()
     if s.tariff_eur_kwh and "kWh" in out:
         out["Kosten (€)"] = (table["kwh"] * s.tariff_eur_kwh).round(0).to_numpy()
-    st.dataframe(out, hide_index=True, width="stretch")
+    c.table(out, help=MONTH_HELP, hide_index=True, width="stretch")
 
 
 def changes(data: c.Data, start: pd.Timestamp, end: pd.Timestamp) -> None:
@@ -177,8 +197,13 @@ def changes(data: c.Data, start: pd.Timestamp, end: pd.Timestamp) -> None:
     rows = [(t, text) for t, text in found[["time", "text"]].itertuples(index=False)]
     rows += [(t, f"notitie: {text}") for t, text in notes[["time", "text"]].itertuples(index=False)]
     rows.sort()
-    st.dataframe(
+    c.table(
         pd.DataFrame({"Wanneer": [f"{t:%d-%m-%Y %H:%M}" for t, _ in rows], "Wat": [text for _, text in rows]}),
+        help={
+            "Wanneer": "Wanneer de instelling veranderde of de notitie hoort.",
+            "Wat": "De gewijzigde instelling van de pomp (oud → nieuw), of je eigen notitie uit het logboek op "
+            "Wijzigingen.",
+        },
         hide_index=True,
         width="stretch",
         height=min(320, 38 + 35 * len(rows)),
