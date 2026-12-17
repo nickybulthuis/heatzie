@@ -366,6 +366,7 @@ class Simulation:
             "dhw_periodic_interval": lambda: s.periodic_interval_days,
             "dhw_periodic_stop": lambda: s.periodic_stop,
             "priority": lambda: s.priority,
+            "dhw_valve": lambda: 1 if s.priority == PRIO_HW else 0,
             "alarm": lambda: 0,
             "alarm_outdoor_unit": lambda: 0,
             "compressor_hz": lambda: s.compressor_hz,

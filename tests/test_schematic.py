@@ -132,3 +132,37 @@ def test_pump_without_priority_circulates_through_the_heating():
     # With the pump off nothing flows to the heating.
     idle = schematic_svg(Fake({"priority": 10, "charge_pump_speed": 0}))
     assert 'class="flow"' not in idle
+
+
+def _flows(svg, path):
+    i = svg.index(f'd="{path}"')
+    return 'class="flow"' in svg[i : i + 300]
+
+
+HEAT_PIPE, BOILER_PIPE = "M714 110 H800", "M700 124 V205"
+
+
+def test_valve_position_decides_the_branch():
+    # QN10 towards the boiler while the priority still says heating: the valve wins for where the water goes,
+    # and the radiators do not show as heating.
+    svg = schematic_svg(
+        Fake({"compressor_hz": 40, "priority": 30, "dhw_valve": 1, "charge_pump_speed": 60}, {"dhw_valve": "QN10"})
+    )
+    ET.fromstring(svg)
+    assert _flows(svg, BOILER_PIPE) and not _flows(svg, HEAT_PIPE)
+    assert "#ffc9c9" not in svg[svg.index('<rect x="800" y="85"') :]
+    assert "QN10 3-wegklep" in svg
+    # QN10 at rest while the priority says hot water: the water goes to the heating.
+    svg = schematic_svg(Fake({"compressor_hz": 40, "priority": PRIO_HW, "dhw_valve": 0, "charge_pump_speed": 60}))
+    assert _flows(svg, HEAT_PIPE) and not _flows(svg, BOILER_PIPE)
+
+
+def test_valve_without_flow_draws_no_flow():
+    svg = schematic_svg(Fake({"priority": 10, "dhw_valve": 1, "charge_pump_speed": 0}))
+    assert 'class="flow"' not in svg
+
+
+def test_without_valve_register_the_priority_decides():
+    svg = schematic_svg(Fake({"compressor_hz": 40, "priority": PRIO_HW}))
+    assert _flows(svg, BOILER_PIPE) and not _flows(svg, HEAT_PIPE)
+    assert "QN10" not in svg and ">3-wegklep<" in svg
