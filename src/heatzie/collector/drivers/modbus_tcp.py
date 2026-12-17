@@ -13,8 +13,9 @@ from heatzie.profiles.model import DriverOptions, Function
 
 log = logging.getLogger(__name__)
 
-# Modbus exception codes that mean "this register does not exist here".
-_ILLEGAL_ADDRESS_CODES = {2, 3}
+# Modbus exception codes that mean "this register does not exist here". A NIBE SMO S40 answers 1 (illegal function)
+# for a register its firmware lacks, not 2 (illegal address): every register not in its register export did so.
+_ILLEGAL_ADDRESS_CODES = {1, 2, 3}
 
 
 class ModbusTcpDriver:
