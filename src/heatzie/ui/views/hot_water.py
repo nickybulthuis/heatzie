@@ -212,6 +212,7 @@ def charges(data: c.Data, since: int, stop_t: float | None) -> None:
         st.caption(
             f"{int(periodic.sum())} keer periodiek verhogen (legionella) in deze periode, het laatst op "
             f"{last:%d-%m %H:%M}. Die ladingen gaan heter en kosten meer per graad; ze staan gemarkeerd in de tabel."
+            + next_periodic_text(last, data.value("dhw_periodic_interval"))
         )
     table = pd.DataFrame(
         {
@@ -241,6 +242,14 @@ def charges(data: c.Data, since: int, stop_t: float | None) -> None:
         )
         + "Ladingen met ELK-minuten kosten veel meer elektra per graad."
     )
+
+
+def next_periodic_text(last: pd.Timestamp, interval_days: float | None) -> str:
+    """When the next periodic increase is due: the last one plus the interval the pump is set to."""
+    if not interval_days:
+        return ""
+    due = last + pd.Timedelta(days=interval_days)
+    return f" De volgende is rond {due:%d-%m} (elke {interval_days:.0f} dagen)."
 
 
 def periodic_charges(data: c.Data, df: pd.DataFrame) -> pd.Series | None:

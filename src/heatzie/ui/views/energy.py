@@ -78,11 +78,16 @@ def render() -> None:
             f"{daily['Compressor (uur)'].iloc[-1]:.1f} uur".replace(".", ","),
             help="Hoeveel uur de compressor vandaag draaide.",
         )
+    total_aux = data.value("aux_hours")
     if "ELK (uur)" in daily:
         col[3].metric(
             "Bijverwarming vandaag",
             f"{daily['ELK (uur)'].iloc[-1]:.1f} uur".replace(".", ","),
-            help=HELP["aux_heater"],
+            delta=None if total_aux is None else f"totaal {c.nl(total_aux, 0)} uur",
+            delta_color="off",
+            delta_arrow="off",
+            help=HELP["aux_heater"]
+            + ("" if total_aux is None else " Daaronder de bedrijfsuren van de bijverwarming sinds de installatie."),
         )
 
     tariff = c.settings().tariff_eur_kwh

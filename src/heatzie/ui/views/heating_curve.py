@@ -101,7 +101,21 @@ def curve_changes(data: c.Data, since: int) -> None:
 
 def settings_tiles(data: c.Data) -> None:
     cols = st.columns(4)
-    cols[0].metric(data.label("outdoor_temp", "Buiten"), data.text("outdoor_temp"), help=HELP["outdoor_temp"])
+    avg = data.value("outdoor_temp_avg")
+    cols[0].metric(
+        data.label("outdoor_temp", "Buiten"),
+        data.text("outdoor_temp"),
+        delta=None if avg is None else f"gemiddeld {data.text('outdoor_temp_avg')}",
+        delta_color="off",
+        delta_arrow="off",
+        help=HELP["outdoor_temp"]
+        + (
+            ""
+            if avg is None
+            else " Daaronder de gemiddelde buitentemperatuur: daarop rekent de pomp de stooklijn, zodat een korte "
+            "koude of warme periode de aanvoer niet meteen laat springen."
+        ),
+    )
     cols[1].metric("Berekende aanvoer", data.text("supply_target"), help=HELP["supply_target"])
     available = [role for role in SETTINGS if data.has(role)]
     if available:

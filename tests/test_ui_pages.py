@@ -481,3 +481,23 @@ def test_sensor_that_stays_zero_is_flagged(tmp_path):
     regs = [reg("bt29", "°C"), reg("bt3", "°C"), reg("starts", ""), reg("bt99", "°C")]
     # bt3 was 0 once but not always; a counter may well be 0; bt99 has too few samples to judge.
     assert always_zero(store, regs, now) == {"bt29"}
+
+
+def test_next_periodic_increase():
+    import pandas as pd
+
+    from heatzie.ui.views.hot_water import next_periodic_text
+
+    last = pd.Timestamp("2026-12-14 02:00")
+    assert next_periodic_text(last, 7.0) == " De volgende is rond 21-12 (elke 7 dagen)."
+    assert next_periodic_text(last, None) == ""
+
+
+def test_outdoor_average_and_total_aux_hours_are_shown(filled, monkeypatch):
+    at = run_view("heating_curve", filled, monkeypatch)
+    assert not at.exception
+    outdoor = next(m for m in at.metric if m.label.startswith("Buiten"))
+    assert "gemiddeld" in outdoor.proto.delta
+    at = run_view("energy", filled, monkeypatch)
+    aux = next(m for m in at.metric if m.label == "Bijverwarming vandaag")
+    assert aux.proto.delta.startswith("totaal ")
