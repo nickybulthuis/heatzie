@@ -37,6 +37,7 @@ ROLES: dict[str, str] = {
     "dhw_periodic_stop": "Stoptemperatuur periodiek verhogen",
     # Status
     "priority": "Prioriteit",
+    "dhw_valve": "Wisselklep warm water",
     "alarm": "Alarm",
     "alarm_outdoor_unit": "Alarm buitendeel",
     # Compressor

@@ -229,3 +229,97 @@ registers:
     note: >-
       Internal NIBE value; meaning not documented. Shown on the register page only.
       Not in the register export of an SMO S40 + S2060-6 (2026-12).
+
+  # --- Added from the register export (2026-12) -----------------------------
+  - id: eb101_bp4_condenser_pressure
+    name: Condensordruk (EB101-BP4)
+    address: 1801
+    function: input
+    type: s16
+    factor: 10
+    unit: bar
+    group: refrigerant
+    note: Titled "Druksensor, condensor (EB101-BP4)" in the export.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: eb101_bp8_low_pressure
+    name: Lage druk (EB101-BP8)
+    address: 1802
+    function: input
+    type: s16
+    factor: 10
+    unit: bar
+    group: refrigerant
+    note: Titled "Lage druk (EB101-BP8)" in the export.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: eb101_bt29_compressor
+    name: Compressortemperatuur (EB101-BT29)
+    address: 1482
+    function: input
+    type: s16
+    factor: 10
+    unit: °C
+    group: compressor
+    note: Titled "Compressorsensor (EB101-BT29)" in the export.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: eb101_bt39_outdoor_liquid
+    name: Vloeistofleiding buitendeel (EB101-BT39)
+    address: 2446
+    function: input
+    type: s16
+    factor: 10
+    unit: °C
+    group: outdoor_unit
+    note: Titled "Outdoor Liquid Line Temp sensor (EB101-BT39)" in the export.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: eb101_inverter_temp
+    name: Temperatuur omvormer (EB101-EP14)
+    address: 1967
+    function: input
+    type: s16
+    factor: 10
+    unit: °C
+    group: compressor
+    note: Titled "Temperatuur, omvormer (EB101-EP14)" in the export.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: eb101_compressor_status
+    name: Compressorstatus (EB101)
+    address: 1484
+    function: input
+    type: u8
+    unit: ""
+    group: compressor
+    note: Titled "Compressorstatus (EB101)" in the export. Value meanings not documented in the export.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: eb101_time_to_start
+    name: Compressor, tijd tot start (EB101-EP14)
+    address: 1485
+    function: input
+    type: u8
+    unit: min
+    group: compressor
+    note: Titled "Compressor, tijd tot start (EB101-EP14)" in the export.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: eb101_version
+    name: Versie (EB101)
+    address: 1451
+    function: input
+    type: u16
+    unit: ""
+    group: status
+    note: Titled "Versie (EB101)" in the export. Firmware of the outdoor unit; encoding not documented.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
