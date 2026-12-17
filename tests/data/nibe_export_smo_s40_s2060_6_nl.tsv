@@ -83,3 +83,5 @@ Eigen stooklijn, verwarming P1	MODBUS_HOLDING_REGISTER	45	1	°C	s8	5	80	45
 Auto-modus, starttemperatuur voor verwarming	MODBUS_HOLDING_REGISTER	184	10	°C	s16	-200	400	170
 Auto-modus, stoptemperatuur bijverwarming	MODBUS_HOLDING_REGISTER	185	10	°C	s16	-250	400	50
 Outdoor Liquid Line Temp sensor (EB101-BT39)	MODBUS_INPUT_REGISTER	2446	10	°C	s16	0	0	0
+Tot. productie	MODBUS_INPUT_REGISTER	3821	10	kWh	u32	0	0	0
+Tot. verbruik	MODBUS_INPUT_REGISTER	3823	10	kWh	u32	0	0	0
