@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
@@ -179,6 +179,24 @@ class DriverOptions(BaseModel):
     missing_value: int | None = -32768
 
 
+class Refrigerant(BaseModel):
+    """The refrigerant of the heat pump and how its pressure sensors read (overpressure or absolute)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    name: str
+    pressure: Literal["gauge", "absolute"]
+
+    @field_validator("name")
+    @classmethod
+    def _known(cls, v: str) -> str:
+        from heatzie.refrigerant import TABLES
+
+        if v not in TABLES:
+            raise ValueError(f"unknown refrigerant {v!r}; known: {', '.join(TABLES)}")
+        return v
+
+
 class ProfileHeader(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -189,6 +207,7 @@ class ProfileHeader(BaseModel):
     driver_options: dict[str, Any] = Field(default_factory=dict)
     source: str | None = None
     note: str | None = None
+    refrigerant: Refrigerant | None = None
 
 
 class MergedProfile(BaseModel):
@@ -200,6 +219,7 @@ class MergedProfile(BaseModel):
     driver: str
     driver_options: DriverOptions
     registers: list[Register]
+    refrigerant: Refrigerant | None = None
 
     @model_validator(mode="after")
     def _check_conflicts(self) -> MergedProfile:
@@ -316,6 +336,7 @@ def merge_profiles(paths: list[Path], profile_dir: Path | None = None) -> Merged
     profile_ids: list[str] = []
     driver: str | None = None
     driver_options: dict[str, Any] = {}
+    refrigerant: Refrigerant | None = None
 
     for path in paths:
         header, entries = load_profile_file(path)
@@ -325,6 +346,7 @@ def merge_profiles(paths: list[Path], profile_dir: Path | None = None) -> Merged
                 raise ProfileError(f"{path}: driver {header.driver!r} conflicts with {driver!r}")
             driver = header.driver
         driver_options.update(header.driver_options)
+        refrigerant = header.refrigerant or refrigerant
         for entry in entries:
             rid = entry["id"]
             if entry.get("disabled"):
@@ -359,6 +381,7 @@ def merge_profiles(paths: list[Path], profile_dir: Path | None = None) -> Merged
             driver=driver,
             driver_options=DriverOptions.model_validate({**base_options, **driver_options}),
             registers=registers,
+            refrigerant=refrigerant,
         )
     except ValidationError as exc:
         raise ProfileError(str(exc)) from exc

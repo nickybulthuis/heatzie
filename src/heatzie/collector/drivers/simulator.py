@@ -38,6 +38,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from heatzie.collector.decode import encode
 from heatzie.collector.drivers.base import DriverError
 from heatzie.profiles.model import Function, MergedProfile, Register
+from heatzie.refrigerant import saturation_pressure
 
 STEP_S = 10.0  # integration step in simulated seconds
 
@@ -353,6 +354,15 @@ class Simulation:
             "heating_offset": lambda: s.heating_offset,
             "supply_min": lambda: s.supply_min,
             "supply_max": lambda: s.supply_max,
+            "auto_heating_start": lambda: 17.0,
+            "auto_aux_stop": lambda: 5.0,
+            "own_curve_p1": lambda: 45.0,
+            "own_curve_p2": lambda: 40.0,
+            "own_curve_p3": lambda: 35.0,
+            "own_curve_p4": lambda: 32.0,
+            "own_curve_p5": lambda: 26.0,
+            "own_curve_p6": lambda: 15.0,
+            "own_curve_p7": lambda: 15.0,
             "dm_start_compressor": lambda: s.dm_start,
             "dm_diff_start_aux": lambda: s.dm_diff_aux,
             "dhw_mode": lambda: s.dhw_mode,
@@ -397,6 +407,10 @@ class Simulation:
             "defrosting": lambda: 1 if s.defrosting else 0,
             "time_to_defrost": lambda: round(self.minutes_to_defrost()),
             "evaporator_temp": lambda: s.outdoor - (8 if s.compressor_hz else 0),
+            # R290 overpressure at a condensing 2 K above the supply and evaporating 10 K below the outdoor air.
+            "condenser_pressure": lambda: saturation_pressure("R290", s.supply + (2 if s.compressor_hz else 0), True),
+            "low_pressure": lambda: saturation_pressure("R290", s.outdoor - (10 if s.compressor_hz else 0), True),
+            "compressor_time_to_start": lambda: 0,
             "charge_pump_speed": lambda: 0 if s.priority == PRIO_OFF else 45 + s.compressor_hz / 2,
             "compressor_current": lambda: s.compressor_power_w / 230,  # the S2060-6 has one phase
             **{

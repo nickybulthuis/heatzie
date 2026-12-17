@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import time
 
+import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
@@ -21,6 +22,28 @@ from heatzie.ui.glossary import HELP, intro
 
 PRIO_HEAT = 30  # NIBE priority value for heating
 SETTINGS = ("heating_curve", "heating_offset", "supply_min", "supply_max")
+# NIBE's own curve (heating curve 0): the supply temperature at seven outdoor temperatures, P1 at -30 °C to P7 at +30.
+OWN_CURVE = tuple((f"own_curve_p{n}", outdoor) for n, outdoor in zip(range(1, 8), range(-30, 31, 10), strict=True))
+OWN_CURVE_NUMBER = 0
+
+
+def own_curve(data: c.Data) -> pd.Series | None:
+    """The points of the own curve, by outdoor temperature, when that curve is the one in use."""
+    if data.value("heating_curve") != OWN_CURVE_NUMBER:
+        return None
+    points = {outdoor: data.value(role) for role, outdoor in OWN_CURVE}
+    points = {x: y for x, y in points.items() if y is not None}
+    return pd.Series(points).sort_index() if len(points) >= 2 else None
+
+
+def auto_mode_text(data: c.Data) -> str | None:
+    start, aux = data.value("auto_heating_start"), data.value("auto_aux_stop")
+    parts = []
+    if start is not None:
+        parts.append(f"de pomp verwarmt pas onder {c.nl(start, 0)} °C buiten")
+    if aux is not None:
+        parts.append(f"de bijverwarming mag alleen onder {c.nl(aux, 0)} °C bijspringen")
+    return ("Automodus: " + " en ".join(parts) + ".") if parts else None
 
 
 def render() -> None:
@@ -51,6 +74,8 @@ def render() -> None:
     curve = a.curve_by_outdoor(df, "outdoor_temp", ["supply_target", "supply_heating", "room_temp"])
     hours = df.groupby((df["outdoor_temp"] / 1.0).round())["_hours"].sum()
     c.show(chart(df, curve, data))
+    if (text := auto_mode_text(data)) is not None:
+        st.caption(text + " De stippellijnen in de grafiek tonen die grenzen.")
     st.caption(
         "Elk puntje is een meting; de zwarte lijn is de mediaan van de berekende aanvoer per graad buiten, de "
         "stippellijn de werkelijke aanvoer. De ster is nu. Kouder buiten staat rechts."
@@ -172,6 +197,29 @@ def chart(df: pd.DataFrame, curve: pd.DataFrame, data: c.Data) -> go.Figure:
                 marker=dict(symbol="star", size=16, color=c.COLORS["aux"], line=dict(width=1, color="#fff")),
             )
         )
+    own = own_curve(data)
+    if own is not None and not pts.empty:
+        lo, hi = pts["outdoor_temp"].min() - 3, pts["outdoor_temp"].max() + 3
+        xs = np.arange(np.floor(lo), np.ceil(hi) + 1)
+        fig.add_trace(
+            go.Scatter(
+                x=xs,
+                y=np.interp(xs, own.index, own.to_numpy()),
+                mode="lines",
+                name="Eigen stooklijn (ingesteld)",
+                line=dict(color="#7048e8", width=2, dash="dash"),
+            )
+        )
+    for role, text in (("auto_heating_start", "verwarmen onder"), ("auto_aux_stop", "bijverwarming onder")):
+        x = data.value(role)
+        if x is not None:
+            fig.add_vline(
+                x=x,
+                line=dict(color="#868e96", dash="dot", width=1),
+                annotation_text=f"{text} {c.nl(x, 0)} °C",
+                annotation_position="top",
+                annotation_font_color="#868e96",
+            )
     c.hline(fig, data.value("supply_min"), "min. aanvoer")
     c.hline(fig, data.value("supply_max"), "max. aanvoer")
     fig.update_xaxes(
