@@ -446,26 +446,21 @@ def sensor_picker(s: Settings) -> None:
     floors, groups = layout_lists(layout)
     place_columns = {
         "Verdieping": st.column_config.SelectboxColumn("Verdieping", options=floors),
-        "Groep": st.column_config.SelectboxColumn("Groep", options=groups, help="Bijvoorbeeld voor- of achterzijde"),
-        "Verwarming": st.column_config.SelectboxColumn(
-            "Verwarming", options=list(HEATING.values()), help="Hoe de kamer verwarmd wordt"
-        ),
+        "Groep": st.column_config.SelectboxColumn("Groep", options=groups),
+        "Verwarming": st.column_config.SelectboxColumn("Verwarming", options=list(HEATING.values())),
     }
     field_options = sorted(fields)
-    edited = st.data_editor(
+    edited = c.editor(
         pd.DataFrame(rows),
+        help=SENSOR_HELP,
         hide_index=True,
         width="stretch",
         disabled=["Apparaat", "Velden", "Laatst gezien"],
         column_config={
             "Bijhouden": st.column_config.CheckboxColumn("Bijhouden"),
-            "Apparaat": st.column_config.TextColumn("Apparaat", help="Het topic na het basistopic"),
-            "Temperatuur": st.column_config.SelectboxColumn(
-                "Temperatuur", options=field_options, help="Het veld met de temperatuur; leeg: niet bijhouden"
-            ),
-            "Luchtvochtigheid": st.column_config.SelectboxColumn(
-                "Luchtvochtigheid", options=field_options, help="Het veld met de luchtvochtigheid; leeg: niet bijhouden"
-            ),
+            "Apparaat": st.column_config.TextColumn("Apparaat"),
+            "Temperatuur": st.column_config.SelectboxColumn("Temperatuur", options=field_options),
+            "Luchtvochtigheid": st.column_config.SelectboxColumn("Luchtvochtigheid", options=field_options),
             **place_columns,
         },
         key="room_sensors",
@@ -480,8 +475,9 @@ def sensor_picker(s: Settings) -> None:
         }
         for n in layout.extra
     ]
-    extra = st.data_editor(
+    extra = c.editor(
         pd.DataFrame(extra_rows, columns=["Kamer", "Verdieping", "Groep", "Verwarming"]),
+        help={"Kamer": "De naam van een kamer zonder sensor. Voeg onderaan een regel toe voor een nieuwe kamer."},
         hide_index=True,
         width="stretch",
         num_rows="dynamic",
@@ -497,6 +493,17 @@ def sensor_picker(s: Settings) -> None:
             return
         save_layout(s.data_dir, edited_layout(edited, extra, floors, groups))
         save_sensors(s, edited_sensors(edited))
+
+
+SENSOR_HELP = {
+    "Bijhouden": "Aanvinken om de metingen van deze sensor op te slaan en op de pagina Huis te tonen.",
+    "Apparaat": "Het MQTT-topic van de sensor, na het basistopic. Zo herken je welke sensor het is.",
+    "Naam": "Hoe de sensor in HeatZIE heet, bijvoorbeeld de kamer waar hij hangt. Elke naam maar één keer.",
+    "Temperatuur": "Het veld in het bericht van de sensor met de temperatuur. Leeg: geen temperatuur bijhouden.",
+    "Luchtvochtigheid": "Het veld in het bericht van de sensor met de luchtvochtigheid. Leeg: niet bijhouden.",
+    "Velden": "Alle velden die de sensor stuurt, zodat je ziet waaruit je kunt kiezen.",
+    "Laatst gezien": "Wanneer de sensor voor het laatst iets stuurde.",
+}
 
 
 def unique_names(devices: list[str], chosen: dict[str, str]) -> dict[str, str]:
@@ -543,8 +550,12 @@ def layout_lists(layout: Layout) -> tuple[list[str], list[str]]:
     """Two small editable lists side by side: the floors (top to bottom) and the groups (the grid's columns)."""
     left, right = st.columns(2)
     with left:
-        floors = st.data_editor(
+        floors = c.editor(
             pd.DataFrame({"Verdieping": list(layout.floors)}),
+            help={
+                "Verdieping": "De verdiepingen van je huis, de bovenste eerst, bijvoorbeeld zolder, eerste "
+                "verdieping, begane grond. Voeg onderaan een regel toe of verwijder er een."
+            },
             hide_index=True,
             width="stretch",
             num_rows="dynamic",
@@ -552,7 +563,7 @@ def layout_lists(layout: Layout) -> tuple[list[str], list[str]]:
             key="layout_floors",
         )
     with right:
-        groups = st.data_editor(
+        groups = c.editor(
             pd.DataFrame({"Groep": list(layout.groups)}),
             hide_index=True,
             width="stretch",

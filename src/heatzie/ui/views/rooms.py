@@ -880,7 +880,7 @@ SUMMARY_HELP = {
     "Max (°C)": "De hoogste gemeten temperatuur in de gekozen periode.",
     "Gem. RV (%)": "De gemiddelde relatieve luchtvochtigheid. 40–60 % is prettig en gezond.",
     "Max RV (%)": "De hoogste relatieve luchtvochtigheid. Vaak boven 65 % geeft kans op schimmel.",
-    "Laatste meting": "Wanneer de sensor voor het laatst een waarde stuurde. Lang geleden: kijk of de sensor nog werkt.",
+    "Laatste meting": "Wanneer de sensor voor het laatst een waarde stuurde. Lang geleden: werkt de sensor nog?",
 }
 
 
