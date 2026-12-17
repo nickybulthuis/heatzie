@@ -20,15 +20,19 @@ from plotly.subplots import make_subplots
 from heatzie import analysis as a
 from heatzie import events as ev
 from heatzie.ui import common as c
+from heatzie.ui.glossary import HELP, intro
 
 AFTER_MIN = 15  # minutes after a defrost that still count as its recovery
 
 
 def render() -> None:
     st.header("Ontdooien")
-    st.caption(
-        "Rond het vriespunt bevriest de verdamper van het buitendeel. De pomp ontdooit dan een paar minuten door de "
-        "kringloop om te keren: warmte uit het verwarmingswater gaat naar buiten. Veel ontdooiingen kosten energie."
+    intro(
+        "Een luchtwarmtepomp moet bij koud, vochtig weer af en toe zijn buitendeel ontdooien. Hier zie je hoe vaak en "
+        "hoe lang dat gebeurt, en of de bijverwarming daardoor bijspringt.",
+        HELP["defrost"]
+        + "\n\nDe meeste ontdooiingen vallen bij vochtig weer rond het vriespunt: dan zit er het meeste water in de "
+        "lucht dat op de verdamper kan bevriezen. Bij strenge, droge vorst is het vaak minder.",
     )
     data = c.Data.load()
     exact = data.has("defrosting")
@@ -77,13 +81,20 @@ def live(since: int, exact: bool) -> None:
 
     col = st.columns(5)
     if exact:
-        col[0].metric(data.label("defrosting", "Nu aan het ontdooien"), data.text("defrosting"))
+        col[0].metric(data.label("defrosting", "Nu aan het ontdooien"), data.text("defrosting"), help=HELP["defrost"])
     word = "geschat" if not exact else None
-    col[1].metric("Vandaag", f"{len(today_minutes)}×", delta=word, delta_color="off", delta_arrow="off")
+    col[1].metric(
+        "Vandaag",
+        f"{len(today_minutes)}×",
+        delta=word,
+        delta_color="off",
+        delta_arrow="off",
+        help="Aantal ontdooiingen sinds middernacht.",
+    )
     col[2].metric(
         "Gemiddelde duur",
         "–" if minutes.empty else f"{minutes.mean():.1f} min".replace(".", ","),
-        help="Over de gekozen periode",
+        help="Gemiddelde duur van een ontdooiing over de gekozen periode.",
     )
     if around is not None and with_elk is not None:
         elk_minutes = float(around["aux_during"].sum() + around["aux_after"].sum())
@@ -100,7 +111,8 @@ def live(since: int, exact: bool) -> None:
         col[4].metric(
             "Tijd tot ontdooien",
             data.text("time_to_defrost"),
-            help="Volgens de pomp; loopt alleen af terwijl de compressor draait",
+            help="Volgens de pomp: hoe lang de compressor nog draait tot de volgende ontdooiing. Loopt alleen af "
+            "terwijl de compressor draait.",
         )
 
     if spans.empty:
@@ -228,3 +240,7 @@ def detail(data: c.Data, spans: pd.DataFrame, aux: pd.DataFrame | None) -> None:
         c.shade(fig, aux[aux["end"] >= df.index[0]], c.COLORS["aux"], "bijverwarming (ELK)", opacity=0.15)
     fig.update_yaxes(title_text="°C")
     c.show(c.layout(fig, height=340, title="Laatste 24 uur: aanvoer en retour"))
+    st.caption(
+        "Tijdens een ontdooiing (blauw vlak) zakt de aanvoer, soms onder de retour: de pomp haalt dan warmte uit het "
+        "verwarmingswater."
+    )

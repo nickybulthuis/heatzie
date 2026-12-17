@@ -11,20 +11,37 @@ import streamlit as st
 
 from heatzie.profiles.roles import ROLES
 from heatzie.ui import common as c
+from heatzie.ui.glossary import intro
 from heatzie.ui.views import export_import
 
+STATUS_HELP = {
+    "found": "Registers die antwoorden met een geldige waarde. Alleen deze verschijnen op de andere pagina's.",
+    "missing": "Het register bestaat, maar de pomp meldt dat er geen voeler op is aangesloten (bijvoorbeeld een "
+    "accessoire dat je niet hebt).",
+    "not_found": "De pomp kent dit adres niet. Normaal voor registers van andere modellen of accessoires in het "
+    "profiel.",
+    "error": "Lezen mislukte, bijvoorbeeld door een time-out. De collector probeert het opnieuw.",
+}
 STATUS_NL = {"found": "gevonden", "missing": "geen sensor", "not_found": "niet gevonden", "error": "fout"}
 
 
 def render() -> None:
     st.header("Registers")
+    intro(
+        "Voor als je wilt weten waar de cijfers vandaan komen. Een register is een genummerd geheugenvakje in de "
+        "regelaar dat HeatZIE via Modbus uitleest; hier zie je welke registers antwoorden en met welke waarde.",
+        "Bij het opstarten probeert HeatZIE alle registers uit de gekozen profielen (de probe) en gebruikt alleen wat "
+        "antwoordt. Een rol is wat een register betekent, zoals buitentemperatuur; de pagina's vragen om een rol, niet "
+        "om een adres, zodat ze voor elke pomp werken. Welke registers jouw pomp heeft, staat in de registerexport "
+        "die je van de pomp op een USB-stick kunt zetten; die kun je hier inlezen om het profiel te controleren.",
+    )
     data = c.Data.load()
     meta = c.store().meta()
 
     counts = pd.Series([r.status for r in data.probe.values()]).value_counts()
     col = st.columns(5)
     for i, status in enumerate(("found", "missing", "not_found", "error")):
-        col[i].metric(STATUS_NL[status].capitalize(), int(counts.get(status, 0)))
+        col[i].metric(STATUS_NL[status].capitalize(), int(counts.get(status, 0)), help=STATUS_HELP[status])
     probe_at = meta.get("probe_at")
     requested = meta.get("probe_requested")
     with col[4]:
