@@ -17,6 +17,7 @@ import streamlit as st
 
 from heatzie import analysis as a
 from heatzie.ui import common as c
+from heatzie.ui.glossary import HELP, intro
 
 PRIO_HEAT = 30  # NIBE priority value for heating
 SETTINGS = ("heating_curve", "heating_offset", "supply_min", "supply_max")
@@ -24,10 +25,14 @@ SETTINGS = ("heating_curve", "heating_offset", "supply_min", "supply_max")
 
 def render() -> None:
     st.header("Stooklijn")
-    st.caption(
-        "De stooklijn bepaalt welke aanvoertemperatuur de pomp berekent bij een buitentemperatuur. Hieronder staat de "
-        "lijn zoals de pomp hem in de praktijk toepast, uit de opgeslagen metingen, met daarnaast de werkelijke "
-        "aanvoer tijdens verwarmen."
+    intro(
+        "De stooklijn is de belangrijkste instelling voor comfort en verbruik: hij bepaalt hoe warm het "
+        "verwarmingswater wordt bij elke buitentemperatuur. Hier zie je de lijn zoals de pomp hem in de praktijk "
+        "toepast, met de werkelijke aanvoer tijdens verwarmen, zodat je kunt zien of hij hoger staat dan nodig.",
+        HELP["heating_curve"]
+        + "\n\n"
+        + HELP["lift"]
+        + " Daarom is de laagste stooklijn waarbij het huis nog warm genoeg wordt meestal de zuinigste.",
     )
     data = c.Data.load()
     if not data.has("outdoor_temp", "supply_target"):
@@ -46,6 +51,10 @@ def render() -> None:
     curve = a.curve_by_outdoor(df, "outdoor_temp", ["supply_target", "supply_heating", "room_temp"])
     hours = df.groupby((df["outdoor_temp"] / 1.0).round())["_hours"].sum()
     c.show(chart(df, curve, data))
+    st.caption(
+        "Elk puntje is een meting; de zwarte lijn is de mediaan van de berekende aanvoer per graad buiten, de "
+        "stippellijn de werkelijke aanvoer. De ster is nu. Kouder buiten staat rechts."
+    )
     if not heating_known:
         st.caption("Prioriteit is niet beschikbaar: de werkelijke aanvoer bevat ook warmwaterladingen.")
     table(curve, hours, data)
@@ -67,13 +76,13 @@ def curve_changes(data: c.Data, since: int) -> None:
 
 def settings_tiles(data: c.Data) -> None:
     cols = st.columns(4)
-    cols[0].metric(data.label("outdoor_temp", "Buiten"), data.text("outdoor_temp"))
-    cols[1].metric("Berekende aanvoer", data.text("supply_target"))
+    cols[0].metric(data.label("outdoor_temp", "Buiten"), data.text("outdoor_temp"), help=HELP["outdoor_temp"])
+    cols[1].metric("Berekende aanvoer", data.text("supply_target"), help=HELP["supply_target"])
     available = [role for role in SETTINGS if data.has(role)]
     if available:
         sub = st.columns(4)
         for col, role in zip(sub, available, strict=False):  # at most four tiles
-            col.metric(c.ROLES[role], data.text(role))
+            col.metric(c.ROLES[role], data.text(role), help=HELP.get(role))
     else:
         cols[2].metric(
             "Stooklijn",
@@ -82,7 +91,7 @@ def settings_tiles(data: c.Data) -> None:
             "met de rol heating_curve (en eventueel heating_offset).",
         )
     if data.has("room_temp"):
-        cols[3].metric(data.label("room_temp", "Kamer"), data.text("room_temp"))
+        cols[3].metric(data.label("room_temp", "Kamer"), data.text("room_temp"), help=HELP["room_temp"])
 
 
 @st.cache_data(ttl=300, show_spinner="Stooklijn berekenen…")

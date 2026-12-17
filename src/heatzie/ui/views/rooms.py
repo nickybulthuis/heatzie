@@ -31,6 +31,7 @@ from heatzie.layout import (
 )
 from heatzie.profiles import Register
 from heatzie.ui import common as c
+from heatzie.ui.glossary import intro
 from heatzie.ui.schematic import (
     IDLE,
     INK,
@@ -566,6 +567,10 @@ def pump_strip(data: c.Data, max_age_s: float, now: float | None = None) -> list
 
 def render() -> None:
     st.header("Huis")
+    intro(
+        "De warmtepomp regelt op de buitentemperatuur en weet niet hoe warm het binnen is. Met kamersensoren zie je "
+        "hier per kamer en per verdieping hoe warm en vochtig het is, en of de stooklijn bij je huis past."
+    )
     if not c.Data.load().rooms():
         from heatzie.ui.pages import link  # late: pages imports the views
 
@@ -656,6 +661,8 @@ def curve_check() -> None:
         step=0.5,
         key="rooms_target",
         width=220,
+        help="De temperatuur die je binnen wilt hebben. Alleen voor deze vergelijking; HeatZIE verandert niets aan de "
+        "pomp.",
     )
     slope = a.indoor_slope(days)
     kind, text = a.curve_verdict(slope, float(days["house"].mean()), target)

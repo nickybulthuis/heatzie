@@ -107,12 +107,14 @@ def test_series_with_a_step_averages_in_the_database(tmp_path):
     assert len(store.series(["a", "b"], 1000, 1120)) == 360  # without a step: every sample
 
 
-def test_notes_are_kept_and_can_be_deleted(tmp_path):
+def test_notes_are_kept_edited_and_deleted(tmp_path):
     store = Store(tmp_path / "db.sqlite")
     first = store.add_note(1000, "  filter schoongemaakt ")
     store.add_note(2000, "radiatorkraan open")
     assert store.notes() == [(first, 1000, "filter schoongemaakt"), (first + 1, 2000, "radiatorkraan open")]
     assert [n[2] for n in store.notes(1500)] == ["radiatorkraan open"]
+    store.update_note(first, 3000, " filter vervangen ")
+    assert store.notes()[-1] == (first, 3000, "filter vervangen")
     store.delete_note(first)
     assert len(store.notes()) == 1
 

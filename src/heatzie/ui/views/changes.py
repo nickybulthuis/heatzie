@@ -18,6 +18,7 @@ import streamlit as st
 from heatzie import analysis as a
 from heatzie.profiles.roles import ROLES
 from heatzie.ui import common as c
+from heatzie.ui.glossary import HELP, intro
 
 PERIODS = {"30 dagen": 30, "1 jaar": 365, "alles": 365 * 50}
 # Figure key -> (label, digits, better when lower: True/False, None when neither).
@@ -42,9 +43,14 @@ WEATHER_WARNING_K = 3.0  # mean outdoor temperature differs this much: the compa
 
 def render() -> None:
     st.header("Wijzigingen")
-    st.caption(
-        "Elke wijziging van een instelling van de pomp, wat er daarna gebeurde, en je eigen logboek. "
-        "Wijzigingen en notities staan ook als stippellijn in de grafieken op de andere pagina's."
+    intro(
+        "Heb je iets aan de pomp veranderd, zoals de stooklijn? Hier zie je of dat beter of slechter uitpakte: de "
+        "dagen "
+        "ervoor naast de dagen erna. Houd ook een logboek bij (filter schoongemaakt, monteur geweest).",
+        "HeatZIE ziet elke wijziging van een instelling van de pomp vanzelf. Wijzigingen en notities staan ook als "
+        "stippellijn in de grafieken op de andere pagina's.\n\n"
+        "De vergelijking gaat per graaddag, zodat een koudere week na de wijziging niet als slechtere instelling "
+        "telt. " + HELP["degree_days"],
     )
     data = c.Data.load()
     choice = st.segmented_control("Periode", list(PERIODS), default="1 jaar", key="changes_period") or "1 jaar"
@@ -117,8 +123,20 @@ def compare(data: c.Data, changes: pd.DataFrame) -> None:
         st.caption("Zodra er een wijziging of notitie is, vergelijk je hier de dagen ervoor met de dagen erna.")
         return
     cols = st.columns([3, 1])
-    label = cols[0].selectbox("Wijziging", [o[0] for o in options], key="compare_change")
-    n_days = cols[1].number_input("Dagen ervoor en erna", 3, 60, 7, key="compare_days")
+    label = cols[0].selectbox(
+        "Wijziging",
+        [o[0] for o in options],
+        key="compare_change",
+        help="De wijziging of notitie waarvan je het effect wilt zien.",
+    )
+    n_days = cols[1].number_input(
+        "Dagen ervoor en erna",
+        3,
+        60,
+        7,
+        key="compare_days",
+        help="Hoeveel dagen voor en na de wijziging je vergelijkt. Meer dagen middelt het weer beter uit.",
+    )
     at = dict(options)[label]
     since = int((at - pd.DateOffset(days=int(n_days) + 1)).timestamp())
     days = data.daily(since)
@@ -170,24 +188,68 @@ def compare(data: c.Data, changes: pd.DataFrame) -> None:
 
 
 def logbook(data: c.Data, since: int) -> None:
-    with st.form("note", clear_on_submit=True):
+    # The fields get a fixed key and their default once, through session state: a default of "now" passed as
+    # ``value`` changes every minute, which makes Streamlit see a new widget and throw away the time you set.
+    if "note_day" not in st.session_state:
+        now = _now()
+        st.session_state["note_day"] = now.date()
+        st.session_state["note_time"] = now.time().replace(second=0, microsecond=0)
+    with st.form("note"):
         cols = st.columns([1, 1, 4])
-        now = pd.Timestamp(time.time(), unit="s", tz="UTC").tz_convert(c.tz())
-        day = cols[0].date_input("Datum", value=now.date(), format="DD-MM-YYYY")
-        moment = cols[1].time_input("Tijd", value=now.time().replace(second=0, microsecond=0))
-        text = cols[2].text_input("Notitie", placeholder="bijv. filter schoongemaakt, radiatorkraan zolder open")
+        day = cols[0].date_input("Datum", key="note_day", format="DD-MM-YYYY")
+        moment = cols[1].time_input("Tijd", key="note_time", step=60)
+        text = cols[2].text_input(
+            "Notitie", key="note_text", placeholder="bijv. filter schoongemaakt, radiatorkraan zolder open"
+        )
         if st.form_submit_button("Toevoegen") and text.strip():
-            when = pd.Timestamp(dt.datetime.combine(day, moment)).tz_localize(c.tz())
-            data.store.add_note(int(when.timestamp()), text)
+            data.store.add_note(_ts(day, moment), text)
+            for key in ("note_day", "note_time", "note_text"):
+                del st.session_state[key]
             st.rerun()
     notes = data.notes(since)
     if notes.empty:
         st.caption("Nog geen notities in deze periode.")
         return
+    editing = st.session_state.get("note_editing")
     for note_id, when, text in notes.iloc[::-1].itertuples(index=False):
-        cols = st.columns([1, 5, 1])
+        note_id = int(note_id)
+        if note_id == editing:
+            edit_note(data, note_id, when, text)
+            continue
+        cols = st.columns([1, 5, 1, 1])
         cols[0].write(f"{when:%d-%m-%Y %H:%M}")
         cols[1].write(text)
-        if cols[2].button("Verwijderen", key=f"note_del_{note_id}", type="tertiary"):
-            data.store.delete_note(int(note_id))
+        if cols[2].button("Bewerken", key=f"note_edit_{note_id}", type="tertiary"):
+            st.session_state["note_editing"] = note_id
             st.rerun()
+        if cols[3].button("Verwijderen", key=f"note_del_{note_id}", type="tertiary"):
+            data.store.delete_note(note_id)
+            st.rerun()
+
+
+def edit_note(data: c.Data, note_id: int, when: pd.Timestamp, text: str) -> None:
+    with st.form(f"note_form_{note_id}"):
+        cols = st.columns([1, 1, 4])
+        day = cols[0].date_input("Datum", value=when.date(), format="DD-MM-YYYY", key=f"note_day_{note_id}")
+        moment = cols[1].time_input(
+            "Tijd", value=when.time().replace(second=0, microsecond=0), step=60, key=f"note_time_{note_id}"
+        )
+        new_text = cols[2].text_input("Notitie", value=text, key=f"note_text_{note_id}")
+        buttons = st.columns([1, 1, 6])
+        save = buttons[0].form_submit_button("Opslaan", type="primary")
+        cancel = buttons[1].form_submit_button("Annuleren")
+    if save and new_text.strip():
+        data.store.update_note(note_id, _ts(day, moment), new_text)
+    if save or cancel:
+        st.session_state.pop("note_editing", None)
+        for key in (f"note_day_{note_id}", f"note_time_{note_id}", f"note_text_{note_id}"):
+            st.session_state.pop(key, None)
+        st.rerun()
+
+
+def _now() -> pd.Timestamp:
+    return pd.Timestamp(time.time(), unit="s", tz="UTC").tz_convert(c.tz())
+
+
+def _ts(day: dt.date, moment: dt.time) -> int:
+    return int(pd.Timestamp(dt.datetime.combine(day, moment)).tz_localize(c.tz()).timestamp())

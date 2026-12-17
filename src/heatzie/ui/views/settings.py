@@ -28,43 +28,56 @@ from heatzie.profiles.rooms import (
     rooms_yaml,
 )
 from heatzie.ui import common as c
+from heatzie.ui.glossary import HELP, intro
 
 SOURCES = {"pump": "Warmtepomp (Modbus TCP)", "sim": "Simulator (zonder pomp)"}
 
 
+TABS = ("Warmtepomp", "Kamersensoren", "kWh-meter", "Installatie")
+
+
 def render() -> None:
     st.header("Instellingen")
-    st.caption(
-        "De verbinding met de warmtepomp. HeatZIE leest alleen: er wordt niets naar de pomp geschreven. "
-        "Na opslaan verbindt de collector opnieuw en zoekt hij uit welke registers antwoorden."
+    intro(
+        "Hier vertel je HeatZIE waar de warmtepomp en de optionele meters te vinden zijn, en een paar gegevens over je "
+        "installatie. HeatZIE leest alleen: er wordt niets naar de pomp geschreven.",
+        "- **Warmtepomp**: het adres van de regelaar en welke profielen (lijsten met registers) bij jouw pomp horen. "
+        "Na opslaan verbindt de collector opnieuw en zoekt hij uit welke registers antwoorden.\n"
+        "- **Kamersensoren**: optionele temperatuur- en vochtsensoren per kamer via MQTT, voor de pagina Huis.\n"
+        "- **kWh-meter**: een optionele HomeWizard-meter die het stroomverbruik echt meet.\n"
+        "- **Installatie**: boilerinhoud, vermogen van de bijverwarming, graaddagen en stroomprijs, voor schattingen "
+        "en kosten.",
     )
     s = c.settings()
+    # Outside the tabs: the connection status refreshes on its own and matters whichever tab is open.
     status()
-    form(s)
-    st.divider()
-    st.subheader("Kamersensoren (MQTT)")
-    st.caption(
-        "Optioneel: temperatuur en luchtvochtigheid per kamer via MQTT, bijvoorbeeld uit Zigbee2MQTT, ESPHome, Tasmota "
-        "of Shelly. HeatZIE luistert alleen mee op de "
-        "broker en stuurt niets. De sensoren verschijnen op de pagina Huis."
-    )
-    mqtt_form(s)
-    sensor_picker(s)
-    st.divider()
-    st.subheader("kWh-meter (HomeWizard)")
-    st.caption(
-        "Optioneel: een HomeWizard kWh-meter in de voeding van de warmtepomp meet de elektra echt, in plaats van "
-        "het vermogensregister van de pomp. Zet eerst in de HomeWizard Energy-app de lokale API aan voor de meter. "
-        "HeatZIE leest alleen."
-    )
-    meter_form(s)
-    st.divider()
-    st.subheader("Installatie")
-    st.caption(
-        "Gegevens over je installatie die de pomp niet doorgeeft. HeatZIE gebruikt ze alleen voor schattingen "
-        "(warmteverlies van de boiler in W, energie van de bijverwarming in kWh) en voor graaddagen."
-    )
-    installation_form(s)
+    # Keyed and tracked, so the open tab survives the rerun after saving a form; every tab is still drawn on each
+    # run, so what is typed in a hidden tab is kept.
+    pump, sensors, meter, installation = st.tabs(TABS, key="settings_tab", on_change="rerun")
+    with pump:
+        form(s)
+    with sensors:
+        st.caption(
+            "Optioneel: temperatuur en luchtvochtigheid per kamer via MQTT, bijvoorbeeld uit Zigbee2MQTT, ESPHome, "
+            "Tasmota of Shelly. MQTT is een berichtensysteem waarop sensoren hun metingen publiceren bij een "
+            "centrale broker. HeatZIE luistert alleen mee op de broker en stuurt niets. De sensoren verschijnen op de "
+            "pagina Huis."
+        )
+        mqtt_form(s)
+        sensor_picker(s)
+    with meter:
+        st.caption(
+            "Optioneel: een HomeWizard kWh-meter in de voeding van de warmtepomp meet de elektra echt, in plaats van "
+            "het vermogensregister van de pomp. Zet eerst in de HomeWizard Energy-app de lokale API aan voor de "
+            "meter. HeatZIE leest alleen."
+        )
+        meter_form(s)
+    with installation:
+        st.caption(
+            "Gegevens over je installatie die de pomp niet doorgeeft. HeatZIE gebruikt ze alleen voor schattingen "
+            "(warmteverlies van de boiler in W, energie van de bijverwarming in kWh), voor graaddagen en voor kosten."
+        )
+        installation_form(s)
     st.divider()
     origin(s)
 
@@ -83,7 +96,7 @@ def status() -> None:
         else:
             st.info("Verbinden en registers zoeken…", icon=":material/sync:")
     elif state == NOT_CONFIGURED:
-        st.warning("Nog geen warmtepomp ingesteld. Vul hieronder het adres in, of kies de simulator.")
+        st.warning("Nog geen warmtepomp ingesteld. Vul op het tabblad Warmtepomp het adres in, of kies de simulator.")
     elif state.startswith("error"):
         connection_error(state)
     elif isinstance(probe_at, (int, float)):
@@ -118,6 +131,7 @@ def form(s: Settings) -> None:
             format_func=SOURCES.get,
             index=1 if s.simulate else 0,
             horizontal=True,
+            help="Kies de simulator om HeatZIE te proberen zonder warmtepomp: die verzint realistische meetwaarden.",
         )
         col = st.columns([3, 1, 1])
         host = col[0].text_input(
@@ -126,9 +140,21 @@ def form(s: Settings) -> None:
             placeholder="bijv. 192.168.1.50",
             help="IP-adres of hostnaam van de regelaar op je netwerk (NIBE: menu 5.2). Niet nodig voor de simulator.",
         )
-        port = col[1].number_input("Poort", min_value=1, max_value=65535, value=s.nibe_port or 502, step=1)
+        port = col[1].number_input(
+            "Poort",
+            min_value=1,
+            max_value=65535,
+            value=s.nibe_port or 502,
+            step=1,
+            help="Modbus TCP gebruikt poort 502; alleen veranderen als je netwerk dat anders doorstuurt.",
+        )
         unit = col[2].number_input(
-            "Unit-id", min_value=1, max_value=247, value=s.nibe_unit_id or 1, step=1, help="Slave-id; NIBE: 1"
+            "Unit-id",
+            min_value=1,
+            max_value=247,
+            value=s.nibe_unit_id or 1,
+            step=1,
+            help="Het nummer van het apparaat op de Modbus-verbinding (slave-id). Bij NIBE is dat 1.",
         )
         poll = st.slider(
             "Meetinterval (seconden)",
@@ -136,14 +162,17 @@ def form(s: Settings) -> None:
             max_value=120,
             value=int(min(max(s.poll_interval, 10), 120)),
             step=5,
-            help="NIBE raadt 15-30 seconden aan. Vaker vragen kan de regelaar laten vastlopen.",
+            help="Hoe vaak HeatZIE de pomp uitleest. 15-30 seconden is genoeg; vaker vragen kan de regelaar laten "
+            "vastlopen.",
         )
         selected = st.multiselect(
             "Profielen (combinatie van regelaar en buitendeel)",
             [ref for ref, _ in profiles],
             default=[p for p in s.profiles if p in names],
             format_func=lambda ref: f"{names.get(ref, ref)}  ({ref})",
-            help="In volgorde: latere profielen overschrijven eerdere. Eigen correcties in profiles/user "
+            help="Een profiel is de lijst met registers (meetwaarden) van een apparaat. Kies de regelaar en het "
+            "buitendeel "
+            "die je hebt. In volgorde: latere profielen overschrijven eerdere. Eigen correcties in profiles/user "
             "worden altijd als laatste toegepast.",
         )
         submitted = st.form_submit_button("Opslaan en verbinden", type="primary")
@@ -188,7 +217,7 @@ def save(s: Settings, simulate: bool, host: str, port: int, unit: int, poll: int
         },
     )
     applied()
-    st.success("Opgeslagen. De collector verbindt opnieuw; de status hierboven ververst vanzelf.")
+    st.success("Opgeslagen. De collector verbindt opnieuw; de status bovenaan ververst vanzelf.")
 
 
 def meter_form(s: Settings) -> None:
@@ -233,8 +262,9 @@ def installation_form(s: Settings) -> None:
             max_value=20.0,
             value=float(s.aux_step_kw or 0.0),
             step=0.5,
-            help="0: onbekend. Het elektrisch vermogen van één trap bijverwarming; staat op het typeplaatje of in "
-            "de installatiehandleiding. Daarmee schat HeatZIE de kWh van de bijverwarming.",
+            help="0: onbekend. Het elektrisch vermogen van één trap bijverwarming (ELK), het elektrische element dat "
+            "bijspringt als de warmtepomp het alleen niet redt. Staat op het typeplaatje of in de "
+            "installatiehandleiding. Daarmee schat HeatZIE de kWh van de bijverwarming.",
         )
         base = col[2].number_input(
             "Basis graaddagen (°C)",
@@ -242,7 +272,7 @@ def installation_form(s: Settings) -> None:
             max_value=22.0,
             value=float(s.degree_day_base),
             step=0.5,
-            help="Een dag telt (basis − gemiddelde buitentemperatuur) graaddagen. 18 °C is in Nederland gebruikelijk.",
+            help=HELP["degree_days"] + " 18 °C is in Nederland gebruikelijk.",
         )
         tariff = col[3].number_input(
             "Stroomprijs (€ per kWh)",
@@ -301,7 +331,8 @@ def mqtt_form(s: Settings) -> None:
             "Adres van de MQTT-broker",
             value=s.mqtt_host or "",
             placeholder="bijv. 192.168.1.20 (leeg: geen kamersensoren)",
-            help="De broker waar je sensoren naartoe publiceren, bijvoorbeeld Mosquitto.",
+            help="De broker is de centrale MQTT-server waar je sensoren hun metingen naartoe sturen, bijvoorbeeld "
+            "Mosquitto.",
         )
         port = col[1].number_input("Poort", min_value=1, max_value=65535, value=s.mqtt_port, step=1, key="mqtt_port")
         base = col[2].text_input(

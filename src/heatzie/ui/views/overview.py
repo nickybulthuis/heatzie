@@ -15,6 +15,7 @@ from plotly.subplots import make_subplots
 
 from heatzie import analysis as a
 from heatzie.ui import common as c
+from heatzie.ui.glossary import HELP, intro
 
 PERIODS = {"Week": 7, "Maand": 30}
 PREVIOUS = "periode ervoor"
@@ -124,9 +125,10 @@ FIGURES: list[tuple[str, str, object, bool | None, str, str]] = [
 
 def render() -> None:
     st.header("Overzicht")
-    st.caption(
+    intro(
         "Hoe zuinig de installatie de laatste tijd liep, tegen de periode ervoor. Per graaddag, zodat een koude week "
-        "niet als slechte week telt. Dit zijn aanwijzingen, geen COP: HeatZIE meet geen warmte."
+        "niet als slechte week telt. Groen is beter, rood slechter; houd de muis op een (?) voor uitleg.",
+        HELP["degree_days"] + "\n\n" + HELP["kwh_per_degree_day"] + "\n\n" + HELP["cop"],
     )
     data = c.Data.load()
     s = c.settings()

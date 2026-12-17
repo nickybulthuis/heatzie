@@ -17,6 +17,7 @@ from plotly.subplots import make_subplots
 from heatzie import analysis as a
 from heatzie import events as ev
 from heatzie.ui import common as c
+from heatzie.ui.glossary import HELP, intro
 
 # Refrigerant circuit sensors, hot side first.
 REFRIGERANT = (
@@ -33,9 +34,12 @@ LIMIT_HZ = 5  # actual this far below requested counts as limited
 
 def render() -> None:
     st.header("Compressor")
-    st.caption(
-        "Een run is de tijd dat de compressor draait. Korte runs met korte pauzes ertussen heten pendelen: dat "
-        f"slijt de compressor en kost rendement. Runs korter dan {SHORT_RUN_MIN} minuten tellen hier als kort."
+    intro(
+        "De compressor is het hart van de warmtepomp. Hier zie je hoe vaak hij start en hoe lang hij draait: weinig, "
+        "lange runs zijn goed; veel korte runs (pendelen) slijten de compressor en kosten rendement.",
+        HELP["compressor_run"] + f" Runs korter dan {SHORT_RUN_MIN} minuten tellen hier als kort.\n\n"
+        "Pendelen gebeurt vooral als het huis minder warmte vraagt dan de pomp op zijn laagste toerental levert, "
+        "meestal bij zacht weer. " + HELP["compressor_hz"],
     )
     data = c.Data.load()
     if not data.has("compressor_hz"):
@@ -74,10 +78,16 @@ def with_cycle_columns(runs: pd.DataFrame) -> pd.DataFrame:
 def summary(runs: pd.DataFrame, today: pd.Timestamp) -> None:
     col = st.columns(4)
     todays = runs[runs["start"] >= today] if not runs.empty else runs
-    col[0].metric("Starts vandaag", len(todays))
+    col[0].metric(
+        "Starts vandaag", len(todays), help="Hoe vaak de compressor vandaag is gestart, voor verwarmen en warm water."
+    )
     if runs.empty:
         return
-    col[1].metric("Mediaan run", f"{c.nl(runs['minutes'].median(), 0)} min", help="Over de gekozen periode")
+    col[1].metric(
+        "Mediaan run",
+        f"{c.nl(runs['minutes'].median(), 0)} min",
+        help="De middelste runduur over de gekozen periode: de helft van de runs was korter, de helft langer.",
+    )
     share = runs["short"].mean() * 100
     col[2].metric(
         f"Korter dan {SHORT_RUN_MIN} min",
@@ -85,7 +95,7 @@ def summary(runs: pd.DataFrame, today: pd.Timestamp) -> None:
         delta=f"{int(runs['short'].sum())} van {len(runs)}",
         delta_color="off",
         delta_arrow="off",
-        help="Aandeel korte runs in de gekozen periode",
+        help="Aandeel korte runs in de gekozen periode. Veel korte runs heet pendelen.",
     )
     pauses = runs["off_before"].dropna()
     col[3].metric(
@@ -125,6 +135,7 @@ def per_day(runs: pd.DataFrame) -> None:
         fig.update_yaxes(title_text="°C", secondary_y=True, showgrid=False, tickformat=".0f")
     fig.update_yaxes(title_text="runs", secondary_y=False, rangemode="tozero")
     c.show(c.layout(fig, height=320, title="Runs per dag", barmode="stack"))
+    st.caption("Aantal runs per dag, de korte in rood, met de gemiddelde buitentemperatuur.")
 
 
 def by_outdoor(runs: pd.DataFrame) -> None:
@@ -164,6 +175,7 @@ def by_outdoor(runs: pd.DataFrame) -> None:
     ticks.update({1440 * d: f"{d} dagen" for d in (2, 4, 8)})
     fig.update_yaxes(title_text="duur", type="log", tickvals=list(ticks), ticktext=list(ticks.values()))
     c.show(c.layout(fig, height=360, title="Runduur tegen buitentemperatuur", hovermode="closest"))
+    st.caption("Elke stip is een run. Veel stippen onder de rode lijn bij zacht weer: de pomp pendelt.")
 
 
 def length_histogram(runs: pd.DataFrame) -> None:
@@ -199,6 +211,7 @@ def requested_vs_actual(data: c.Data, since: int) -> None:
     if df.empty or "compressor_hz" not in df:
         return
     st.subheader("Gevraagd tegenover werkelijk")
+    st.caption("Het toerental dat de regelaar vraagt, tegen wat de compressor werkelijk draait.")
     gap = df["compressor_hz_requested"] - df["compressor_hz"]
     steps = a.step_durations(df.index, c.max_gap_s())
     asked = df["compressor_hz_requested"] > 0
@@ -250,6 +263,10 @@ def refrigerant(data: c.Data, since: int) -> None:
     if df.empty:
         return
     st.subheader("Koudemiddelcircuit")
+    st.caption(
+        "Voor gevorderden. Het koudemiddel haalt in de verdamper warmte uit de buitenlucht, de compressor perst het "
+        "samen tot het heet is (persgas), en in de condensor geeft het die warmte af aan het verwarmingswater."
+    )
     running = df["compressor_hz"] > 0 if "compressor_hz" in df else pd.Series(True, index=df.index)
     on = df[running]
     col = st.columns(3)

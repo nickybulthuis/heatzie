@@ -194,6 +194,10 @@ class Store:
         with self._connect() as con:
             return con.execute("INSERT INTO notes (ts, text) VALUES (?, ?)", (int(ts), text.strip())).lastrowid
 
+    def update_note(self, note_id: int, ts: int, text: str) -> None:
+        with self._connect() as con:
+            con.execute("UPDATE notes SET ts = ?, text = ? WHERE id = ?", (int(ts), text.strip(), note_id))
+
     def delete_note(self, note_id: int) -> None:
         with self._connect() as con:
             con.execute("DELETE FROM notes WHERE id = ?", (note_id,))

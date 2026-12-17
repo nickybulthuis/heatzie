@@ -138,9 +138,9 @@ def _forward(group: Group, view: View) -> Callable[[], None]:
     return render
 
 
+START = "nu"
 PAGES: dict[str, st.Page] = {
-    g.slug: st.Page(_render_group(g), title=g.title, icon=g.icon, url_path=g.slug, default=g.slug == "nu")
-    for g in ALL_GROUPS
+    g.slug: st.Page(_render_group(g), title=g.title, icon=g.icon, url_path=g.slug) for g in ALL_GROUPS
 }
 # Old addresses of views that now live inside a group with another slug: they forward to the group.
 FORWARDS: dict[str, st.Page] = {
@@ -151,6 +151,15 @@ FORWARDS: dict[str, st.Page] = {
 }
 
 
+def _to_start() -> None:
+    st.switch_page(PAGES[START])
+
+
+# Streamlit serves the default page at "/" and leaves its own path unanswered (/nu gave "page not found"). So Nu is an
+# ordinary page at /nu, and "/" is a page of its own that only forwards there.
+HOME = st.Page(_to_start, title="Nu", url_path="start", default=True)
+
+
 def menu(has_rooms: bool) -> dict[str, list[st.Page]]:
     """The menu per section: Huis only with room sensors, it is an optional addition to the heat pump."""
     return {
@@ -159,8 +168,8 @@ def menu(has_rooms: bool) -> dict[str, list[st.Page]]:
 
 
 def pages(has_rooms: bool) -> list[st.Page]:
-    """Every page Streamlit has to know: the menu plus the forwarding old addresses."""
-    return [p for section in menu(has_rooms).values() for p in section] + list(FORWARDS.values())
+    """Every page Streamlit has to know: the menu plus the forwarding old addresses and "/"."""
+    return [p for section in menu(has_rooms).values() for p in section] + list(FORWARDS.values()) + [HOME]
 
 
 def link(slug: str, label: str, icon: str | None = None) -> None:

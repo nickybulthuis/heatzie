@@ -11,6 +11,7 @@ import streamlit as st
 
 from heatzie import analysis as a
 from heatzie.ui import common as c
+from heatzie.ui.glossary import HELP, intro
 
 STATE_COLORS = {"Normaal": "#adb5bd", "Blokkering": "#e03131", "Laag tarief": "#2f9e44", "Overcapaciteit": "#1971c2"}
 
@@ -27,6 +28,11 @@ EXPLANATION = pd.DataFrame(
 
 def render() -> None:
     st.header("SG Ready")
+    intro(
+        "Met SG Ready kan een energiemanagementsysteem de pomp laten weten dat stroom duur, goedkoop of over is. "
+        "Hier zie je in welke stand de pomp staat en hoe lang hij in elke stand stond.",
+        HELP["sg_ready"],
+    )
     data = c.Data.load()
     if not data.has("sg_ready_state"):
         st.info(
@@ -46,9 +52,9 @@ def live(since: int) -> None:
     data = c.Data.load()
     reg = data.reg("sg_ready_state")
     col = st.columns(3)
-    col[0].metric("Huidige stand", data.text("sg_ready_state"))
-    col[1].metric("Ingang A", data.text("sg_ready_input_a"))
-    col[2].metric("Ingang B", data.text("sg_ready_input_b"))
+    col[0].metric("Huidige stand", data.text("sg_ready_state"), help=HELP["sg_ready"])
+    col[1].metric("Ingang A", data.text("sg_ready_input_a"), help="Eerste SG Ready-contact: open of dicht.")
+    col[2].metric("Ingang B", data.text("sg_ready_input_b"), help="Tweede SG Ready-contact: open of dicht.")
 
     start = pd.Timestamp(since, unit="s", tz="UTC").tz_convert(c.tz())
     end = pd.Timestamp(time.time(), unit="s", tz="UTC").tz_convert(c.tz())

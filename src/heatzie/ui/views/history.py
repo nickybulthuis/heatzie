@@ -16,15 +16,35 @@ from plotly.subplots import make_subplots
 from heatzie import analysis as a
 from heatzie import daily
 from heatzie.ui import common as c
+from heatzie.ui.glossary import HELP, intro
+
+TILE_HELP = {
+    "kwh": "Elektra van de warmtepomp over de volledig gemeten dagen van het seizoen.",
+    "degree_days": HELP["degree_days"],
+    "kwh_heat_per_degree_day": HELP["kwh_per_degree_day"],
+    "compressor_h": "Uren dat de compressor draaide, voor verwarmen en warm water samen.",
+    "aux_kwh": "Geschat uit de trap-uren van de bijverwarming en het vermogen per trap op Instellingen. "
+    + HELP["aux_heater"],
+    "aux_h": "Uren dat de bijverwarming aan stond. " + HELP["aux_heater"],
+    "dhw_share": "Deel van de elektra dat naar warm water ging.",
+    "starts": "Hoe vaak de compressor startte. Minder starts bij dezelfde warmtevraag is rustiger voor de compressor.",
+    "defrosts": HELP["defrost"],
+    "lift": HELP["lift"],
+}
 
 MONTHS_NL = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"]
 
 
 def render() -> None:
     st.header("Historie")
-    st.caption(
+    intro(
+        "Het hele stookseizoen in één oogopslag, maand voor maand en tegen het seizoen ervoor. Kijk hier om te zien of "
+        "de installatie dit jaar zuiniger loopt dan vorig jaar, los van het weer.",
         "Een seizoen loopt van 1 juli tot 30 juni: één stookseizoen met de zomer ervoor. Alles komt uit de "
-        "dagoverzichten, die HeatZIE onbeperkt bewaart; alleen volledig gemeten dagen tellen mee."
+        "dagoverzichten, die HeatZIE onbeperkt bewaart; alleen volledig gemeten dagen tellen mee.\n\n"
+        + HELP["degree_days"]
+        + " "
+        + HELP["kwh_per_degree_day"],
     )
     data = c.Data.load()
     s = c.settings()
@@ -93,7 +113,7 @@ def summary(season: pd.DataFrame, previous: pd.DataFrame, s) -> None:
             text = f"{c.nl(value, 0)} uur"
         else:
             text = show(value)
-        cols[i % 3].metric(label, text, border=True, **delta(key, lower_better))
+        cols[i % 3].metric(label, text, border=True, help=TILE_HELP.get(key), **delta(key, lower_better))
     if s.tariff_eur_kwh and pd.notna(now_t["kwh"]):
         st.caption(
             f"Kosten bij {c.euro(s.tariff_eur_kwh, 3)} per kWh: {c.euro(now_t['kwh'] * s.tariff_eur_kwh, 0)} over de "

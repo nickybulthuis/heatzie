@@ -12,6 +12,7 @@ from plotly.subplots import make_subplots
 from heatzie import analysis as a
 from heatzie.analysis import thin
 from heatzie.ui import common as c
+from heatzie.ui.glossary import HELP, intro
 from heatzie.ui.schematic import legend_html, schematic_svg
 
 ROLES_USED = (
@@ -32,6 +33,10 @@ ROLES_USED = (
 
 def render() -> None:
     st.header("Nu")
+    intro(
+        "Wat de warmtepomp op dit moment doet: verwarmen, warm water maken of stilstaan, met de belangrijkste "
+        "temperaturen. Kijk hier als je wilt weten of alles normaal loopt; houd de muis op een (?) voor uitleg."
+    )
     live()
 
 
@@ -50,7 +55,7 @@ def live() -> None:
 
     col = st.columns(4)
     supply, target, ret = data.value("supply_temp"), data.value("supply_target"), data.value("return_temp")
-    col[0].metric(data.label("outdoor_temp", "Buiten"), data.text("outdoor_temp"))
+    col[0].metric(data.label("outdoor_temp", "Buiten"), data.text("outdoor_temp"), help=HELP["outdoor_temp"])
     col[1].metric(
         data.label("supply_temp", "Aanvoer"),
         data.text("supply_temp"),
@@ -59,6 +64,7 @@ def live() -> None:
         else f"{c.nl(supply - target, sign=True)} °C t.o.v. doel {c.nl(target)} °C",
         delta_color="off",
         delta_arrow="off",
+        help=HELP["supply_temp"] + " Daaronder het verschil met de berekende aanvoer, het doel volgens de stooklijn.",
     )
     col[2].metric(
         data.label("return_temp", "Retour"),
@@ -66,18 +72,23 @@ def live() -> None:
         delta=None if supply is None or ret is None else f"ΔT {c.nl(supply - ret)} °C",
         delta_color="off",
         delta_arrow="off",
+        help=HELP["return_temp"],
     )
-    col[3].metric(data.label("dhw_top", "Boiler boven"), data.text("dhw_top"))
+    col[3].metric(data.label("dhw_top", "Boiler boven"), data.text("dhw_top"), help=HELP["dhw_top"])
 
     col = st.columns(4)
-    col[0].metric("Graadminuten", data.text("degree_minutes"))
-    col[1].metric(data.label("compressor_hz", "Compressor"), data.text("compressor_hz"))
+    col[0].metric("Graadminuten", data.text("degree_minutes"), help=HELP["degree_minutes"])
+    col[1].metric(data.label("compressor_hz", "Compressor"), data.text("compressor_hz"), help=HELP["compressor_hz"])
     aux = data.value("aux_heater")
-    col[2].metric("Bijverwarming", "–" if aux is None else ("uit" if aux == 0 else f"{int(aux)} trap(pen)"))
+    col[2].metric(
+        "Bijverwarming",
+        "–" if aux is None else ("uit" if aux == 0 else f"{int(aux)} trap(pen)"),
+        help=HELP["aux_heater"],
+    )
     if data.has("meter_power"):
-        col[3].metric("Elektrisch vermogen (kWh-meter)", data.text("meter_power"))
+        col[3].metric("Elektrisch vermogen (kWh-meter)", data.text("meter_power"), help=HELP["meter_power"])
     else:
-        col[3].metric("Elektrisch vermogen", data.text("electric_power"))
+        col[3].metric("Elektrisch vermogen", data.text("electric_power"), help=HELP["electric_power"])
 
     # As an <img>: st.html strips inline SVG. Drawing and legend share the page width (about 5 : 2) and both
     # grow with it, without a maximum; the legend wraps below the drawing when the page is too narrow for both.
@@ -100,6 +111,10 @@ def live() -> None:
             c.shade(fig, a.where(iv, lambda v: v >= 1), c.COLORS["defrost"], "ontdooien", opacity=0.25, row=1, col=1)
         c.mark(fig, data.marks(since))
         c.show(fig)
+        st.caption(
+            "Boven: aanvoer, berekende aanvoer (het doel uit de stooklijn), retour en buiten. Onder: het toerental van "
+            "de compressor. Gekleurde vlakken zijn ontdooiingen, stippellijnen wijzigingen of notities."
+        )
     c.missing_note(data, *ROLES_USED)
 
 

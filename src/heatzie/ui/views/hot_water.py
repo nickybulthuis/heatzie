@@ -12,6 +12,7 @@ from heatzie import analysis as a
 from heatzie import events as ev
 from heatzie.profiles.roles import SETTING_ROLES
 from heatzie.ui import common as c
+from heatzie.ui.glossary import HELP, intro
 
 PRIO_HOT_WATER = ev.PRIO_HOT_WATER
 STOP_MARGIN_K = 0.5  # a charge reached its stop temperature when it came this close
@@ -23,6 +24,14 @@ MODE_SUFFIX = {0: "low", 1: "normal", 2: "high"}  # hot water mode -> start/stop
 
 def render() -> None:
     st.header("Boiler")
+    intro(
+        "De boiler is de voorraad warm water. Hier zie je wanneer de pomp hem oplaadt, hoe lang dat duurt, wat het "
+        "kost "
+        "en hoeveel warmte de boiler tussendoor verliest. Zo zie je of de warmwaterstand bij je verbruik past.",
+        HELP["dhw_charge"]
+        + " Tijdens een lading verwarmt de pomp het huis niet: hij doet één ding tegelijk.\n\n"
+        + HELP["dhw_periodic"],
+    )
     data = c.Data.load()
     if not data.has("dhw_top") and not data.has("dhw_charge"):
         st.info("Deze pomp levert geen boilertemperatuur.")
@@ -59,12 +68,13 @@ def live(since: int) -> None:
     aux_today_min = float(aux_today.get(today, 0.0)) * 60
 
     col = st.columns(4)
-    col[0].metric(data.label("dhw_top", "Boiler boven"), data.text("dhw_top"))
-    col[1].metric(data.label("dhw_charge", "Laadtemperatuur"), data.text("dhw_charge"))
+    col[0].metric(data.label("dhw_top", "Boiler boven"), data.text("dhw_top"), help=HELP["dhw_top"])
+    col[1].metric(data.label("dhw_charge", "Laadtemperatuur"), data.text("dhw_charge"), help=HELP["dhw_charge_temp"])
     col[2].metric(
         "Stand",
         mode_text,
-        help=None if start_t is None else f"Start {start_t:.1f} °C, stop {stop_t:.1f} °C".replace(".", ","),
+        help=HELP["dhw_mode"]
+        + ("" if start_t is None else f" Nu: start {start_t:.1f} °C, stop {stop_t:.1f} °C.".replace(".", ",")),
     )
     if data.has("priority"):
         col[3].metric(
@@ -73,6 +83,7 @@ def live(since: int) -> None:
             delta=f"ELK {aux_today_min:.0f} min" if data.has("aux_heater") else None,
             delta_color="off",
             delta_arrow="off",
+            help=HELP["dhw_charge"] + " Daaronder hoeveel minuten de bijverwarming (ELK) vandaag meehielp.",
         )
 
     df = data.series(["dhw_top", "dhw_charge"], since)
@@ -106,6 +117,10 @@ def live(since: int) -> None:
     fig.update_yaxes(title_text="°C")
     c.mark(fig, data.marks(since, DHW_SETTINGS))
     c.show(c.layout(fig, height=420))
+    st.caption(
+        "De temperaturen in de boiler met de start- en stoptemperatuur van de huidige stand. Roze vlakken zijn "
+        "ladingen, rode vlakken ladingen waarbij de bijverwarming (ELK) meehielp."
+    )
 
     if data.has("priority") and not hw_spans.empty:
         per_day = pd.DataFrame(
@@ -144,8 +159,16 @@ def charges(data: c.Data, since: int, stop_t: float | None) -> None:
     has_kwh = df["kwh"].notna().any() and (data.has("electric_power") or data.has("meter_power"))
     tariff = c.settings().tariff_eur_kwh
     col = st.columns(4)
-    col[0].metric("Gemiddelde duur", f"{c.nl(df['minutes'].mean(), 0)} min", help="Over de gekozen periode")
-    col[1].metric("Gemiddelde opwarming", f"{c.nl(df['rise'].mean())} K", help="Boiler boven, voor en na de lading")
+    col[0].metric(
+        "Gemiddelde duur",
+        f"{c.nl(df['minutes'].mean(), 0)} min",
+        help="Gemiddelde duur van een lading over de gekozen periode.",
+    )
+    col[1].metric(
+        "Gemiddelde opwarming",
+        f"{c.nl(df['rise'].mean())} K",
+        help="Hoeveel graden boiler boven gemiddeld steeg per lading.",
+    )
     if has_kwh:
         col[2].metric(
             "Gemiddeld per lading",
@@ -153,6 +176,7 @@ def charges(data: c.Data, since: int, stop_t: float | None) -> None:
             delta=c.euro(df["kwh"].mean() * tariff) if tariff else None,
             delta_color="off",
             delta_arrow="off",
+            help="Elektra per lading, gemeten tijdens de lading" + (", met de kosten eronder." if tariff else "."),
         )
         per_k = df["kwh"].sum() / df["rise"][df["rise"] > 0].sum() if (df["rise"] > 0).any() else None
         col[3].metric(
@@ -243,7 +267,11 @@ def cooling(data: c.Data, since: int, hw_spans: pd.DataFrame) -> None:
         "–" if rate.empty else f"{c.nl(rate.median(), 2)} K/uur{watts}",
         help="Mediaan per dag over de gekozen periode: hoe snel de boiler afkoelt als er niet getapt of geladen wordt",
     )
-    col[1].metric("Tapmomenten vandaag", int(today["taps"]))
+    col[1].metric(
+        "Tapmomenten vandaag",
+        int(today["taps"]),
+        help="Keren dat boiler boven vandaag duidelijk zakte doordat er warm water werd gebruikt.",
+    )
     if volume and len(days) > 1:
         full = days.iloc[:-1]  # finished days
         loss_kwh = full["standby_k"].mean() * volume * WH_PER_LITRE_K / 1000
