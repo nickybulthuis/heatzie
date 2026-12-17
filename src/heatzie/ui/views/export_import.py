@@ -38,6 +38,23 @@ STATUS_HELP = {
     MISSING: "niet in de export gevonden: deze pomp heeft het register waarschijnlijk niet",
 }
 
+COMPARE_HELP = {
+    "Overnemen": "Aanvinken om de correctie of bevestiging uit de export in je eigen profiel op te slaan.",
+    "Status": "; ".join(f"{k}: {v}" for k, v in STATUS_HELP.items()) + ".",
+    "Export": "Het register in de export van je pomp: titel, functie, adres, grootte en deler (factor).",
+    "Wijziging": "Wat er in het profiel verandert als je overneemt.",
+}
+EXTRA_HELP = {
+    "Toevoegen": "Aanvinken om dit register aan je eigen profiel toe te voegen; HeatZIE gaat het dan ook lezen.",
+    "Rol": "Optioneel: wat dit register betekent voor de pagina's. Met een rol gebruikt een pagina het meteen.",
+    "Titel": "De naam van het register in de export van je pomp.",
+    "Factor": "De deler: de ruwe waarde gedeeld door de factor geeft de echte waarde, bijv. 10 voor tienden van "
+    "een graad.",
+    "Eenheid": "De eenheid van de waarde, zoals °C of Hz.",
+    "Min": "De kleinste waarde die het register volgens de export kan hebben.",
+    "Max": "De grootste waarde die het register volgens de export kan hebben.",
+}
+
 
 def export_path() -> Path:
     return c.settings().data_dir / "register_export.txt"
@@ -110,7 +127,7 @@ def comparison_editor(comparisons: list[Comparison]) -> list[Comparison]:
                 "Deze pomp heeft ze waarschijnlijk niet (of onder een titel zonder sensorcode). "
                 "Zoek ze eventueel op bij Extra registers."
             )
-            st.dataframe(
+            c.table(
                 pd.DataFrame(
                     [
                         {
@@ -143,8 +160,9 @@ def comparison_editor(comparisons: list[Comparison]) -> list[Comparison]:
             for x in ordered
         ]
     )
-    edited = st.data_editor(
+    edited = c.editor(
         table,
+        help=COMPARE_HELP,
         hide_index=True,
         width="stretch",
         height=min(38 + 35 * len(table), 560),
@@ -214,8 +232,9 @@ def extra_registers(profile, rows: list[ExportRow], targets: set) -> tuple[list[
                 for r in shown
             ]
         )
-        edited = st.data_editor(
+        edited = c.editor(
             table,
+            help=EXTRA_HELP,
             hide_index=True,
             width="stretch",
             height=min(38 + 35 * len(table), 400),
@@ -223,9 +242,7 @@ def extra_registers(profile, rows: list[ExportRow], targets: set) -> tuple[list[
             disabled=[col for col in table.columns if col not in ("Toevoegen", "Rol")],
             column_config={
                 "Toevoegen": st.column_config.CheckboxColumn(width="small"),
-                "Rol": st.column_config.SelectboxColumn(
-                    options=["", *ROLES], width="medium", help="Wat dit register betekent voor de pagina's"
-                ),
+                "Rol": st.column_config.SelectboxColumn(options=["", *ROLES], width="medium"),
             },
         )
         for r, take, role in zip(shown, edited["Toevoegen"], edited["Rol"], strict=True):
