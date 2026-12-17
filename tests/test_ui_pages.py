@@ -481,3 +481,12 @@ def test_sensor_that_stays_zero_is_flagged(tmp_path):
     regs = [reg("bt29", "°C"), reg("bt3", "°C"), reg("starts", ""), reg("bt99", "°C")]
     # bt3 was 0 once but not always; a counter may well be 0; bt99 has too few samples to judge.
     assert always_zero(store, regs, now) == {"bt29"}
+
+
+def test_energy_page_shows_cop_since_installation(filled, monkeypatch):
+    at = run_view("energy", filled, monkeypatch)
+    assert not at.exception
+    metrics = {m.label: m.value for m in at.metric}
+    assert float(metrics["Geschatte COP, sinds installatie"].replace(",", ".")) > 1
+    assert metrics["Warmte totaal (schatting pomp)"].endswith(" kWh")
+    assert any("Tot. productie" in cap.value for cap in at.caption)

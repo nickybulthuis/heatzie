@@ -641,6 +641,7 @@ registers:
     factor: 10
     unit: kWh
     group: energy_log
+    role: heat_produced_total
     note: Titled "Tot. productie"; heat produced as estimated by the pump.
     verified: true
     source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
@@ -653,6 +654,7 @@ registers:
     factor: 10
     unit: kWh
     group: energy_log
+    role: electricity_used_total
     note: Titled "Tot. verbruik"; electricity used as counted by the pump.
     verified: true
     source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
