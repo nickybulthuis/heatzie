@@ -738,7 +738,16 @@ def curve_table(days: pd.DataFrame, rooms: list[str], layout: Layout) -> None:
     if len(rows) < 2:
         return
     with st.expander("Per kamer: wie zakt weg als het koud wordt?"):
-        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+        c.table(
+            pd.DataFrame(rows),
+            help={
+                "Gem. (°C)": "De gemiddelde temperatuur in deze kamer over de stookdagen in de grafiek.",
+                "Bij 10 °C kouder buiten": "Hoeveel warmer of kouder deze kamer wordt als het buiten 10 graden "
+                "kouder is, uit de trend over de stookdagen. Rond 0: de kamer houdt zijn temperatuur.",
+            },
+            hide_index=True,
+            width="stretch",
+        )
         st.caption(
             "Zakt één kamer veel verder weg dan de rest, dan krijgt die kamer te weinig van de warmte: kijk naar "
             "inregelen of de radiator, niet naar de stooklijn van het hele huis."
@@ -865,6 +874,16 @@ def humidity_chart(df: pd.DataFrame, colors: dict[str, str]) -> None:
     )
 
 
+SUMMARY_HELP = {
+    "Gem. (°C)": "De gemiddelde temperatuur in de gekozen periode.",
+    "Min (°C)": "De laagste gemeten temperatuur in de gekozen periode.",
+    "Max (°C)": "De hoogste gemeten temperatuur in de gekozen periode.",
+    "Gem. RV (%)": "De gemiddelde relatieve luchtvochtigheid. 40–60 % is prettig en gezond.",
+    "Max RV (%)": "De hoogste relatieve luchtvochtigheid. Vaak boven 65 % geeft kans op schimmel.",
+    "Laatste meting": "Wanneer de sensor voor het laatst een waarde stuurde. Lang geleden: kijk of de sensor nog werkt.",
+}
+
+
 def summary(
     temps: dict[str, Register], hums: dict[str, Register], data: c.Data, temp_df: pd.DataFrame, hum_df: pd.DataFrame
 ) -> None:
@@ -886,4 +905,4 @@ def summary(
             pd.Timestamp(ts, unit="s", tz="UTC").tz_convert(c.tz()).strftime("%d-%m %H:%M") if ts else "–"
         )
         rows.append(row)
-    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+    c.table(pd.DataFrame(rows), help=SUMMARY_HELP, hide_index=True, width="stretch")
