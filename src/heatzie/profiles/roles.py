@@ -80,6 +80,8 @@ ROLES: dict[str, str] = {
     "meter_power": "Vermogen (kWh-meter)",
     "meter_energy": "Elektra totaal (kWh-meter)",
     # The pump's own energy log: energy in the last hour, estimated by the pump (no heat meter)
+    "heat_produced_total": "Warmte totaal (schatting pomp)",
+    "electricity_used_total": "Elektra totaal (schatting pomp)",
     "heat_produced_heating": "Geproduceerde warmte verwarming (laatste uur)",
     "heat_produced_dhw": "Geproduceerde warmte warm water (laatste uur)",
     "energy_used_heating": "Gebruikte elektra verwarming (laatste uur)",
@@ -97,6 +99,8 @@ ROLES: dict[str, str] = {
     "condenser_pressure": "Hogedruk (condensor)",
     "low_pressure": "Lagedruk (verdamper)",
     "compressor_time_to_start": "Compressor start over",
+    "controller_version": "Softwareversie regelaar",
+    "outdoor_unit_version": "Softwareversie buitendeel",
 }
 
 # Roles that are settings of the pump, not measurements: they change only when someone changes them. The collector
@@ -104,6 +108,8 @@ ROLES: dict[str, str] = {
 # A register without one of these roles can be marked a setting in its profile with ``setting: true``.
 SETTING_ROLES: frozenset[str] = frozenset(
     {
+        "controller_version",
+        "outdoor_unit_version",
         "heating_curve",
         "heating_offset",
         "supply_min",

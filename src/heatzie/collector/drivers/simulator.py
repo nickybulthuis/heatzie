@@ -93,6 +93,8 @@ class SimState:
     log_hour: int = -1
     log_now: dict[str, float] = field(default_factory=dict)
     log_last: dict[str, float] = field(default_factory=dict)
+    produced_total_wh: float = 95_500.0  # the pump's own running totals since installation
+    used_total_wh: float = 12_600.0
     periodic_stop: float = 55.0  # periodic increase (legionella), once a week at night
     periodic_interval_days: int = 7
     periodic_active: bool = False
@@ -312,6 +314,8 @@ class Simulation:
         # Produced counts the heat of the compressor and of the additional heater (one to one); a defrost takes
         # heat back from the water, so the compressor delivers none then.
         produced = (0.0 if s.defrosting else wh * s.cop) + aux
+        s.produced_total_wh += produced
+        s.used_total_wh += wh + aux
         for key, value in ((f"used_{use}", wh), (f"produced_{use}", produced), (f"aux_{use}", aux)):
             s.log_now[key] = s.log_now.get(key, 0.0) + value
 
@@ -411,6 +415,10 @@ class Simulation:
             "condenser_pressure": lambda: saturation_pressure("R290", s.supply + (2 if s.compressor_hz else 0), True),
             "low_pressure": lambda: saturation_pressure("R290", s.outdoor - (10 if s.compressor_hz else 0), True),
             "compressor_time_to_start": lambda: 0,
+            "heat_produced_total": lambda: s.produced_total_wh / 1000,
+            "electricity_used_total": lambda: s.used_total_wh / 1000,
+            "controller_version": lambda: 1039,
+            "outdoor_unit_version": lambda: 1400,
             "charge_pump_speed": lambda: 0 if s.priority == PRIO_OFF else 45 + s.compressor_hz / 2,
             "compressor_current": lambda: s.compressor_power_w / 230,  # the S2060-6 has one phase
             **{

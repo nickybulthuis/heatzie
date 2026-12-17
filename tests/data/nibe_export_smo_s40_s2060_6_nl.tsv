@@ -85,3 +85,4 @@ Auto-modus, stoptemperatuur bijverwarming	MODBUS_HOLDING_REGISTER	185	10	°C	s16
 Outdoor Liquid Line Temp sensor (EB101-BT39)	MODBUS_INPUT_REGISTER	2446	10	°C	s16	0	0	0
 Tot. productie	MODBUS_INPUT_REGISTER	3821	10	kWh	u32	0	0	0
 Tot. verbruik	MODBUS_INPUT_REGISTER	3823	10	kWh	u32	0	0	0
+Versie (EB100)	MODBUS_INPUT_REGISTER	1496	1		u16	0	0	0

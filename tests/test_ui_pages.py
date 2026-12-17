@@ -501,3 +501,54 @@ def test_outdoor_average_and_total_aux_hours_are_shown(filled, monkeypatch):
     at = run_view("energy", filled, monkeypatch)
     aux = next(m for m in at.metric if m.label == "Bijverwarming vandaag")
     assert aux.proto.delta.startswith("totaal ")
+
+
+def test_energy_page_shows_cop_since_installation(filled, monkeypatch):
+    at = run_view("energy", filled, monkeypatch)
+    assert not at.exception
+    metrics = {m.label: m.value for m in at.metric}
+    assert float(metrics["Geschatte COP, sinds installatie"].replace(",", ".")) > 1
+    assert metrics["Warmte totaal (schatting pomp)"].endswith(" kWh")
+    assert any("Tot. productie" in cap.value for cap in at.caption)
+
+
+def test_firmware_update_shows_as_a_change(filled, tmp_path, monkeypatch):
+    import shutil
+
+    from heatzie.ui import common as c
+
+    data_dir = tmp_path / "copy"
+    shutil.copytree(filled, data_dir)
+    for key, value in env(data_dir).items():
+        monkeypatch.setenv(key, value)
+    st.cache_resource.clear()
+    data = c.Data.load()
+    last = max(ts for ts, _, _ in data.store.changes(["eb100_version"], 0))
+    data.store.insert_changes(last + 60, [("eb100_version", 1041.0)])
+    changes = data.setting_changes(0, ("controller_version",))
+    assert changes["text"].tolist() == ["Softwareversie regelaar 1039 → 1041"]
+
+
+def test_degree_minutes_at_compressor_starts():
+    import pandas as pd
+
+    from heatzie.ui.views.degree_minutes import compressor_starts, observed_start
+
+    idx = pd.date_range("2026-12-17", periods=8, freq="min")
+    df = pd.DataFrame(
+        {"compressor_hz": [30, 0, 0, 25, 30, 0, 28, 0], "degree_minutes": [-10, -40, -58, -65, -50, -45, -62, -20]},
+        index=idx,
+    )
+    starts = compressor_starts(df)
+    assert starts.tolist() == [-65, -62]  # running at the first sample is no start
+    assert observed_start(starts) == -63.5
+    assert observed_start(starts.iloc[:1]) is None
+
+
+def test_degree_minutes_page_marks_compressor_starts(filled, monkeypatch):
+    import json
+
+    at = run_view("degree_minutes", filled, monkeypatch)
+    assert not at.exception
+    spec = json.loads(at.get("plotly_chart")[0].proto.spec)
+    assert any(t.get("name") == "Compressorstart" for t in spec["data"])
