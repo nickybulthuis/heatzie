@@ -504,3 +504,54 @@ DAYS_NL = ["ma", "di", "wo", "do", "vr", "za", "zo"]
 def day_labels(index: pd.DatetimeIndex) -> list[str]:
     """Dutch day labels like 'ma 07-12', independent of the system locale."""
     return [f"{DAYS_NL[d.weekday()]} {d:%d-%m}" for d in index]
+
+
+# Tooltips for table columns that come back on several pages, by column title. A table gives its own text for a
+# column that means something else there (``help=``); that wins over these.
+COLUMN_HELP = {
+    "Id": "De vaste naam van het register in het profiel van HeatZIE.",
+    "Naam": "De naam van het register zoals de pomp of het profiel die noemt.",
+    "Rol": "Wat het register betekent voor de pagina's, bijvoorbeeld buitentemperatuur. Pagina's vragen om een rol, "
+    "niet om een adres.",
+    "Functie": "Hoe HeatZIE het leest: input of holding (twee soorten Modbus-registers), of mqtt/http voor een "
+    "sensor of meter.",
+    "Adres": "Het nummer van het register in de regelaar (Modbus), of apparaat en veld voor een MQTT-sensor.",
+    "Type": "Hoe het getal is opgeslagen: s16/u16 is 16 bits met of zonder minteken, s32/u32 is 32 bits.",
+    "Profiel": "Zoals het register nu in het profiel staat: functie, adres, type en de deler (factor).",
+    "Toelichting": "Waarom HeatZIE tot deze conclusie komt.",
+    "Kamer": "De naam van de kamer.",
+    "Verdieping": "Op welke verdieping de kamer ligt; de lijst stel je in op Instellingen.",
+    "Groep": "Welk deel van het huis, bijvoorbeeld voor- of achterzijde; de lijst stel je in op Instellingen.",
+    "Verwarming": "Hoe de kamer verwarmd wordt: vloerverwarming, een radiator of een convector.",
+    "Wanneer": "Datum en tijd.",
+    "Buiten (°C)": "Gemiddelde buitentemperatuur, gemeten door de buitenvoeler van de pomp.",
+    "kWh": "Elektriciteit die de warmtepomp gebruikte, gemeten door de kWh-meter of berekend door de pomp.",
+}
+
+
+def column_help(columns, help: dict[str, str] | None = None, config: dict | None = None) -> dict:
+    """A ``column_config`` that gives every column a tooltip: the table's own text from ``help``, else the shared one
+    from ``COLUMN_HELP``. A column that already has a config keeps it and gets the tooltip if it had none."""
+    out = dict(config or {})
+    for col in columns:
+        text = (help or {}).get(col) or COLUMN_HELP.get(col)
+        if not text:
+            continue
+        cfg = out.get(col)
+        if cfg is None:
+            out[col] = st.column_config.Column(help=text)
+        elif isinstance(cfg, str):
+            out[col] = st.column_config.Column(cfg, help=text)
+        elif not cfg.get("help"):
+            out[col] = {**cfg, "help": text}
+    return out
+
+
+def table(df: pd.DataFrame, help: dict[str, str] | None = None, column_config: dict | None = None, **kw):
+    """``st.dataframe`` with an explanation per column, shown when you hover over the column title."""
+    return st.dataframe(df, column_config=column_help(df.columns, help, column_config), **kw)
+
+
+def editor(df: pd.DataFrame, help: dict[str, str] | None = None, column_config: dict | None = None, **kw):
+    """``st.data_editor`` with an explanation per column, shown when you hover over the column title."""
+    return st.data_editor(df, column_config=column_help(df.columns, help, column_config), **kw)
