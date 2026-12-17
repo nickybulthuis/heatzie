@@ -673,6 +673,20 @@ registers:
     source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
   # --- Added from the register export (2026-12) -----------------------------
+  - id: eb100_version
+    name: Versie (EB100)
+    address: 1496
+    function: input
+    type: u16
+    unit: ""
+    group: status
+    role: controller_version
+    note: >-
+      Titled "Versie (EB100)" in the export. Software of the SMO S40 itself (1039 on firmware 4.15); encoding not
+      documented. A setting role, so a firmware update shows on the changes page.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
   - id: qn10_dhw_valve
     name: Wisselklep warm water (QN10)
     address: 2196
