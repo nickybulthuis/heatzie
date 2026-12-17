@@ -630,3 +630,29 @@ registers:
     group: energy_log
     verified: true
     source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  # Lifetime counters since installation, as estimated by the pump (no heat meter). Their ratio is an
+  # estimated seasonal efficiency at best and must be labelled as an estimate.
+  - id: energy_produced_total
+    name: Totale productie (sinds installatie)
+    address: 3821
+    function: input
+    type: u32
+    factor: 10
+    unit: kWh
+    group: energy_log
+    note: Titled "Tot. productie"; heat produced as estimated by the pump.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: energy_used_total
+    name: Totaal verbruik (sinds installatie)
+    address: 3823
+    function: input
+    type: u32
+    factor: 10
+    unit: kWh
+    group: energy_log
+    note: Titled "Tot. verbruik"; electricity used as counted by the pump.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
