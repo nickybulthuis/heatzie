@@ -711,6 +711,7 @@ registers:
     factor: 10
     unit: °C
     group: settings
+    role: auto_heating_start
     setting: true
     note: Titled "Auto-modus, starttemperatuur voor verwarming" in the export.
     verified: true
@@ -724,11 +725,13 @@ registers:
     factor: 10
     unit: °C
     group: settings
+    role: auto_aux_stop
     setting: true
     note: Titled "Auto-modus, stoptemperatuur bijverwarming" in the export.
     verified: true
     source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
+  # Own curve (heating curve 0): supply temperature at outdoor -30 (P1) to +30 °C (P7) in steps of 10 K.
   - id: own_curve_p1
     name: Eigen stooklijn, punt P1
     address: 45
@@ -736,6 +739,7 @@ registers:
     type: s8
     unit: °C
     group: heating_curve
+    role: own_curve_p1
     setting: true
     note: Titled "Eigen stooklijn, verwarming P1" in the export.
     verified: true
@@ -748,6 +752,7 @@ registers:
     type: s8
     unit: °C
     group: heating_curve
+    role: own_curve_p2
     setting: true
     note: Titled "Eigen stooklijn, verwarming P2" in the export.
     verified: true
@@ -760,6 +765,7 @@ registers:
     type: s8
     unit: °C
     group: heating_curve
+    role: own_curve_p3
     setting: true
     note: Titled "Eigen stooklijn, verwarming P3" in the export.
     verified: true
@@ -772,6 +778,7 @@ registers:
     type: s8
     unit: °C
     group: heating_curve
+    role: own_curve_p4
     setting: true
     note: Titled "Eigen stooklijn, verwarming P4" in the export.
     verified: true
@@ -784,6 +791,7 @@ registers:
     type: s8
     unit: °C
     group: heating_curve
+    role: own_curve_p5
     setting: true
     note: Titled "Eigen stooklijn, verwarming P5" in the export.
     verified: true
@@ -796,6 +804,7 @@ registers:
     type: s8
     unit: °C
     group: heating_curve
+    role: own_curve_p6
     setting: true
     note: Titled "Eigen stooklijn, verwarming P6" in the export.
     verified: true
@@ -808,6 +817,7 @@ registers:
     type: s8
     unit: °C
     group: heating_curve
+    role: own_curve_p7
     setting: true
     note: Titled "Eigen stooklijn, verwarming P7" in the export.
     verified: true
