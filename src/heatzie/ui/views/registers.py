@@ -24,6 +24,24 @@ STATUS_HELP = {
 }
 STATUS_NL = {"found": "gevonden", "missing": "geen sensor", "not_found": "niet gevonden", "error": "fout"}
 
+REGISTER_HELP = {
+    "Waarde": "De laatst gelezen waarde, omgerekend met de factor en met eenheid.",
+    "Status": "Uitkomst van de probe bij het opstarten: gevonden (antwoordt), geen sensor (de pomp antwoordt, maar "
+    "er hangt niets aan), niet gevonden (de pomp kent het register niet) of fout.",
+    "Ruw": "Het getal zoals de pomp het stuurt, vóór het delen door de factor.",
+    "Geverifieerd": "Ja: het adres is gecontroleerd tegen een registerexport van een pomp. Nee: nog onzeker.",
+    "Tijd": "Wanneer de waarde voor het laatst gelezen is.",
+    "Fout": "De foutmelding van de laatste poging, als het lezen mislukte.",
+}
+ROLE_HELP = {
+    "Rol": "De naam van de rol zoals pagina's erom vragen.",
+    "Omschrijving": "Wat de rol betekent.",
+    "Code": "De sensorcode op de pomp en in handleidingen, zoals BT1 of BT25, als het register er een heeft.",
+    "Register": "Het register dat de pagina's voor deze rol gebruiken: het eerste kandidaat-register dat antwoordt.",
+    "Status": "Beschikbaar, niet gevonden (wel in het profiel, maar de pomp antwoordt niet) of niet in profiel.",
+    "Kandidaten": "Alle registers in de profielen met deze rol, in volgorde van voorkeur.",
+}
+
 
 def render() -> None:
     st.header("Registers")
@@ -109,7 +127,13 @@ def register_table() -> None:
     if patterns:
         st.caption(f"{len(rows)} van {len(data.profile.registers)} registers")
     if rows:
-        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", height=min(38 + 35 * len(rows), 700))
+        c.table(
+            pd.DataFrame(rows),
+            help=REGISTER_HELP,
+            hide_index=True,
+            width="stretch",
+            height=min(38 + 35 * len(rows), 700),
+        )
     else:
         st.info("Geen registers gevonden voor dit filter.")
 
@@ -130,7 +154,7 @@ def roles_table(data: c.Data) -> None:
                 "Kandidaten": ", ".join(r.id for r in candidates),
             }
         )
-    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", height=600)
+    c.table(pd.DataFrame(rows), help=ROLE_HELP, hide_index=True, width="stretch", height=600)
 
 
 def export(data: c.Data) -> None:
