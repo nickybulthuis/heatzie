@@ -230,3 +230,11 @@ def test_dutch_export_confirms_shipped_compressor_registers():
     ):
         assert status[rid] == CONFIRMED, rid
     assert status["sg_ready_state"] == MISSING
+
+
+def test_a_register_read_in_watt_matches_the_export_in_kilowatt():
+    rows = parse_export((Path(__file__).parent / "data" / "nibe_export_smo_s40_s2060_6_nl.tsv").read_bytes())
+    merged = load_profiles(["nibe/smo_s40", "nibe/s2060_6"], PROFILE_DIR, include_user=False)
+    power = next(c for c in compare(merged, rows) if c.register.id == "energy_log_power")
+    assert power.register.unit == "W" and power.register.factor == 0.1
+    assert power.status in (CONFIRMED, UNCERTAIN) and "factor" not in power.changes

@@ -189,7 +189,7 @@ def schematic_svg(data: Source) -> str:
     if defrosting:
         p.append(f'<rect x="135" y="394" width="200" height="26" rx="13" fill="{DEFROST}"/>')
         p.append(_t(235, 411, "ONTDOOIEN · kringloop omgekeerd", 11.5, "#fff", "bold"))
-    elif data.has("time_to_defrost"):
+    elif data.value("time_to_defrost") is not None:  # not "over –" when the register gives nothing
         p.append(_t(235, 412, f"volgende ontdooiing over {data.text('time_to_defrost')}", 10.5, MUTED))
 
     # --- Water side ----------------------------------------------------------

@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- SMO S40: the electric power comes from the energy log (input 2305) instead of
+  input 2176, which reads 0 W on an SMO S40 + S2060-6 while the compressor
+  runs. `compare-export` accepts a register read in W where the export says kW.
+- The schematic no longer shows "volgende ontdooiing over –" when the pump
+  gives no time to the next defrost; the help for the charge pump explains
+  that 1 % is its minimum, not 1 % of the flow.
 - Energie shows an estimated COP from the pump's own energy log (heat produced
   and electricity used per hour, both estimated by the pump): per day, for the
   period, for heating and hot water apart, and against the outdoor temperature.

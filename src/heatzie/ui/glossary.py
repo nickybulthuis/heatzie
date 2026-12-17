@@ -22,7 +22,8 @@ HELP = {
     "pump_speed": "Hoe hard de circulatiepomp het verwarmingswater rondpompt, in procent van zijn maximum. Meer "
     "snelheid geeft meer debiet (liters per minuut) en een kleinere ΔT.",
     "charge_pump_speed": "Hoe hard de laadpomp (GP12) het water door het buitendeel pompt, in procent van zijn "
-    "maximum. Meer snelheid geeft meer debiet en een kleinere ΔT.",
+    "regelbereik, niet van het debiet. De pomp regelt op de ΔT over het buitendeel: draait de compressor laag, dan "
+    "is weinig debiet nodig en staat de pomp op zijn minimum (1 %) en draait toch gewoon.",
     "delta_t": "ΔT = aanvoer − retour. Hoe groter, hoe meer warmte elke liter water afgeeft. Voor dezelfde warmte "
     "geeft minder debiet een grotere ΔT.",
     "dhw_top": "Temperatuur bovenin de boiler (warm water). Daar tap je uit; onderin is het water kouder.",

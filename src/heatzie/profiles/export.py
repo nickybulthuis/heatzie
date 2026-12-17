@@ -216,7 +216,7 @@ class Comparison:
             out["address"] = row.address
         if row.size and row.size != reg.type.value:
             out["type"] = row.size
-        if row.factor != reg.factor:
+        if not _same_scale(reg, row):
             out["factor"] = int(row.factor) if row.factor.is_integer() else row.factor
         return out
 
@@ -226,11 +226,24 @@ class Comparison:
         return self.status in (CONFIRMED, DIFFERENT, MOVED)
 
 
+_KILO = {"kW": 1000.0, "kWh": 1000.0}
+
+
+def _same_scale(reg: Register, row: ExportRow) -> bool:
+    """Same value per raw unit. A profile may read a register in W where the export says kW: then its factor is
+    1000 times smaller (kW / 100 equals W / 0.1)."""
+    if row.factor == reg.factor:
+        return True
+    if not row.unit or row.unit.removeprefix("k") != reg.unit.removeprefix("k"):
+        return False
+    return abs(_KILO.get(row.unit, 1.0) / row.factor - _KILO.get(reg.unit, 1.0) / reg.factor) < 1e-9
+
+
 def _same_shape(reg: Register, row: ExportRow) -> list[str]:
     reasons = []
     if row.size and row.size != reg.type.value:
         reasons.append(f"type {reg.type.value} → {row.size}")
-    if row.factor != reg.factor:
+    if not _same_scale(reg, row):
         reasons.append(f"factor {reg.factor:g} → {row.factor:g}")
     return reasons
 
