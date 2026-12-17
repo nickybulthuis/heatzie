@@ -677,6 +677,8 @@ registers:
     type: u8
     unit: ""
     group: status
+    role: external_blocking
+    enum: {0: Nee, 1: Ja}
     note: Titled "Externe blokkering" in the export.
     verified: true
     source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
@@ -688,6 +690,8 @@ registers:
     type: u8
     unit: ""
     group: status
+    role: aux_step_blocking
+    enum: {0: Nee, 1: Ja}
     note: Titled "Blokkering stapgestuurde bijverw." in the export.
     verified: true
     source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
@@ -699,6 +703,8 @@ registers:
     type: u8
     unit: ""
     group: hot_water
+    role: dhw_more
+    enum: {0: Uit, 1: Aan}
     note: Titled "Status meer warmwater" in the export.
     verified: true
     source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)

@@ -86,6 +86,8 @@ def live(since: int) -> None:
             help=HELP["dhw_charge"] + " Daaronder hoeveel minuten de bijverwarming (ELK) vandaag meehielp.",
         )
 
+    if data.value("dhw_more"):
+        st.info("**Meer warm water** staat aan: de pomp maakt tijdelijk extra warm water, heter dan de gekozen stand.")
     df = data.series(["dhw_top", "dhw_charge"], since)
     if df.empty:
         st.info("Nog geen gegevens in deze periode.")

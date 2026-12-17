@@ -64,6 +64,9 @@ ROLES: dict[str, str] = {
     # Additional heat (ELK)
     "aux_heater": "Bijverwarming actieve trappen",
     "aux_blocked": "Bijverwarming geblokkeerd",
+    "external_blocking": "Externe blokkering",
+    "aux_step_blocking": "Blokkering stapgestuurde bijverwarming",
+    "dhw_more": "Meer warm water",
     "aux_hours": "Bedrijfsuren bijverwarming",
     # SG Ready
     "sg_ready_state": "SG Ready-stand",

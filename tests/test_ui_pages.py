@@ -392,6 +392,32 @@ def test_run_lengths_split_long_runs_and_sum_hours():
     assert bins[bins["purpose"] == "warm water"].set_index("class").loc["5–10", "runs"] == 1
 
 
+def test_status_line_names_blockings_and_more_hot_water():
+    from heatzie.ui.views.now import status_line
+
+    class Data:
+        def __init__(self, **values):
+            self.values = values
+
+        def value(self, role):
+            return self.values.get(role)
+
+        def reg(self, role):
+            return None
+
+    line = status_line(Data(compressor_hz=0.0, external_blocking=1.0, aux_step_blocking=1.0, dhw_more=1.0))
+    assert line == "compressor uit · extern geblokkeerd · bijverwarming geblokkeerd · meer warm water"
+    assert "geblokkeerd" not in status_line(Data(compressor_hz=30.0, external_blocking=0.0, aux_blocked=0.0))
+
+
+def test_sg_ready_page_lists_blockings(filled, monkeypatch):
+    at = run_view("sg_ready", filled, monkeypatch)
+    assert not at.exception
+    assert "Blokkeringen" in {h.value for h in at.subheader}
+    metrics = {m.label: m.value for m in at.metric}
+    assert metrics["Pomp geblokkeerd"] in ("ja", "nee")
+
+
 class _Values:
     def __init__(self, **values):
         self.values = values
