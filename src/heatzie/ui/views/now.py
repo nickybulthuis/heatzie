@@ -14,6 +14,7 @@ from heatzie.analysis import thin
 from heatzie.ui import common as c
 from heatzie.ui.glossary import HELP, intro
 from heatzie.ui.schematic import legend_html, schematic_svg
+from heatzie.ui.views import energy
 
 ROLES_USED = (
     "priority",
@@ -85,10 +86,17 @@ def live() -> None:
         "–" if aux is None else ("uit" if aux == 0 else f"{int(aux)} trap(pen)"),
         help=HELP["aux_heater"],
     )
-    if data.has("meter_power"):
-        col[3].metric("Elektrisch vermogen (kWh-meter)", data.text("meter_power"), help=HELP["meter_power"])
-    else:
-        col[3].metric("Elektrisch vermogen", data.text("electric_power"), help=HELP["electric_power"])
+    power_role = "meter_power" if data.has("meter_power") else "electric_power"
+    label = "Elektrisch vermogen (kWh-meter)" if power_role == "meter_power" else "Elektrisch vermogen"
+    cop_text, cop_help = estimated_cop(data)
+    col[3].metric(
+        label,
+        data.text(power_role),
+        delta=cop_text,
+        delta_color="off",
+        delta_arrow="off",
+        help=HELP[power_role] + cop_help,
+    )
 
     # As an <img>: st.html strips inline SVG. Drawing and legend share the page width (about 5 : 2) and both
     # grow with it, without a maximum; the legend wraps below the drawing when the page is too narrow for both.
@@ -116,6 +124,23 @@ def live() -> None:
             "de compressor. Gekleurde vlakken zijn ontdooiingen, stippellijnen wijzigingen of notities."
         )
     c.missing_note(data, *ROLES_USED)
+
+
+def estimated_cop(data: c.Data) -> tuple[str | None, str]:
+    """Line under the power ('COP-schatting 2,8 · dag 2,4') and its help, when the pump keeps an energy log."""
+    hour = energy.last_hour(data)
+    if hour is None:
+        return None, ""
+    hour_cop = energy.cop(*hour, energy.MIN_HOUR_KWH)
+    day = energy.today_cop(data)
+    parts = [f"COP-schatting {'–' if hour_cop is None else c.nl(hour_cop, 1)}"]
+    if day is not None:
+        parts.append(f"dag {c.nl(day, 1)}")
+    help_text = (
+        "\n\n**Geschatte COP**: " + HELP["estimated_cop"] + " Het eerste getal is het laatste hele uur (leeg als de "
+        f"pomp toen minder dan {c.nl(energy.MIN_HOUR_KWH, 1)} kWh gebruikte), het tweede (dag) vandaag tot nu."
+    )
+    return " · ".join(parts), help_text
 
 
 def status_line(data: c.Data) -> str:

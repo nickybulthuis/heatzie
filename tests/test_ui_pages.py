@@ -1,5 +1,6 @@
 """Smoke test: every page renders without an exception on simulated data, and on an empty database."""
 
+import re
 from pathlib import Path
 
 import pytest
@@ -80,6 +81,9 @@ def test_now_page_shows_values(filled, monkeypatch):
         "Compressor (EB101)",
     } <= labels
     assert all(m.value != "–" for m in at.metric if m.label in {"Buiten (BT1)", "Graadminuten"})
+    # The simulated pump keeps an energy log, so Nu shows the estimated COP of the last hour and of today.
+    power = next(m for m in at.metric if m.label.startswith("Elektrisch vermogen"))
+    assert re.fullmatch(r"COP-schatting \d+,\d · dag \d+,\d", power.delta or ""), power.delta
 
 
 def test_registers_page_import_tab(filled, monkeypatch):
@@ -340,3 +344,28 @@ def test_estimated_cop_needs_enough_electricity():
     assert cop(1.0, MIN_COP_KWH / 2) is None
     per_day = cop(pd.Series([9.0, 1.0]), pd.Series([3.0, 0.1]))
     assert per_day.iloc[0] == 3.0 and pd.isna(per_day.iloc[1])
+
+
+def test_last_hour_adds_aux_and_needs_the_whole_log():
+    from heatzie.ui.views.energy import last_hour
+
+    class Fake:
+        def __init__(self, values):
+            self.values = values
+
+        def has(self, *roles):
+            return all(r in self.values for r in roles)
+
+        def value(self, role):
+            return self.values.get(role)
+
+    log = {
+        "heat_produced_heating": 3.0,
+        "heat_produced_dhw": 0.0,
+        "energy_used_heating": 0.8,
+        "energy_used_dhw": 0.0,
+        "aux_energy_heating": 0.2,
+    }
+    assert last_hour(Fake(log)) == (3.0, 1.0)
+    assert last_hour(Fake({k: v for k, v in log.items() if k != "energy_used_dhw"})) is None
+    assert last_hour(Fake({**log, "heat_produced_dhw": None})) is None
