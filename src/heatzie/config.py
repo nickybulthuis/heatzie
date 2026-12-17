@@ -43,6 +43,8 @@ UI_KEYS = (
     "MQTT_USER",
     "MQTT_PASSWORD",
     "MQTT_BASE_TOPIC",
+    "MQTT_PUBLISH",
+    "MQTT_PUBLISH_TOPIC",
     "HEATZIE_DHW_VOLUME",
     "HEATZIE_AUX_STEP_KW",
     "HEATZIE_DEGREE_DAY_BASE",
@@ -110,6 +112,9 @@ class Settings:
     mqtt_password: str | None = None
     mqtt_base_topic: str = "zigbee2mqtt"
     mqtt_max_age_s: float = 7200
+    # Publish every poll's values to the same broker, for Node-RED and the like (optional)
+    mqtt_publish: bool = False
+    mqtt_publish_topic: str = "heatzie"
     # The installation, for estimates in the UI; None when unknown.
     dhw_volume_l: float | None = None  # hot water cylinder content, litres
     aux_step_kw: float | None = None  # electric power of one additional heat (ELK) step, kW
@@ -185,6 +190,8 @@ class Settings:
                 "zigbee2mqtt" if env.get("MQTT_BASE_TOPIC") is None else env["MQTT_BASE_TOPIC"].strip().strip("/")
             ),
             mqtt_max_age_s=num("MQTT_MAX_AGE", 7200),
+            mqtt_publish=_bool(env.get("MQTT_PUBLISH")),
+            mqtt_publish_topic=(env.get("MQTT_PUBLISH_TOPIC") or "").strip().strip("/") or "heatzie",
             dhw_volume_l=optional_num("HEATZIE_DHW_VOLUME"),
             aux_step_kw=optional_num("HEATZIE_AUX_STEP_KW"),
             degree_day_base=num("HEATZIE_DEGREE_DAY_BASE", 18),
@@ -192,6 +199,8 @@ class Settings:
             event_retention_days=optional_num("HEATZIE_EVENT_RETENTION_DAYS"),
             meter_host=(env.get("HOMEWIZARD_HOST") or "").strip() or None,
         )
+        if any(c in settings.mqtt_publish_topic for c in "#+"):
+            raise ConfigError("MQTT_PUBLISH_TOPIC may not contain the wildcards # or +")
         if settings.poll_interval < 5:
             raise ConfigError("POLL_INTERVAL below 5 s is too aggressive for a NIBE controller")
         return settings
