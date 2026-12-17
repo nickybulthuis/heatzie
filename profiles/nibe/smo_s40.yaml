@@ -656,3 +656,159 @@ registers:
     note: Titled "Tot. verbruik"; electricity used as counted by the pump.
     verified: true
     source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  # --- Added from the register export (2026-12) -----------------------------
+  - id: qn10_dhw_valve
+    name: Wisselklep warm water (QN10)
+    address: 2196
+    function: input
+    type: u8
+    unit: ""
+    group: status
+    role: dhw_valve
+    note: Titled "Wisselklep warmwater (QN10)" in the export. Which value means hot water is not documented; check against the priority before relying on it.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: external_blocking
+    name: Externe blokkering
+    address: 1058
+    function: input
+    type: u8
+    unit: ""
+    group: status
+    note: Titled "Externe blokkering" in the export.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: aux_step_blocking
+    name: Blokkering stapgestuurde bijverwarming
+    address: 1062
+    function: input
+    type: u8
+    unit: ""
+    group: status
+    note: Titled "Blokkering stapgestuurde bijverw." in the export.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: dhw_more_hot_water
+    name: Status meer warm water
+    address: 1078
+    function: input
+    type: u8
+    unit: ""
+    group: hot_water
+    note: Titled "Status meer warmwater" in the export.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: auto_heating_start_temp
+    name: Automodus, starttemperatuur verwarming
+    address: 184
+    function: holding
+    type: s16
+    factor: 10
+    unit: °C
+    group: settings
+    setting: true
+    note: Titled "Auto-modus, starttemperatuur voor verwarming" in the export.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: auto_aux_stop_temp
+    name: Automodus, stoptemperatuur bijverwarming
+    address: 185
+    function: holding
+    type: s16
+    factor: 10
+    unit: °C
+    group: settings
+    setting: true
+    note: Titled "Auto-modus, stoptemperatuur bijverwarming" in the export.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: own_curve_p1
+    name: Eigen stooklijn, punt P1
+    address: 45
+    function: holding
+    type: s8
+    unit: °C
+    group: heating_curve
+    setting: true
+    note: Titled "Eigen stooklijn, verwarming P1" in the export.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: own_curve_p2
+    name: Eigen stooklijn, punt P2
+    address: 44
+    function: holding
+    type: s8
+    unit: °C
+    group: heating_curve
+    setting: true
+    note: Titled "Eigen stooklijn, verwarming P2" in the export.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: own_curve_p3
+    name: Eigen stooklijn, punt P3
+    address: 43
+    function: holding
+    type: s8
+    unit: °C
+    group: heating_curve
+    setting: true
+    note: Titled "Eigen stooklijn, verwarming P3" in the export.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: own_curve_p4
+    name: Eigen stooklijn, punt P4
+    address: 42
+    function: holding
+    type: s8
+    unit: °C
+    group: heating_curve
+    setting: true
+    note: Titled "Eigen stooklijn, verwarming P4" in the export.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: own_curve_p5
+    name: Eigen stooklijn, punt P5
+    address: 41
+    function: holding
+    type: s8
+    unit: °C
+    group: heating_curve
+    setting: true
+    note: Titled "Eigen stooklijn, verwarming P5" in the export.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: own_curve_p6
+    name: Eigen stooklijn, punt P6
+    address: 40
+    function: holding
+    type: s8
+    unit: °C
+    group: heating_curve
+    setting: true
+    note: Titled "Eigen stooklijn, verwarming P6" in the export.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
+  - id: own_curve_p7
+    name: Eigen stooklijn, punt P7
+    address: 39
+    function: holding
+    type: s8
+    unit: °C
+    group: heating_curve
+    setting: true
+    note: Titled "Eigen stooklijn, verwarming P7" in the export.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)

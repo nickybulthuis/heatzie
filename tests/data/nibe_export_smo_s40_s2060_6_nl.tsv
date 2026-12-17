@@ -62,5 +62,26 @@ Verwarming (SG Ready)	MODBUS_HOLDING_REGISTER	760	1		u8	0	1	1
 Ingang AUX1	MODBUS_HOLDING_REGISTER	215	1		u8	0	69	0
 Ingang AUX2	MODBUS_HOLDING_REGISTER	214	1		u8	0	69	0
 Start andere GM, stapgeregelde bijverwarming	MODBUS_HOLDING_REGISTER	703	1	GRD MIN	s16	0	2000	400
+Externe blokkering	MODBUS_INPUT_REGISTER	1058	1		u8	0	0	0
+Blokkering stapgestuurde bijverw.	MODBUS_INPUT_REGISTER	1062	1		u8	0	0	0
+Status meer warmwater	MODBUS_INPUT_REGISTER	1078	1		u8	0	0	0
+Wisselklep warmwater (QN10)	MODBUS_INPUT_REGISTER	2196	1		u8	0	0	0
+Versie (EB101)	MODBUS_INPUT_REGISTER	1451	1		u16	0	0	0
+Compressorsensor (EB101-BT29)	MODBUS_INPUT_REGISTER	1482	10	°C	s16	0	0	0
+Compressorstatus (EB101)	MODBUS_INPUT_REGISTER	1484	1		u8	0	0	0
+Compressor, tijd tot start (EB101-EP14)	MODBUS_INPUT_REGISTER	1485	1	min	u8	0	0	0
+Druksensor, condensor (EB101-BP4)	MODBUS_INPUT_REGISTER	1801	10	bar	s16	0	0	0
+Lage druk (EB101-BP8)	MODBUS_INPUT_REGISTER	1802	10	bar	s16	0	0	0
+Temperatuur, omvormer (EB101-EP14)	MODBUS_INPUT_REGISTER	1967	10	°C	s16	0	0	0
+Eigen stooklijn, verwarming P7	MODBUS_HOLDING_REGISTER	39	1	°C	s8	5	80	15
+Eigen stooklijn, verwarming P6	MODBUS_HOLDING_REGISTER	40	1	°C	s8	5	80	15
+Eigen stooklijn, verwarming P5	MODBUS_HOLDING_REGISTER	41	1	°C	s8	5	80	26
+Eigen stooklijn, verwarming P4	MODBUS_HOLDING_REGISTER	42	1	°C	s8	5	80	32
+Eigen stooklijn, verwarming P3	MODBUS_HOLDING_REGISTER	43	1	°C	s8	5	80	35
+Eigen stooklijn, verwarming P2	MODBUS_HOLDING_REGISTER	44	1	°C	s8	5	80	40
+Eigen stooklijn, verwarming P1	MODBUS_HOLDING_REGISTER	45	1	°C	s8	5	80	45
+Auto-modus, starttemperatuur voor verwarming	MODBUS_HOLDING_REGISTER	184	10	°C	s16	-200	400	170
+Auto-modus, stoptemperatuur bijverwarming	MODBUS_HOLDING_REGISTER	185	10	°C	s16	-250	400	50
+Outdoor Liquid Line Temp sensor (EB101-BT39)	MODBUS_INPUT_REGISTER	2446	10	°C	s16	0	0	0
 Tot. productie	MODBUS_INPUT_REGISTER	3821	10	kWh	u32	0	0	0
 Tot. verbruik	MODBUS_INPUT_REGISTER	3823	10	kWh	u32	0	0	0
