@@ -296,3 +296,14 @@ def test_chart_tooltips_show_whole_trace_names():
 
     fig = c.layout(go.Figure(go.Scatter(x=[1], y=[1], name="Vloeistofleiding (EB101-BT15)")))
     assert fig.layout.hoverlabel.namelength == -1
+
+
+def test_estimated_cop_needs_enough_electricity():
+    import pandas as pd
+
+    from heatzie.ui.views.energy import MIN_COP_KWH, cop
+
+    assert cop(9.0, 3.0) == 3.0
+    assert cop(1.0, MIN_COP_KWH / 2) is None
+    per_day = cop(pd.Series([9.0, 1.0]), pd.Series([3.0, 0.1]))
+    assert per_day.iloc[0] == 3.0 and pd.isna(per_day.iloc[1])

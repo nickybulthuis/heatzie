@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Energie shows an estimated COP from the pump's own energy log (heat produced
+  and electricity used per hour, both estimated by the pump): per day, for the
+  period, for heating and hot water apart, and against the outdoor temperature.
+  Always labelled as an estimate; the day summaries keep the logged kWh.
+- The schematic and Aanvoer en retour show the charge pump (GP12) of the
+  outdoor unit when the profile has one, and the schematic shows the
+  compressor current under its frequency.
 - The NIBE profiles are checked against the register export of a real SMO S40
   with an S2060-6: registers found there are `verified: true`. The outdoor unit
   alarm moved to input 1495; added the pump's own energy log (kWh per hour,

@@ -46,6 +46,8 @@ ROLES: dict[str, str] = {
     "compressor_hours": "Bedrijfsuren compressor",
     "compressor_hours_dhw": "Bedrijfsuren compressor warm water",
     "pump_speed": "Toerental circulatiepomp",
+    "charge_pump_speed": "Toerental laadpomp",
+    "compressor_current": "Stroom compressor",
     # Defrosting (outdoor unit)
     "defrosting": "Ontdooien",
     "time_to_defrost": "Tijd tot ontdooien",
@@ -64,6 +66,13 @@ ROLES: dict[str, str] = {
     "current_l3": "Stroom L3",
     "meter_power": "Vermogen (kWh-meter)",
     "meter_energy": "Elektra totaal (kWh-meter)",
+    # The pump's own energy log: energy in the last hour, estimated by the pump (no heat meter)
+    "heat_produced_heating": "Geproduceerde warmte verwarming (laatste uur)",
+    "heat_produced_dhw": "Geproduceerde warmte warm water (laatste uur)",
+    "energy_used_heating": "Gebruikte elektra verwarming (laatste uur)",
+    "energy_used_dhw": "Gebruikte elektra warm water (laatste uur)",
+    "aux_energy_heating": "Elektra bijverwarming verwarming (laatste uur)",
+    "aux_energy_dhw": "Elektra bijverwarming warm water (laatste uur)",
     # Outdoor unit internals
     "outdoor_unit_outdoor_temp": "Buitentemperatuur buitendeel",
     "outdoor_unit_return_temp": "Retour buitendeel",

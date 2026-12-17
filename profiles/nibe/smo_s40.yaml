@@ -527,6 +527,7 @@ registers:
     factor: 100
     unit: kWh
     group: energy_log
+    role: heat_produced_heating
     verified: true
     source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
@@ -538,6 +539,7 @@ registers:
     factor: 100
     unit: kWh
     group: energy_log
+    role: heat_produced_dhw
     verified: true
     source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
@@ -549,6 +551,7 @@ registers:
     factor: 100
     unit: kWh
     group: energy_log
+    role: energy_used_heating
     verified: true
     source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
@@ -560,6 +563,7 @@ registers:
     factor: 100
     unit: kWh
     group: energy_log
+    role: energy_used_dhw
     verified: true
     source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
@@ -571,6 +575,7 @@ registers:
     factor: 100
     unit: kWh
     group: energy_log
+    role: aux_energy_heating
     verified: true
     source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 
@@ -582,6 +587,7 @@ registers:
     factor: 100
     unit: kWh
     group: energy_log
+    role: aux_energy_dhw
     verified: true
     source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
 

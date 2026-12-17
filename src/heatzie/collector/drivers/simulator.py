@@ -88,6 +88,10 @@ class SimState:
     defrost_left: float = 0.0  # seconds
     dhw_start: dict[int, float] = field(default_factory=lambda: {0: 42.0, 1: 46.0, 2: 49.0})
     meter_wh: float = 1_850_000.0  # the external kWh meter's running total
+    # The pump's energy log in Wh: this hour so far, and the hour before (what the registers show).
+    log_hour: int = -1
+    log_now: dict[str, float] = field(default_factory=dict)
+    log_last: dict[str, float] = field(default_factory=dict)
     periodic_stop: float = 55.0  # periodic increase (legionella), once a week at night
     periodic_interval_days: int = 7
     periodic_active: bool = False
@@ -110,8 +114,16 @@ class SimState:
 
     @property
     def electric_power_w(self) -> float:
-        compressor = 0.0 if self.compressor_hz <= 0 else 150 + self.compressor_hz / 90 * 1800
-        return 15 + compressor + self.aux_steps * 3000
+        return 15 + self.compressor_power_w + self.aux_steps * 3000
+
+    @property
+    def compressor_power_w(self) -> float:
+        return 0.0 if self.compressor_hz <= 0 else 150 + self.compressor_hz / 90 * 1800
+
+    @property
+    def cop(self) -> float:
+        """Heat out per electricity in: lower with more lift between outdoor air and supply."""
+        return max(1.8, min(6.0, 6.5 - 0.085 * (self.supply - self.outdoor)))
 
     @property
     def meter_power_w(self) -> float:
@@ -255,6 +267,7 @@ class Simulation:
         if s.aux_steps:
             s.aux_seconds += dt
         s.meter_wh += s.meter_power_w * dt / 3600
+        self._log_energy(dt)
 
         # Supply temperature moves towards an equilibrium.
         target = s.supply_target
@@ -285,6 +298,21 @@ class Simulation:
             supply_for_dm = s.supply if s.priority == PRIO_HEAT else min(s.supply, target)
             s.degree_minutes += (supply_for_dm - target) * dt / 60
         s.degree_minutes = max(-3000.0, min(100.0, s.degree_minutes))
+
+    def _log_energy(self, dt: float) -> None:
+        """The pump's energy log: per hour, heat produced and electricity used, for heating and hot water."""
+        s = self.state
+        hour = int(s.sim_time // 3600)
+        if hour != s.log_hour:
+            s.log_last, s.log_now, s.log_hour = s.log_now, {}, hour
+        use = "dhw" if s.priority == PRIO_HW else "heating"
+        wh = s.compressor_power_w * dt / 3600
+        aux = s.aux_steps * 3000 * dt / 3600
+        # Produced counts the heat of the compressor and of the additional heater (one to one); a defrost takes
+        # heat back from the water, so the compressor delivers none then.
+        produced = (0.0 if s.defrosting else wh * s.cop) + aux
+        for key, value in ((f"used_{use}", wh), (f"produced_{use}", produced), (f"aux_{use}", aux)):
+            s.log_now[key] = s.log_now.get(key, 0.0) + value
 
     def ice_rate(self) -> float:
         """Ice per second at 60 Hz; about 45 minutes of running between defrosts at the worst temperature."""
@@ -365,6 +393,19 @@ class Simulation:
             "defrosting": lambda: 1 if s.defrosting else 0,
             "time_to_defrost": lambda: round(self.minutes_to_defrost()),
             "evaporator_temp": lambda: s.outdoor - (8 if s.compressor_hz else 0),
+            "charge_pump_speed": lambda: 0 if s.priority == PRIO_OFF else 45 + s.compressor_hz / 2,
+            "compressor_current": lambda: s.compressor_power_w / 230,  # the S2060-6 has one phase
+            **{
+                role: (lambda key=key: s.log_last.get(key, 0.0) / 1000)
+                for role, key in (
+                    ("heat_produced_heating", "produced_heating"),
+                    ("heat_produced_dhw", "produced_dhw"),
+                    ("energy_used_heating", "used_heating"),
+                    ("energy_used_dhw", "used_dhw"),
+                    ("aux_energy_heating", "aux_heating"),
+                    ("aux_energy_dhw", "aux_dhw"),
+                )
+            },
         }
         fn = values.get(role)
         return None if fn is None else float(fn())
