@@ -61,3 +61,39 @@ def test_store_roundtrip_and_retention(tmp_path):
     end = int(idx[-1].timestamp())
     store.downsample(end + 800 * 86400, raw_days=7, agg_days=730)
     assert store.events(ev.COMPRESSOR_RUN, 0) == []
+
+
+def _gap_run(starts_after, off_in_gap=False):
+    """The compressor runs 10 minutes, the data stops for 20 minutes, then it runs 10 more."""
+    idx = minutes(10).append(minutes(10, "2025-01-01 10:30"))
+    hz = [40.0] * 20
+    df = pd.DataFrame({"compressor_hz": hz, "outdoor_temp": 2.0}, index=idx)
+    if starts_after is not None:
+        df["compressor_starts"] = [5.0] * 10 + [float(starts_after)] * 10
+    if off_in_gap:
+        df.loc[pd.Timestamp("2025-01-01 10:20", tz=TZ)] = {
+            "compressor_hz": 0.0,
+            "outdoor_temp": 2.0,
+            "compressor_starts": 5.0,
+        }
+        df = df.sort_index()
+    return ev.compressor_runs(df, None, 300)
+
+
+def test_run_continues_across_a_data_gap_without_a_new_start():
+    runs = _gap_run(starts_after=5)
+    assert len(runs) == 1
+    assert runs["minutes"].iloc[0] == 40  # 10:00 up to one step after the last sample at 10:39
+
+
+def test_data_gap_with_a_new_start_ends_the_run():
+    assert len(_gap_run(starts_after=6)) == 2
+
+
+def test_data_gap_without_a_start_counter_ends_the_run():
+    assert len(_gap_run(starts_after=None)) == 2
+
+
+def test_compressor_seen_off_in_the_gap_ends_the_run():
+    # A sample shows it off: two runs, even though the counter did not move (it may lag behind).
+    assert len(_gap_run(starts_after=5, off_in_gap=True)) == 2

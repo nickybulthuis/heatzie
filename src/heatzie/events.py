@@ -23,7 +23,7 @@ PRIO_HOT_WATER = 20  # NIBE priority value for hot water
 
 # Sampled roles each kind needs; the first one is required.
 ROLES: dict[str, tuple[str, ...]] = {
-    COMPRESSOR_RUN: ("compressor_hz", "electric_power", "outdoor_temp", "meter_power"),
+    COMPRESSOR_RUN: ("compressor_hz", "electric_power", "outdoor_temp", "meter_power", "compressor_starts"),
     DHW_CHARGE: ("dhw_top", "dhw_charge", "compressor_hz", "electric_power", "meter_power"),
     DEFROST_ESTIMATE: ("compressor_hz", "supply_temp", "return_temp"),
 }
@@ -63,6 +63,27 @@ def _with_kwh(df: pd.DataFrame, max_gap_s: float) -> pd.DataFrame:
     return df
 
 
+def _join_across_gaps(spans: pd.DataFrame, hz: pd.Series, starts: pd.Series) -> pd.DataFrame:
+    """Join runs that a gap in the data split (a collector restart, say) while the compressor kept running.
+
+    Two runs are one when no sample between them shows the compressor off and the pump's start counter did not
+    go up across the gap. Without a counter on both sides a gap still ends a run: it may hide a stop."""
+    if len(spans) < 2 or starts.empty:
+        return spans
+    off = hz.index[hz <= 0]
+    joined = [list(spans.iloc[0])]
+    for start, end in spans.iloc[1:].itertuples(index=False):
+        prev_start, prev_end = joined[-1]
+        before = starts[(starts.index >= prev_start) & (starts.index < prev_end)]
+        after = starts[(starts.index >= start) & (starts.index < end)]
+        stopped = ((off > prev_start) & (off < start)).any()
+        if not stopped and len(before) and len(after) and after.iloc[0] == before.iloc[-1]:
+            joined[-1][1] = end
+        else:
+            joined.append([start, end])
+    return pd.DataFrame(joined, columns=["start", "end"]).astype(spans.dtypes.to_dict())
+
+
 def compressor_runs(df: pd.DataFrame, hw_spans: pd.DataFrame | None, max_gap_s: float) -> pd.DataFrame:
     """One row per compressor run (frequency above 0).
 
@@ -74,6 +95,8 @@ def compressor_runs(df: pd.DataFrame, hw_spans: pd.DataFrame | None, max_gap_s: 
     spans = a.runs(hz > 0, max_gap_s)
     if spans.empty:
         return empty(COMPRESSOR_RUN, hz.index.tz)
+    if "compressor_starts" in df:
+        spans = _join_across_gaps(spans, hz, df["compressor_starts"].dropna())
     stats = a.per_span(
         _with_kwh(df, max_gap_s),
         spans,
