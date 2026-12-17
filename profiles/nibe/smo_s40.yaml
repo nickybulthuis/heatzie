@@ -321,6 +321,21 @@ registers:
     role: dm_diff_start_aux
     note: Not in the register export of an SMO S40 + S2060-6 (2026-12); may not answer on that firmware.
 
+  - id: dm_start_step_aux
+    name: Start andere GM, stapgeregelde bijverwarming
+    address: 703
+    function: holding
+    type: s16
+    unit: DM
+    group: degree_minutes
+    role: dm_diff_start_aux
+    setting: true
+    note: >-
+      Used where register 679 does not answer (firmware 4.15). Range 0-2000, default 400; taken as the distance
+      below the compressor start at which the stepped additional heater may start, like 679.
+    verified: true
+    source: NIBE register export SMO S40 + S2060-6 (NL, 2026-12)
+
   # --- Status ---------------------------------------------------------------
   - id: priority
     name: Prioriteit

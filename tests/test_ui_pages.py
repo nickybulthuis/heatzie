@@ -481,3 +481,28 @@ def test_sensor_that_stays_zero_is_flagged(tmp_path):
     regs = [reg("bt29", "°C"), reg("bt3", "°C"), reg("starts", ""), reg("bt99", "°C")]
     # bt3 was 0 once but not always; a counter may well be 0; bt99 has too few samples to judge.
     assert always_zero(store, regs, now) == {"bt29"}
+
+
+def test_degree_minutes_at_compressor_starts():
+    import pandas as pd
+
+    from heatzie.ui.views.degree_minutes import compressor_starts, observed_start
+
+    idx = pd.date_range("2026-12-17", periods=8, freq="min")
+    df = pd.DataFrame(
+        {"compressor_hz": [30, 0, 0, 25, 30, 0, 28, 0], "degree_minutes": [-10, -40, -58, -65, -50, -45, -62, -20]},
+        index=idx,
+    )
+    starts = compressor_starts(df)
+    assert starts.tolist() == [-65, -62]  # running at the first sample is no start
+    assert observed_start(starts) == -63.5
+    assert observed_start(starts.iloc[:1]) is None
+
+
+def test_degree_minutes_page_marks_compressor_starts(filled, monkeypatch):
+    import json
+
+    at = run_view("degree_minutes", filled, monkeypatch)
+    assert not at.exception
+    spec = json.loads(at.get("plotly_chart")[0].proto.spec)
+    assert any(t.get("name") == "Compressorstart" for t in spec["data"])

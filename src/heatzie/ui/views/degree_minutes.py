@@ -14,6 +14,21 @@ from heatzie.ui.glossary import HELP, intro
 DM_SETTINGS = ("dm_start_compressor", "dm_diff_start_aux", "heating_curve", "heating_offset")
 
 
+def compressor_starts(df: pd.DataFrame) -> pd.Series:
+    """The degree minutes at each compressor start: the first sample with Hz above 0 after one at 0."""
+    if "compressor_hz" not in df or "degree_minutes" not in df:
+        return pd.Series(dtype=float)
+    on = df["compressor_hz"].dropna() > 0
+    starts = on & ~on.shift(fill_value=True)  # the first sample is no start: what came before is unknown
+    return df["degree_minutes"].reindex(starts[starts].index).dropna()
+
+
+def observed_start(starts: pd.Series, last: int = 3) -> float | None:
+    """Where the compressor started in practice: the median of the last few starts. For firmware that does not
+    give the start setting as a register."""
+    return float(starts.iloc[-last:].median()) if len(starts) >= 2 else None
+
+
 def render() -> None:
     st.header("Graadminuten")
     intro(
@@ -45,6 +60,8 @@ def live(since: int) -> None:
 
     df = data.series(["degree_minutes", "compressor_hz", "aux_heater"], since)
     dm = df.get("degree_minutes")
+    starts = compressor_starts(df)
+    observed = observed_start(starts) if start is None else None
 
     col = st.columns(4)
     col[0].metric("Nu", data.text("degree_minutes"), help=HELP["degree_minutes"])
@@ -54,6 +71,13 @@ def live(since: int) -> None:
             "Uren onder start compressor",
             f"{a.time_below(dm, start, c.max_gap_s()):.1f}".replace(".", ","),
             help=f"Tijd met graadminuten ≤ {start:.0f}, de startwaarde van de compressor: de pomp had warmte nodig.",
+        )
+    elif not starts.empty:
+        col[2].metric(
+            "Bij laatste compressorstart",
+            f"{starts.iloc[-1]:.0f} DM",
+            help="De graadminuten op het moment dat de compressor voor het laatst startte. De startwaarde zelf is bij "
+            "deze firmware niet als register leesbaar; zo zie je waar de pomp in de praktijk aanslaat.",
         )
     if aux_start is not None and dm is not None:
         col[3].metric(
@@ -81,6 +105,20 @@ def live(since: int) -> None:
     )
     c.hline(fig, 0, "0", row=1, col=1)
     c.hline(fig, start, f"start compressor ({start:.0f})" if start is not None else "", c.COLORS["hz"], row=1, col=1)
+    if observed is not None:
+        c.hline(fig, observed, f"waargenomen start compressor (≈ {observed:.0f})", c.COLORS["hz"], row=1, col=1)
+    if not starts.empty:
+        fig.add_trace(
+            go.Scatter(
+                x=starts.index,
+                y=starts,
+                mode="markers",
+                name="Compressorstart",
+                marker=dict(symbol="triangle-up", size=10, color=c.COLORS["hz"], line=dict(width=1, color="#fff")),
+            ),
+            1,
+            1,
+        )
     c.hline(
         fig,
         aux_start,
@@ -122,7 +160,14 @@ def live(since: int) -> None:
     c.show(c.layout(fig, height=520))
     st.caption(
         "Boven: de graadminuten met de drempels als lijn. Onder: compressor (Hz) en bijverwarming (trappen). Zie je de "
-        "paarse lijn onder de rode drempel zakken, dan mocht de bijverwarming aan."
+        "paarse lijn onder de rode drempel zakken, dan mocht de bijverwarming aan. De driehoekjes zijn de momenten "
+        "waarop de compressor startte."
+        + (
+            " Deze firmware geeft de startwaarde van de compressor niet als register; de lijn 'waargenomen start' is "
+            "de mediaan van de laatste drie starts."
+            if observed is not None
+            else ""
+        )
     )
     spread(dm, start, aux_start)
     c.missing_note(data, "dm_start_compressor", "dm_diff_start_aux", "compressor_hz", "aux_heater")
