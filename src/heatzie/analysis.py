@@ -673,6 +673,63 @@ def energy_signature(
     return float(slope), float(slope * max_outdoor + intercept)
 
 
+def signature_value(
+    fit: tuple[float, float], outdoor: pd.Series | float, max_outdoor: float = HEATING_SEASON_MAX
+) -> pd.Series | float:
+    """What a signature line (``energy_signature``) gives at a mean outdoor temperature: flat at the value at the
+    heating limit above it (no heating, hot water and standby only) and never below zero."""
+    slope, at_limit = fit
+    if isinstance(outdoor, pd.Series):
+        return (at_limit + slope * (outdoor.clip(upper=max_outdoor) - max_outdoor)).clip(lower=0)
+    return max(at_limit + slope * (min(outdoor, max_outdoor) - max_outdoor), 0.0)
+
+
+EXTRAPOLATE_K = 2.0  # a day this much colder (or warmer) than every reference heating day lies outside the line
+
+
+def weather_expected(
+    reference: pd.DataFrame,
+    current: pd.DataFrame,
+    key: str = "kwh",
+    max_outdoor: float = HEATING_SEASON_MAX,
+    min_days: int = 7,
+) -> dict[str, float] | None:
+    """What ``current`` would have used of ``key`` (kWh, compressor hours) had the installation behaved as in
+    ``reference``, given the weather of each current day: the energy signature of the reference days, read off
+    at the current days' outdoor temperatures. Fairer than per degree day, because hot water and standby are a
+    fixed part of the line instead of being divided by the cold.
+
+    Both frames are day summaries (``heatzie.daily`` keys) and should be complete days only. None when the
+    reference has no line (too few heating days or too small a spread) or the current days lack the figures.
+    ``outside`` counts current heating days colder or warmer than every reference heating day by ``EXTRAPOLATE_K``:
+    there the line is extended, not measured."""
+    if not {"outdoor_mean", key} <= set(reference.columns) or not {"outdoor_mean", key} <= set(current.columns):
+        return None
+    fit = energy_signature(reference["outdoor_mean"], reference[key], max_outdoor, min_days)
+    if fit is None:
+        return None
+    d = current[["outdoor_mean", key]].dropna()
+    if d.empty:
+        return None
+    expected = float(signature_value(fit, d["outdoor_mean"], max_outdoor).sum())
+    actual = float(d[key].sum())
+    ref_x = reference["outdoor_mean"].dropna()
+    ref_x = ref_x[ref_x <= max_outdoor]
+    x = d["outdoor_mean"]
+    # Above the heating limit the line is flat by design; only heating days beyond the reference count.
+    outside = int(((x < ref_x.min() - EXTRAPOLATE_K) | ((x > ref_x.max() + EXTRAPOLATE_K) & (x < max_outdoor))).sum())
+    return {
+        "days": float(len(d)),
+        "actual": actual,
+        "expected": expected,
+        "change": actual / expected - 1 if expected > 0 else float("nan"),
+        "slope": fit[0],
+        "at_limit": fit[1],
+        "reference_days": float(len(reference[[key, "outdoor_mean"]].dropna())),
+        "outside": float(outside),
+    }
+
+
 # --- seasons and months ----------------------------------------------------------------------------------------------
 
 SEASON_START_MONTH = 7  # a season runs from 1 July to 30 June: one whole heating season with the summer before it

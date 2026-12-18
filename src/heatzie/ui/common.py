@@ -24,6 +24,7 @@ from heatzie.db.store import ProbeRow, Store
 from heatzie.profiles.export import sensor_code
 from heatzie.profiles.model import MergedProfile, Register
 from heatzie.profiles.roles import ROLES
+from heatzie.ui.glossary import HELP
 from heatzie.ui.schematic import DEFROST
 
 USABLE = ("found", "missing", "error")  # "not_found" means the device rejected the register
@@ -436,6 +437,47 @@ def shade(fig: go.Figure, spans: pd.DataFrame, color: str, label: str, opacity: 
 def euro(value: float, digits: int = 2) -> str:
     """'€ 1,23'."""
     return f"€ {nl(value, digits)}"
+
+
+def weather_key(days: pd.DataFrame) -> str | None:
+    """The day figure to hold against the weather: electricity when measured, else compressor hours."""
+    for key in ("kwh", "compressor_h"):
+        if key in days and days[key].notna().any():
+            return key
+    return None
+
+
+def weather_metric(result: dict[str, float] | None, key: str, against: str, help: str | None = None) -> bool:
+    """A tile with what the days used against what the weather would have asked (``analysis.weather_expected``),
+    with beside it a caption on how far to trust it. ``against`` names the reference ("de 8 weken ervoor"). False when
+    there is nothing to show."""
+    if not result or pd.isna(result.get("change")):
+        return False
+    unit, digits = ("kWh", 0) if key == "kwh" else ("uur", 1)
+    pct = round(result["change"] * 100)
+    tile, note = st.columns([1, 2], vertical_alignment="center")
+    tile.metric(
+        "Verbruik tegen het weer" if key == "kwh" else "Looptijd tegen het weer",
+        f"{nl(result['actual'], digits)} {unit}",
+        delta=f"{pct:+d}% t.o.v. verwacht ({nl(result['expected'], digits)} {unit})" if pct else "gelijk aan verwacht",
+        delta_color="inverse",
+        help=help or HELP["weather_expected"],
+        border=True,
+    )
+    days = int(result["days"])
+    text = (
+        f"Verwacht bij het weer van deze {days} {'dag' if days == 1 else 'dagen'}, als de installatie liep zoals "
+        f"{against} ({int(result['reference_days'])} volledige dagen; elke graad kouder kostte toen "
+        f"{nl(-result['slope'], 2)} {unit} per dag extra)."
+    )
+    if result["outside"]:
+        n = int(result["outside"])
+        text += (
+            f" Let op: {n} {'dag lag' if n == 1 else 'dagen lagen'} buiten de temperaturen van toen; daar is de lijn "
+            "doorgetrokken en zegt de verwachting minder."
+        )
+    note.caption(text)
+    return True
 
 
 def coverage_opacity(coverage: pd.Series | None) -> list[float] | float:
