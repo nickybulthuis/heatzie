@@ -20,6 +20,7 @@ def test_labels_are_vertical_with_the_full_text_in_the_tooltip():
     fig = go.Figure(layout=dict(height=300))
     long = "Stooklijn verschuiving -2 → -1 en nog veel meer tekst die niet past"
     c.mark(fig, marks(("2026-12-10 12:00", long, "setting")))
+    c.fit_marks(fig)
     (note,) = fig.layout.annotations
     assert note.textangle == -90
     assert note.text.endswith("…") and len(note.text) < len(long)
@@ -30,6 +31,7 @@ def test_labels_are_vertical_with_the_full_text_in_the_tooltip():
 def test_short_labels_stay_whole():
     fig = go.Figure(layout=dict(height=400))
     c.mark(fig, marks(("2026-12-10 12:00", "Stooklijn 6 → 7", "setting")))
+    c.fit_marks(fig)
     assert fig.layout.annotations[0].text == "Stooklijn 6 → 7"
 
 

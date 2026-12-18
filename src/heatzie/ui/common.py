@@ -482,6 +482,7 @@ def on_days(index: pd.DatetimeIndex, labels: list[str] | None = None) -> Callabl
 
 
 MARK_FONT_PX = 10
+MARK_NAME = "heatzie-mark"
 MARK_MIN_CHARS = 8
 
 
@@ -504,9 +505,7 @@ def mark(
     Only marks inside the chart's x range are drawn: from ``start`` to ``end`` (times, or Unix seconds) when
     given. ``x`` maps a time to the chart's x value, for example a day label on a bar chart (``on_days``); a
     time it maps to None is outside the chart. Marks that land on the same x share one line, labelled with how
-    many there are. A label is shortened to fit the chart's height; the full text is in its tooltip.
-
-    Call it after ``layout`` so the height is known."""
+    many there are. ``show`` shortens a label to fit the chart's height; the full text is in its tooltip."""
     if marks is None or marks.empty:
         return
     tz_ = tz()
@@ -521,9 +520,6 @@ def mark(
             continue
         # Plotly reads <b>, <br> and the like in texts; a note is the user's own words, so escape it.
         grouped.setdefault(pos, []).append((kind, f"{time_:%d-%m %H:%M}", html.escape(text)))
-    # Plot height minus the title, the x axis labels and the legend below it: what a vertical label may use.
-    height = fig.layout.height or 380
-    chars = int((height - 120) / (MARK_FONT_PX * 0.6))
     for pos, items in grouped.items():
         kinds = {k for k, _, _ in items}
         color = MARK_COLORS.get(kinds.pop(), "#495057") if len(kinds) == 1 else MARK_COLORS["setting"]
@@ -547,7 +543,8 @@ def mark(
             xanchor="right",
             yanchor="top",
             textangle=-90,
-            text=mark_label(text, chars),
+            text=text,
+            name=MARK_NAME,
             hovertext="<br>".join(f"{when} {t}" for _, when, t in items),
             showarrow=False,
             font=dict(size=MARK_FONT_PX, color=color),
@@ -555,7 +552,17 @@ def mark(
         )
 
 
+def fit_marks(fig: go.Figure) -> None:
+    """Shorten the vertical labels of ``mark`` to the chart's final height (set by ``layout``)."""
+    # The plot height minus the title, the x axis labels and the legend below it: what a label may use.
+    chars = int(((fig.layout.height or 450) - 120) / (MARK_FONT_PX * 0.6))
+    for note in fig.layout.annotations:
+        if note.name == MARK_NAME:
+            note.text = mark_label(note.text, chars)
+
+
 def show(fig: go.Figure) -> None:
+    fit_marks(fig)
     st.plotly_chart(fig, width="stretch", config={"displaylogo": False})
 
 
