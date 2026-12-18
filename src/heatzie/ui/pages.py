@@ -13,6 +13,7 @@ from dataclasses import dataclass
 import streamlit as st
 
 from heatzie.ui.views import (
+    bands,
     changes,
     compressor,
     defrost,
@@ -55,7 +56,11 @@ GROUPS: dict[str, tuple[Group, ...]] = {
             "overzicht",
             "Overzicht",
             ":material/insights:",
-            (View("overzicht", "Recent", overview.render), View("historie", "Seizoen", history.render)),
+            (
+                View("overzicht", "Recent", overview.render),
+                View("per-temperatuur", "Per temperatuur", bands.render),
+                View("historie", "Seizoen", history.render),
+            ),
         ),
         Group("huis", "Huis", ":material/home:", (View("huis", "Huis", rooms.render),)),
     ),

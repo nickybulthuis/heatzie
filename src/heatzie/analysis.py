@@ -578,6 +578,63 @@ def per_week(
     return pd.DataFrame.from_dict(rows, orient="index")
 
 
+# Outdoor temperature bands (label, from, to; from inclusive) for comparing like with like: the same kind of day
+# in two periods. Above the heating limit the pump hardly heats, so those days are left out.
+OUTDOOR_BANDS: tuple[tuple[str, float, float], ...] = (
+    ("onder −2 °C", float("-inf"), -2.0),
+    ("−2 tot 2 °C", -2.0, 2.0),
+    ("2 tot 6 °C", 2.0, 6.0),
+    ("6 tot 10 °C", 6.0, 10.0),
+    ("10 tot 15 °C", 10.0, HEATING_SEASON_MAX),
+)
+
+
+def log_cop(days: pd.DataFrame) -> float:
+    """Heat over electricity (compressor plus additional heat) from the pump's own energy log: an estimate, no heat
+    meter. NaN without the log."""
+    if "log_heat_kwh" not in days or "log_kwh" not in days:
+        return float("nan")
+    d = days[["log_heat_kwh", "log_kwh"]].dropna()
+    used = d["log_kwh"] + (days.loc[d.index, "log_aux_kwh"].fillna(0) if "log_aux_kwh" in days else 0)
+    return _per(float(d["log_heat_kwh"].sum()), float(used.sum()))
+
+
+def per_band(
+    days: pd.DataFrame,
+    base: float = DEGREE_DAY_BASE,
+    aux_step_kw: float | None = None,
+    bands: tuple[tuple[str, float, float], ...] = OUTDOOR_BANDS,
+) -> pd.DataFrame:
+    """``period_figures`` (plus ``log_cop``) per outdoor temperature band, over complete days. One row per band,
+    in the order of ``bands``, also for a band without days (``days`` 0, the rest NaN)."""
+    days = complete_days(days)
+    outdoor = days["outdoor_mean"] if "outdoor_mean" in days else pd.Series(float("nan"), index=days.index)
+    rows = {}
+    for label, lo, hi in bands:
+        group = days[(outdoor >= lo) & (outdoor < hi)]
+        row = period_figures(group, base, aux_step_kw)
+        row["log_cop"] = log_cop(group)
+        rows[label] = row
+    return pd.DataFrame.from_dict(rows, orient="index")
+
+
+def band_change(
+    now: pd.DataFrame, before: pd.DataFrame, absolute: tuple[str, ...] = ("lift", "supply_heating_mean"), min_days=2
+) -> pd.DataFrame:
+    """Per band and figure how ``now`` differs from ``before`` (both ``per_band``): relative (+0.1 is 10% more), or
+    the difference itself for the ``absolute`` figures (temperatures, in K). NaN where either period has fewer than
+    ``min_days`` days in the band: too few to compare."""
+    keys = [k for k in now.columns if k in before.columns and k != "days"]
+    enough = (now["days"] >= min_days) & (before["days"] >= min_days)
+    out = pd.DataFrame(index=now.index)
+    for key in keys:
+        if key in absolute:
+            out[key] = now[key] - before[key]
+        else:
+            out[key] = (now[key] - before[key]) / before[key].abs().where(before[key] != 0)
+    return out.where(enough, float("nan"))
+
+
 def before_after(
     days: pd.DataFrame,
     at: pd.Timestamp,
