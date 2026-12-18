@@ -87,7 +87,7 @@ def render() -> None:
     previous = days[(days.index >= start - pd.DateOffset(years=1)) & (days.index < start)]
 
     summary(season, previous, s)
-    months(season, s)
+    months(season, s, data.marks(int(start.timestamp())))
     changes(data, start, end)
     export(season, choice)
 
@@ -141,7 +141,7 @@ def summary(season: pd.DataFrame, previous: pd.DataFrame, s) -> None:
         )
 
 
-def months(season: pd.DataFrame, s) -> None:
+def months(season: pd.DataFrame, s, marks: pd.DataFrame) -> None:
     table = a.per_month(season, s.degree_day_base, s.aux_step_kw)
     if table.empty:
         return
@@ -159,6 +159,7 @@ def months(season: pd.DataFrame, s) -> None:
     )
     fig.update_yaxes(title_text="kWh" if y == "kwh" else "uur", secondary_y=False, rangemode="tozero")
     fig.update_yaxes(title_text="per graaddag", secondary_y=True, showgrid=False, rangemode="tozero")
+    c.mark(fig, marks, c.in_bins(table.index, labels, pd.DateOffset(months=1)))
     c.show(c.layout(fig, height=320))
 
     columns = {

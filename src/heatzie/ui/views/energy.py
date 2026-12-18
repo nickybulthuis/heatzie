@@ -56,10 +56,7 @@ def render() -> None:
     labels = c.day_labels(daily.index)
     opacity = c.coverage_opacity(daily.get("Dekking"))
     marks = data.marks(since)
-    day_label = dict(zip(daily.index, labels, strict=True))
-
-    def on_day(t: pd.Timestamp) -> str | None:
-        return day_label.get(t.normalize())
+    on_day = c.on_days(daily.index, labels)
 
     # Totals, shares and the scatter only use days that were measured (almost) completely.
     if "Dekking" in complete:
