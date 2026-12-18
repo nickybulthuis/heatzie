@@ -133,15 +133,18 @@ def live(since: int) -> None:
         ).fillna(0)
         if len(per_day) > 1:
             days = c.day_labels(per_day.index)
+            marks, on_day = data.marks(since, DHW_SETTINGS), c.on_days(per_day.index)
             left, right = st.columns(2)
             with left:
                 fig = go.Figure(go.Bar(x=days, y=per_day["Ladingen"], marker_color=c.COLORS["dhw"]))
                 fig.update_yaxes(title_text="ladingen", dtick=1)
+                c.mark(fig, marks, on_day)
                 c.show(c.layout(fig, height=280, title="Ladingen per dag"))
             if data.has("aux_heater"):
                 with right:
                     fig = go.Figure(go.Bar(x=days, y=per_day["ELK (min)"], marker_color=c.COLORS["aux"]))
                     fig.update_yaxes(title_text="minuten", rangemode="tozero")
+                    c.mark(fig, marks, on_day)
                     c.show(c.layout(fig, height=280, title="ELK tijdens warm water per dag"))
     charges(data, since, stop_t)
     if data.has("priority"):
@@ -332,6 +335,7 @@ def cooling(data: c.Data, since: int, hw_spans: pd.DataFrame) -> None:
         fig.add_trace(go.Bar(x=labels, y=days["standby_k"], name="stilstand", marker_color=c.COLORS["target"]))
         fig.add_trace(go.Bar(x=labels, y=days["tap_k"], name="tappen", marker_color=c.COLORS["dhw"]))
         fig.update_yaxes(title_text="K afkoeling", rangemode="tozero")
+        c.mark(fig, data.marks(since, DHW_SETTINGS), c.on_days(days.index, labels))
         c.show(c.layout(fig, height=280, title="Afkoeling per dag", barmode="stack"))
     taps = buckets[buckets["kind"] == a.TAPPING]
     if not taps.empty:

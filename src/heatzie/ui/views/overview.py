@@ -202,10 +202,10 @@ def render() -> None:
     if not s.aux_step_kw and pd.notna(now_f.get("aux_share_time")):
         st.caption("Vul op Instellingen het vermogen per ELK-trap in om de bijverwarming in kWh te schatten.")
 
-    weekly(days, s)
+    weekly(data, days, s)
 
 
-def weekly(days: pd.DataFrame, s) -> None:
+def weekly(data: c.Data, days: pd.DataFrame, s) -> None:
     weeks = a.per_week(days, s.degree_day_base, s.aux_step_kw)
     if len(weeks) < 2:
         return
@@ -236,6 +236,7 @@ def weekly(days: pd.DataFrame, s) -> None:
         secondary_y=True,
     )
     fig.update_yaxes(title_text=name.split(" per")[0], secondary_y=False, rangemode="tozero")
+    c.mark(fig, data.marks(int(weeks.index[0].timestamp())), c.in_bins(weeks.index, labels, pd.DateOffset(weeks=1)))
     c.show(c.layout(fig, height=340, title=f"{title} en lift, per week"))
     st.caption(
         "Alleen weken met minstens vier volledig gemeten dagen. Een stijgende balk bij gelijk weer wijst op iets dat "

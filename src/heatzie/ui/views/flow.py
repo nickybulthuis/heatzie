@@ -130,12 +130,12 @@ def live(since: int) -> None:
             "Aanvoer en retour van de verwarming zitten achter de 3-wegklep en zien tijdens een warmwaterlading "
             "geen stroming."
         )
-    timeline(data, a.thin(plot), df)
+    timeline(data, a.thin(plot), df, data.marks(since))
     by_frequency(on)
     c.missing_note(data, pump, "compressor_hz", "priority")
 
 
-def timeline(data: c.Data, thin: pd.DataFrame, df: pd.DataFrame) -> None:
+def timeline(data: c.Data, thin: pd.DataFrame, df: pd.DataFrame, marks: pd.DataFrame) -> None:
     fig = make_subplots(specs=[[{"secondary_y": True}]])
     fig.add_trace(
         go.Scatter(x=thin.index, y=thin["delta_t"], name="ΔT (compressor aan)", line=dict(color=c.COLORS["dm"]))
@@ -154,6 +154,7 @@ def timeline(data: c.Data, thin: pd.DataFrame, df: pd.DataFrame) -> None:
     hw = a.runs(df["purpose"] == "warm water", c.max_gap_s())
     c.shade(fig, hw.tail(200), c.COLORS["dhw"], "warm water")
     fig.update_yaxes(title_text="K", secondary_y=False)
+    c.mark(fig, marks)
     c.show(c.layout(fig, height=360, title="ΔT en circulatiepomp"))
     st.caption("ΔT alleen terwijl de compressor draait; roze vlakken zijn warmwaterladingen.")
 

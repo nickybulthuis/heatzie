@@ -169,11 +169,11 @@ def live(since: int) -> None:
             else ""
         )
     )
-    spread(dm, start, aux_start)
+    spread(dm, start, aux_start, data.marks(since, DM_SETTINGS))
     c.missing_note(data, "dm_start_compressor", "dm_diff_start_aux", "compressor_hz", "aux_heater")
 
 
-def spread(dm: pd.Series, start: float | None, aux_start: float | None) -> None:
+def spread(dm: pd.Series, start: float | None, aux_start: float | None, marks: pd.DataFrame) -> None:
     """How deep the degree minutes went: per day the hours past each threshold, and how the values spread."""
     dm = dm.dropna()
     if dm.empty or dm.index[-1] - dm.index[0] < pd.Timedelta(days=2):
@@ -182,6 +182,7 @@ def spread(dm: pd.Series, start: float | None, aux_start: float | None) -> None:
     gap = c.max_gap_s()
     with left:
         fig = go.Figure()
+        days = pd.DatetimeIndex([])
         for threshold, name, color in (
             (start, "onder start compressor", c.COLORS["hz"]),
             (aux_start, "onder start bijverwarming", c.COLORS["aux"]),
@@ -189,7 +190,9 @@ def spread(dm: pd.Series, start: float | None, aux_start: float | None) -> None:
             if threshold is not None:
                 hours = a.hours_below_per_day(dm, threshold, gap)
                 fig.add_trace(go.Bar(x=c.day_labels(hours.index), y=hours, name=name, marker_color=color))
+                days = days.union(hours.index)
         fig.update_yaxes(title_text="uur", rangemode="tozero")
+        c.mark(fig, marks, c.on_days(days))
         c.show(c.layout(fig, height=300, title="Uren onder de drempels per dag"))
     with right:
         fig = go.Figure(go.Histogram(x=dm, nbinsx=40, marker_color=c.COLORS["dm"], name="graadminuten"))
