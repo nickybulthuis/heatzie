@@ -523,6 +523,10 @@ COLUMN_HELP = {
     "Verdieping": "Op welke verdieping de kamer ligt; de lijst stel je in op Instellingen.",
     "Groep": "Welk deel van het huis, bijvoorbeeld voor- of achterzijde; de lijst stel je in op Instellingen.",
     "Verwarming": "Hoe de kamer verwarmd wordt: vloerverwarming, een radiator of een convector.",
+    "Soort": (
+        "Wat voor kamer het is. Bepaalt bij welke temperatuur de kamer op Huis koel, goed of warm kleurt: "
+        "een slaapkamer mag koeler zijn, een badkamer warmer. Leeg telt als woonruimte."
+    ),
     "Wanneer": "Datum en tijd.",
     "Buiten (°C)": "Gemiddelde buitentemperatuur, gemeten door de buitenvoeler van de pomp.",
     "kWh": "Elektriciteit die de warmtepomp gebruikte, gemeten door de kWh-meter of berekend door de pomp.",

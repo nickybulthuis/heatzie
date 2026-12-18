@@ -4,7 +4,8 @@ Set on the Instellingen page: the floors (top to bottom) and the groups are
 lists you fill in yourself, and every room gets one of each next to its
 sensor; rooms without a sensor can be added so the house looks complete.
 Every room can also say how it is heated (underfloor, radiator, convector with
-or without a fan). Stored in ``<data dir>/layout.json``. The Huis page uses it to draw the
+or without a fan) and what kind of room it is (living, bedroom, bathroom), which sets
+the temperatures it is coloured by. Stored in ``<data dir>/layout.json``. The Huis page uses it to draw the
 house (floors stacked, groups side by side) with the mean per floor and group.
 """
 
@@ -32,12 +33,31 @@ HEATING = {
 }
 
 
+# What a room is used for: stored key -> label. Each kind has its own comfortable temperatures on Huis;
+# a room without a kind counts as living space.
+KINDS = {
+    "woon": "Woonruimte",
+    "slaap": "Slaapkamer",
+    "bad": "Badkamer",
+}
+LIVING = "woon"
+
+
+def _key(value: object, options: dict[str, str]) -> str | None:
+    text = str(value).strip() if value else ""
+    if text in options:
+        return text
+    return next((k for k, label in options.items() if label.lower() == text.lower()), None)
+
+
 def heating_key(value: object) -> str | None:
     """A heating type from its key or its label; None for anything else."""
-    text = str(value).strip() if value else ""
-    if text in HEATING:
-        return text
-    return next((k for k, label in HEATING.items() if label.lower() == text.lower()), None)
+    return _key(value, HEATING)
+
+
+def kind_key(value: object) -> str | None:
+    """A kind of room from its key or its label; None for anything else."""
+    return _key(value, KINDS)
 
 
 @dataclass(frozen=True)
@@ -45,6 +65,7 @@ class Place:
     floor: str | None = None
     group: str | None = None
     heating: str | None = None  # a key of HEATING
+    kind: str | None = None  # a key of KINDS; None is living space
 
 
 def _names(raw: object, default: tuple[str, ...]) -> tuple[str, ...]:
@@ -81,9 +102,13 @@ class Layout:
             "floors": list(self.floors),
             "groups": list(self.groups),
             "rooms": {
-                name: {k: v for k, v in (("floor", p.floor), ("group", p.group), ("heating", p.heating)) if v}
+                name: {
+                    k: v
+                    for k, v in (("floor", p.floor), ("group", p.group), ("heating", p.heating), ("kind", p.kind))
+                    if v
+                }
                 for name, p in self.places.items()
-                if p.floor or p.group or p.heating or name in self.extra
+                if p.floor or p.group or p.heating or p.kind or name in self.extra
             },
             "extra": list(self.extra),
         }
@@ -100,7 +125,10 @@ class Layout:
             floor = str(p["floor"]).strip() if p.get("floor") else None
             group = p.get("group") or OLD_SIDES.get(str(p.get("side")))
             places[str(name)] = Place(
-                floor or None, str(group).strip() if group else None, heating_key(p.get("heating"))
+                floor or None,
+                str(group).strip() if group else None,
+                heating_key(p.get("heating")),
+                kind_key(p.get("kind")),
             )
         return cls(
             places,
@@ -113,10 +141,10 @@ class Layout:
 # The simulator's rooms (profiles/zigbee2mqtt/example_rooms.yaml), placed, with two rooms without a sensor.
 EXAMPLE = Layout(
     {
-        "Woonkamer": Place(GROUND, "Achterzijde", "vloer"),
-        "Keuken": Place(GROUND, "Voorzijde", "convector"),
-        "Slaapkamer": Place("Eerste verdieping", "Voorzijde", "radiator"),
-        "Badkamer": Place("Eerste verdieping", "Achterzijde", "radiator"),
+        "Woonkamer": Place(GROUND, "Achterzijde", "vloer", "woon"),
+        "Keuken": Place(GROUND, "Voorzijde", "convector", "woon"),
+        "Slaapkamer": Place("Eerste verdieping", "Voorzijde", "radiator", "slaap"),
+        "Badkamer": Place("Eerste verdieping", "Achterzijde", "radiator", "bad"),
         "Zolder": Place("Zolder", None),
     },
     ("Keuken", "Zolder"),
