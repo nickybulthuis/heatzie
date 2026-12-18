@@ -23,7 +23,10 @@ AGAINST = {PREVIOUS: 0, "vorig jaar": 1}  # years back
 MIN_DAYS = 2  # fewer complete days in a band than this on either side: no comparison there
 THRESHOLD = 0.05  # a relative change smaller than this is "gelijk"
 THRESHOLD_K = 0.5  # the same for temperatures, in K
-ABSOLUTE = ("lift", "supply_heating_mean")
+THRESHOLD_POINTS = 0.01  # the same for shares: 1 percentage point
+TEMPERATURES = ("lift", "supply_heating_mean", "outdoor_mean")
+# Shares compare as a difference in percentage points: 1% against 1.1% is not 10% worse.
+SHARES = ("short_run_share", "defrost_share", "aux_share_time", "dhw_share")
 
 
 def _pct(v: float) -> str:
@@ -116,7 +119,9 @@ def render() -> None:
         "Elke volledig gemeten stookdag valt in een band van zijn gemiddelde buitentemperatuur. Per band staan de "
         "cijfers van nu naast die van de vergelijkingsperiode. Een band telt pas mee met minstens "
         f"{MIN_DAYS} dagen aan beide kanten. Groen is beter, rood slechter; verschillen onder "
-        f"{THRESHOLD * 100:.0f}% (of {c.nl(THRESHOLD_K)} K) gelden als gelijk.\n\n" + HELP["estimated_cop"],
+        f"{THRESHOLD * 100:.0f}%, {c.nl(THRESHOLD_K)} K of {THRESHOLD_POINTS * 100:.0f} procentpunt gelden als "
+        "gelijk. Aandelen (zoals ontdooitijd) vergelijken in procentpunten: van 1% naar 2% is +1 %-punt.\n\n"
+        + HELP["estimated_cop"],
     )
     data = c.Data.load()
     s = c.settings()
@@ -146,7 +151,7 @@ def render() -> None:
         f"Laatste {choice}: {int(now_b['days'].sum())} volledig gemeten stookdagen, tegen {what}: "
         f"{int(before_b['days'].sum())}."
     )
-    change = a.band_change(now_b, before_b, ABSOLUTE, MIN_DAYS)
+    change = a.band_change(now_b, before_b, TEMPERATURES + SHARES, MIN_DAYS)
     shown = [f for f in FIGURES if now_b[f[0]].notna().any() or before_b[f[0]].notna().any()]
     if not shown or not change.notna().any().any():
         st.info(
@@ -188,9 +193,18 @@ def chart(now_b: pd.DataFrame, before_b: pd.DataFrame, shown: list, what: str) -
 def _verdict(key: str, delta: float, lower_better: bool | None) -> str:
     if pd.isna(delta) or lower_better is None:
         return ""
-    if abs(delta) < (THRESHOLD_K if key in ABSOLUTE else THRESHOLD):
+    limit = THRESHOLD_K if key in TEMPERATURES else THRESHOLD_POINTS if key in SHARES else THRESHOLD
+    if abs(delta) < limit:
         return "same"
     return "better" if (delta < 0) == lower_better else "worse"
+
+
+def _change(key: str, delta: float) -> str:
+    value, digits, unit = (
+        (delta, 1, " K") if key in TEMPERATURES else (delta * 100, 0, " %-punt" if key in SHARES else "%")
+    )
+    text = c.nl(value, digits, sign=True)
+    return (text[1:] if text.strip("+-0,") == "" else text) + unit  # no sign on a change that rounds to zero
 
 
 STYLE = {"better": "color: #2b8a3e", "worse": "color: #c92a2a", "same": "", "": ""}
@@ -218,14 +232,20 @@ def table(now_b: pd.DataFrame, before_b: pd.DataFrame, change: pd.DataFrame, sho
             else:
                 cell = f"{'–' if pd.isna(now_v) else show(now_v)} · {'–' if pd.isna(before_v) else show(before_v)}"
                 if pd.notna(delta):
-                    cell += f" ({c.nl(delta, 1, sign=True)} K)" if key in ABSOLUTE else f" ({delta * 100:+.0f}%)"
+                    cell += f" ({_change(key, delta)})"
             text[b].append(cell)
             style[b].append(STYLE[_verdict(key, delta, lower_better)])
     df = pd.DataFrame({"Cijfer": rows, **text})
     css = pd.DataFrame({"Cijfer": [""] * len(rows), **style})
     help_ = {"Cijfer": "Elk cijfer als nu · vergelijkingsperiode (verschil)."}
     help_ |= {b: f"Dagen met een gemiddelde buitentemperatuur van {b}." for b in bands}
-    c.table(df.style.apply(lambda _: css, axis=None), help=help_, hide_index=True, width="stretch")
+    c.table(
+        df.style.apply(lambda _: css, axis=None),
+        help=help_,
+        hide_index=True,
+        width="stretch",
+        height=38 + 35 * len(rows),  # every row in view, no scrolling
+    )
     st.caption(
         "Per cel: nu · toen (verschil). Groen is beter, rood slechter; zonder kleur is het gelijk of is hoger of "
         "lager hier niet beter of slechter. Zon, wind, bezoek en een andere wijziging tellen ook mee: lees het als "
