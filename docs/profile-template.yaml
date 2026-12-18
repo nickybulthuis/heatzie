@@ -1,8 +1,13 @@
-# Profile template: copy to profiles/<vendor>/<model>.yaml and fill in.
+# Profile field reference for the NIBE SMO S40 / S2060 profiles.
+#
+# HeatZIE supports only the SMO S40 with an S2060 (see README, Supported
+# hardware). Use this file as a reference for every field when correcting
+# profiles/nibe/*.yaml, or copy the registers you need into profiles/user/ for
+# overrides and extra registers on your own installation.
 #
 # Rules (see CONTRIBUTING.md):
-# - Take addresses from the manufacturer's documentation or from the pump's own
-#   register export. Never guess an address.
+# - Take addresses from NIBE's documentation or from the pump's own register
+#   export. Never guess an address.
 # - Leave `verified: false` until the register was read on a real installation
 #   and the value made sense. Say where an address came from in `source`.
 # - The UI asks for roles, never for addresses. Use an existing role from

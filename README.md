@@ -8,9 +8,20 @@ A local dashboard that shows what your heat pump is doing: compressor, priority,
 degree minutes, temperatures, hot water, additional (electric) heat and SG Ready.
 
 HeatZIE reads the heat pump over Modbus TCP, stores the values in a local SQLite
-database and shows them in a Streamlit UI. It is read-only. The first target is
-a **NIBE SMO S40 controller with an S2060-6 air/water heat pump**; other pumps
-can be added through register profiles.
+database and shows them in a Streamlit UI. It is read-only.
+
+## Supported hardware
+
+HeatZIE is built for one combination: a **NIBE SMO S40 controller with a NIBE
+S2060 air/water heat pump** (developed on an S2060-6). That is the only setup
+it is tested on and the only one it aims to support. Other pumps or
+controllers are out of scope: the register profiles could in principle
+describe them, but pages are free to assume an S40 with an S2060, and requests
+for other models will not be taken up.
+
+Within that combination registers can still differ per firmware and
+accessories, which is what the profiles and the register export import are
+for (see [Profiles](#profiles)).
 
 > Status: early development. Collector, profiles, simulator and dashboard work
 > against the simulator. The NIBE register addresses have **not yet been
@@ -61,8 +72,9 @@ collector (pymodbus)          ──> SQLite (./data) ──> Streamlit UI
   only the registers that answered, by default every 30 seconds, with a single
   connection.
 - **Profiles** (YAML) describe the registers. The UI asks for a *role* such as
-  `outdoor_temp` or `degree_minutes`, never for an address, so the same UI works
-  for any pump whose profile provides that role.
+  `outdoor_temp` or `degree_minutes`, never for an address, so a register that
+  sits elsewhere or is missing on your firmware is fixed in a profile, not in
+  the code.
 - Optionally the collector also listens to an **MQTT** broker for room
   temperature and humidity sensors, such as Zigbee2MQTT, ESPHome or Tasmota
   (see [Room sensors](#room-sensors-mqtt)).
@@ -117,7 +129,7 @@ with a few days of simulated history first:
 HEATZIE_SIMULATE=true uv run heatzie simulate-history --days 7
 ```
 
-## Connecting a NIBE S-series pump
+## Connecting the SMO S40
 
 1. On the controller, enable Modbus TCP/IP in menu **7.5.9** (you can restrict
    access to one IP address there: use the address of the machine running
@@ -333,9 +345,9 @@ uv run pre-commit install
 uv run pytest
 ```
 
-Profiles for more heat pumps and corrections checked on a real installation
-are especially welcome. See [CONTRIBUTING.md](CONTRIBUTING.md); start a new
-profile from [`docs/profile-template.yaml`](docs/profile-template.yaml).
+Corrections to the SMO S40 / S2060 profiles checked on a real installation are
+especially welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). Profiles for other
+heat pumps are out of scope (see [Supported hardware](#supported-hardware)).
 
 ## Notes
 
