@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Overzicht → Per temperatuur: the same kind of day in two periods side by
+  side (last 4, 8 or 12 weeks against the weeks before or a year earlier),
+  per band of outdoor temperature: kWh per day, estimated COP from the pump's
+  energy log, minutes per start, short runs, supply temperature, lift,
+  defrosting and additional heat. Shows whether the installation runs
+  differently in the same cold, apart from a cold or mild month.
 - Verbruik tegen het weer: Overzicht, Seizoen, Wijzigingen and Energie hold
   the days against what their weather would have asked had the installation
   run as in a reference (the 8 weeks before, last year around this time, last
