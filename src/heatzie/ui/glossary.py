@@ -79,6 +79,11 @@ HELP = {
     "cop": "HeatZIE meet zelf geen warmte, alleen elektra en temperaturen. Houdt de pomp een energielog bij, dan "
     "toont Energie een geschatte COP uit dat log; hier staan maten per graaddag die ook zonder warmtemeting iets "
     "zeggen over hoe zuinig de installatie loopt.",
+    "weather_expected": "HeatZIE trekt een lijn door de vergelijkingsdagen: verbruik per dag tegen de gemiddelde "
+    "buitentemperatuur (de energiesignatuur). Op die lijn lees je af wat elke dag van nu had moeten kosten bij zijn "
+    "eigen weer, als de installatie liep zoals toen. Gebruik je minder dan die verwachting, dan loopt hij zuiniger. "
+    "Eerlijker dan per graaddag, omdat warm water en sluimerverbruik als vast deel meetellen in plaats van door de "
+    "kou gedeeld te worden. Een schatting: zon, wind, bezoek en een andere wijziging tellen ook mee.",
     "estimated_cop": "COP = warmte gedeeld door elektra. Hier allebei volgens het energielog van de pomp zelf, "
     "zonder warmtemeter: een schatting om dagen en instellingen te vergelijken, geen gemeten rendement. Elektra is "
     "compressor plus bijverwarming.",
