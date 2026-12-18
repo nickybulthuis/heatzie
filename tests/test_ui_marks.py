@@ -24,7 +24,7 @@ def test_labels_are_vertical_with_the_full_text_in_the_tooltip():
     (note,) = fig.layout.annotations
     assert note.textangle == -90
     assert note.text.endswith("…") and len(note.text) < len(long)
-    assert long in note.hovertext
+    assert note.hovertext.replace("<br>", " ").endswith(long)
     assert len(fig.layout.shapes) == 1
 
 

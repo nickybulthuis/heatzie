@@ -7,6 +7,7 @@ register with that role that answered the probe.
 from __future__ import annotations
 
 import html
+import textwrap
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -483,6 +484,7 @@ def on_days(index: pd.DatetimeIndex, labels: list[str] | None = None) -> Callabl
 
 MARK_FONT_PX = 10
 MARK_NAME = "heatzie-mark"
+MARK_HOVER_CHARS = 32
 MARK_MIN_CHARS = 8
 
 
@@ -545,7 +547,8 @@ def mark(
             textangle=-90,
             text=text,
             name=MARK_NAME,
-            hovertext="<br>".join(f"{when} {t}" for _, when, t in items),
+            # Wrapped: a tooltip wider than a half-width chart is cut off at its edges.
+            hovertext="<br>".join("<br>".join(textwrap.wrap(f"{when} {t}", MARK_HOVER_CHARS)) for _, when, t in items),
             showarrow=False,
             font=dict(size=MARK_FONT_PX, color=color),
             bgcolor="rgba(255,255,255,0.7)",
