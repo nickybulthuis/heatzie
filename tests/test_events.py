@@ -28,14 +28,18 @@ def test_compressor_runs_with_hot_water_share_and_energy():
 
 def test_dhw_charges_temperature_before_and_after_and_elk():
     idx = minutes(30)
-    top = [45.0] * 10 + [45.0 + i for i in range(10)] + [55.0] * 10
-    df = pd.DataFrame({"dhw_top": top, "compressor_hz": 60.0}, index=idx)
+    # The charge sensor (BT6) drives the charge; the top (BT7) sits in the hot layer and barely moves.
+    charge = [45.0] * 10 + [45.0 + i for i in range(10)] + [55.0] * 10
+    top = [50.0] * 10 + [50.0 + i / 10 for i in range(10)] + [51.0] * 10
+    df = pd.DataFrame({"dhw_charge": charge, "dhw_top": top, "compressor_hz": 60.0}, index=idx)
     prio = pd.Series([10, 20, 10], index=[idx[0], idx[10], idx[20]], dtype=float)
     aux = pd.Series([0, 1, 0], index=[idx[0], idx[17], idx[19]], dtype=float)
     charges = ev.detect(ev.DHW_CHARGE, df, {"priority": prio, "aux_heater": aux}, idx[0], idx[-1], 300)
     assert len(charges) == 1
     row = charges.iloc[0]
-    assert (row["minutes"], row["top_start"], row["top_end"], row["aux_minutes"]) == (10, 45, 54, 2)
+    assert (row["minutes"], row["charge_start"], row["charge_end"], row["aux_minutes"]) == (10, 45, 54, 2)
+    assert (row["top_start"], row["top_end"]) == pytest.approx((50, 50.9))
+    assert pd.isna(row["kwh"])  # no power readings: unknown, not 0
     assert ev.detect(ev.DHW_CHARGE, df, {}, idx[0], idx[-1], 300).empty
 
 

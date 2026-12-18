@@ -8,6 +8,8 @@ Conventions:
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import numpy as np
 import pandas as pd
 
@@ -239,10 +241,10 @@ def runs(flag: pd.Series, max_gap_s: float, min_samples: int = 1) -> pd.DataFram
     return out.astype({"start": dtype, "end": dtype})
 
 
-def per_span(df: pd.DataFrame, spans: pd.DataFrame, aggs: dict[str, tuple[str, str]]) -> pd.DataFrame:
+def per_span(df: pd.DataFrame, spans: pd.DataFrame, aggs: dict[str, tuple[str, str | Callable]]) -> pd.DataFrame:
     """Aggregate the samples inside each span: ``aggs`` maps an output name to (column, how).
 
-    ``how`` is a pandas aggregation (max, mean, first, last, ...). Rows follow
+    ``how`` is a pandas aggregation (max, mean, first, last, ..., or a function). Rows follow
     ``spans``; a span without samples, or a column that is missing, gives NaN."""
     out = pd.DataFrame(index=range(len(spans)))
     if spans.empty:
