@@ -14,6 +14,7 @@ PROFILE_DIR = Path(__file__).resolve().parents[1] / "profiles"
 VIEWS = [
     "now",
     "overview",
+    "bands",
     "degree_minutes",
     "compressor",
     "flow",
@@ -245,6 +246,7 @@ def test_menu_groups_every_view_once_and_keeps_old_addresses():
         "compressor",
         "ontdooien",
         "sg-ready",
+        "per-temperatuur",
         "historie",
         "registers",
     }

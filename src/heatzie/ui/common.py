@@ -622,9 +622,11 @@ def column_help(columns, help: dict[str, str] | None = None, config: dict | None
     return out
 
 
-def table(df: pd.DataFrame, help: dict[str, str] | None = None, column_config: dict | None = None, **kw):
-    """``st.dataframe`` with an explanation per column, shown when you hover over the column title."""
-    return st.dataframe(df, column_config=column_help(df.columns, help, column_config), **kw)
+def table(df, help: dict[str, str] | None = None, column_config: dict | None = None, **kw):
+    """``st.dataframe`` with an explanation per column, shown when you hover over the column title. ``df`` is a
+    DataFrame or a pandas Styler (for coloured cells)."""
+    columns = df.columns if isinstance(df, pd.DataFrame) else df.data.columns
+    return st.dataframe(df, column_config=column_help(columns, help, column_config), **kw)
 
 
 def editor(df: pd.DataFrame, help: dict[str, str] | None = None, column_config: dict | None = None, **kw):
