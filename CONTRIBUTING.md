@@ -1,8 +1,11 @@
 # Contributing to HeatZIE
 
-Thanks for helping! The most valuable contributions are **profiles for more heat
-pumps** and **corrections to existing profiles** from people who checked them on
-a real installation. Code, bug reports and ideas are welcome too.
+Thanks for helping! HeatZIE supports one setup: a **NIBE SMO S40 with an S2060
+heat pump** (see [Supported hardware](README.md#supported-hardware)). The most
+valuable contributions are **corrections to the SMO S40 / S2060 profiles** from
+people who checked them on a real installation. Code, bug reports and ideas for
+that setup are welcome too. Profiles or features for other heat pumps are out of
+scope and will not be merged.
 
 ## Development setup
 
@@ -34,10 +37,11 @@ uv run heatzie check-profiles
 `pre-commit` runs ruff, the profile validation and a few file checks on every
 commit. Run everything at once with `uv run pre-commit run --all-files`.
 
-## Adding or fixing a profile
+## Fixing a profile
 
-Profiles live in `profiles/<vendor>/<model>.yaml`; start from
-[`docs/profile-template.yaml`](docs/profile-template.yaml).
+The profiles are `profiles/nibe/smo_s40.yaml` and `profiles/nibe/s2060_6.yaml`;
+[`docs/profile-template.yaml`](docs/profile-template.yaml) documents every
+field.
 
 - **Never invent a register address.** Take it from the manufacturer's Modbus
   documentation or from the pump's own register export, and say where it came
@@ -45,8 +49,9 @@ Profiles live in `profiles/<vendor>/<model>.yaml`; start from
 - Keep `verified: false` until the register was read on a real installation and
   the value made sense. When you verified registers, mention the pump,
   accessories and firmware version in the pull request.
-- Registers differ per combination of controller, outdoor unit, accessories and
-  firmware. If a profile only holds for one combination, say so in its header.
+- Registers differ per firmware and accessories, even on the same SMO S40 /
+  S2060 combination. If a register only holds for one firmware version, say so
+  in its `note`.
 - The UI asks for **roles**, not addresses. Reuse a role from
   `src/heatzie/profiles/roles.py` where possible; a new role needs a Dutch label
   there and usually a place in the UI.

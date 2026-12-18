@@ -1,16 +1,17 @@
-name: Heat pump profile
-description: Support for a new heat pump, or a correction to a register
+name: Register correction
+description: A wrong, missing or unverified register on the NIBE SMO S40 / S2060
 labels: [profile]
 body:
   - type: markdown
     attributes:
       value: |
-        Register addresses must come from the manufacturer's documentation or the pump's own register export.
+        HeatZIE supports only the NIBE SMO S40 with an S2060 heat pump. Requests for other heat pumps will be closed.
+        Register addresses must come from NIBE's documentation or the pump's own register export.
         A register that was read on a real installation is the most helpful thing you can share.
   - type: input
     id: pump
     attributes:
-      label: Heat pump, controller, accessories and firmware
+      label: Outdoor unit (e.g. S2060-6), SMO S40 firmware version and accessories
     validations:
       required: true
   - type: textarea
@@ -25,6 +26,6 @@ body:
     id: source
     attributes:
       label: Source of the addresses
-      placeholder: e.g. NIBE M12676, USB register export from the pump
+      placeholder: e.g. USB register export from the pump, NIBE M12676
     validations:
       required: true
