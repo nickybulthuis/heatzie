@@ -12,6 +12,13 @@ All notable changes to this project are documented here. The format follows
   the running season also what last season had used by today's date, and an
   estimate for the whole season: this season's energy signature read off at
   last season's weather on the days still to come.
+- Verbruik tegen het weer: Overzicht, Seizoen, Wijzigingen and Energie hold
+  the days against what their weather would have asked had the installation
+  run as in a reference (the 8 weeks before, last year around this time, last
+  season, the weeks before a change, the period before). It reads each day off
+  the reference's energy signature, so hot water and standby are a fixed part
+  instead of being divided by the cold. Energie draws the line of the period
+  before beside the current one.
 - Huis: every room has a kind (Woonruimte, Slaapkamer, Badkamer, set on
   Instellingen → Kamersensoren) with its own temperature bands, so a bedroom
   is fine cooler and a bathroom warmer than the living room. A legend under

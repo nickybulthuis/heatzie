@@ -87,6 +87,7 @@ def render() -> None:
     previous = days[(days.index >= start - pd.DateOffset(years=1)) & (days.index < start)]
 
     summary(season, previous, s)
+    weather(season, previous)
     pace(season, previous, start, now.normalize(), s)
     months(season, s, data.marks(int(start.timestamp())))
     changes(data, start, end)
@@ -243,6 +244,15 @@ def pace(season: pd.DataFrame, previous: pd.DataFrame, start: pd.Timestamp, toda
             f"{n} {'dag' if n == 1 else 'dagen'} van dit seizoen {'is' if n == 1 else 'zijn'} niet volledig gemeten "
             f"en {'telt' if n == 1 else 'tellen'} niet mee, dus het echte totaal ligt hoger."
         )
+
+
+def weather(season: pd.DataFrame, previous: pd.DataFrame) -> None:
+    """This season against what its weather would have asked last season: last season's signature line."""
+    season, previous = a.complete_days(season), a.complete_days(previous)
+    key = c.weather_key(season)
+    if key is None or previous.empty:
+        return
+    c.weather_metric(a.weather_expected(previous, season, key), key, "vorig seizoen")
 
 
 def months(season: pd.DataFrame, s, marks: pd.DataFrame) -> None:
