@@ -35,7 +35,17 @@ STATES: dict[str, tuple[str, ...]] = {
 }
 COLUMNS: dict[str, tuple[str, ...]] = {
     COMPRESSOR_RUN: ("minutes", "max_hz", "mean_hz", "outdoor", "kwh", "dhw"),
-    DHW_CHARGE: ("minutes", "top_start", "top_end", "charge_max", "max_hz", "kwh", "aux_minutes"),
+    DHW_CHARGE: (
+        "minutes",
+        "charge_start",
+        "charge_end",
+        "charge_max",
+        "top_start",
+        "top_end",
+        "max_hz",
+        "kwh",
+        "aux_minutes",
+    ),
     DEFROST_ESTIMATE: ("minutes",),
 }
 
@@ -53,6 +63,11 @@ def empty(kind: str, tz=None) -> pd.DataFrame:
 
 def _minutes(spans: pd.DataFrame) -> pd.Series:
     return (spans["end"] - spans["start"]).dt.total_seconds() / 60
+
+
+def _sum_measured(values: pd.Series) -> float:
+    """Sum, but NaN when nothing was measured (no power readings during the span), not 0."""
+    return values.sum(min_count=1)
 
 
 def _with_kwh(df: pd.DataFrame, max_gap_s: float) -> pd.DataFrame:
@@ -122,7 +137,11 @@ def compressor_runs(df: pd.DataFrame, hw_spans: pd.DataFrame | None, max_gap_s: 
 def dhw_charges(
     df: pd.DataFrame, hw_spans: pd.DataFrame, aux_spans: pd.DataFrame | None, max_gap_s: float
 ) -> pd.DataFrame:
-    """One row per hot water charge (priority hot water), with the boiler temperature before and after."""
+    """One row per hot water charge (priority hot water), with the boiler temperature before and after.
+
+    The pump starts and stops a charge on the charge sensor (BT6, low in the boiler), so its first and last
+    reading are the temperatures before and after. Boiler top (BT7) sits in the hot layer and hardly moves while
+    charging; it is kept for reference only."""
     if hw_spans.empty:
         return empty(DHW_CHARGE, hw_spans["start"].dt.tz if len(hw_spans) else None)
     spans = hw_spans[["start", "end"]].reset_index(drop=True)
@@ -130,11 +149,13 @@ def dhw_charges(
         _with_kwh(df, max_gap_s),
         spans,
         {
+            "charge_start": ("dhw_charge", "first"),
+            "charge_end": ("dhw_charge", "last"),
+            "charge_max": ("dhw_charge", "max"),
             "top_start": ("dhw_top", "first"),
             "top_end": ("dhw_top", "last"),
-            "charge_max": ("dhw_charge", "max"),
             "max_hz": ("compressor_hz", "max"),
-            "kwh": ("_kwh", "sum"),
+            "kwh": ("_kwh", _sum_measured),
         },
     )
     out = pd.concat([spans, stats], axis=1)
