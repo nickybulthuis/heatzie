@@ -175,6 +175,8 @@ def render() -> None:
             f"{c.nl(before_f['degree_days'], 0)}."
         )
 
+    weather(finished, current, today, n, bool(AGAINST[against]))
+
     from heatzie.ui.pages import VIEWS, link  # late: pages imports the views
 
     shown = [f for f in FIGURES if pd.notna(now_f.get(f[0]))]
@@ -203,6 +205,34 @@ def render() -> None:
         st.caption("Vul op Instellingen het vermogen per ELK-trap in om de bijverwarming in kWh te schatten.")
 
     weekly(data, days, s)
+
+
+REFERENCE_WEEKS = 8  # the line for "the period before" comes from this many weeks: one week is too narrow for a line
+AROUND_WEEKS = 4  # for "last year": this many weeks on either side of the same days a year earlier
+
+
+def weather(finished: pd.DataFrame, current: pd.DataFrame, today: pd.Timestamp, n: int, last_year: bool) -> None:
+    """The current days against what the weather would have asked, by the signature line of a longer reference."""
+    key = c.weather_key(current)
+    if key is None or current.empty:
+        return
+    start = today - pd.DateOffset(days=n)
+    if last_year:
+        lo = start - pd.DateOffset(years=1, weeks=AROUND_WEEKS)
+        hi = today - pd.DateOffset(years=1) + pd.DateOffset(weeks=AROUND_WEEKS)
+        against = "vorig jaar rond deze tijd"
+    else:
+        lo, hi = start - pd.DateOffset(weeks=REFERENCE_WEEKS), start
+        against = f"in de {REFERENCE_WEEKS} weken ervoor"
+    reference = a.complete_days(finished[(finished.index >= lo) & (finished.index < hi)])
+    result = a.weather_expected(reference, current, key)
+    if result is None:
+        st.caption(
+            f"Verbruik tegen het weer verschijnt zodra er {against} minstens een week aan volledige stookdagen is, "
+            "met genoeg verschil in buitentemperatuur om een lijn door te trekken."
+        )
+        return
+    c.weather_metric(result, key, against)
 
 
 def weekly(data: c.Data, days: pd.DataFrame, s) -> None:

@@ -46,6 +46,7 @@ COMPARE_HELP = {
     "Oordeel": "Of het verschil gunstig is, met de verandering in procenten. Leeg: bij dit cijfer is hoger of lager "
     "niet beter of slechter.",
 }
+REFERENCE_WEEKS = 8  # the signature line before a change comes from this many weeks
 WEATHER_WARNING_K = 3.0  # mean outdoor temperature differs this much: the comparison says little
 
 
@@ -155,7 +156,7 @@ def compare(data: c.Data, changes: pd.DataFrame) -> None:
         help="Hoeveel dagen voor en na de wijziging je vergelijkt. Meer dagen middelt het weer beter uit.",
     )
     at = dict(options)[label]
-    since = int((at - pd.DateOffset(days=int(n_days) + 1)).timestamp())
+    since = int((at - pd.DateOffset(days=max(int(n_days), 7 * REFERENCE_WEEKS) + 1)).timestamp())
     days = data.daily(since)
     if days.empty:
         st.info("Nog geen dagoverzichten rond deze wijziging.")
@@ -197,11 +198,32 @@ def compare(data: c.Data, changes: pd.DataFrame) -> None:
             }
         )
     c.table(pd.DataFrame(rows), help=COMPARE_HELP, hide_index=True, width="stretch")
+    weather(days, at, int(n_days))
     st.caption(
         "Alleen volledige dagen (minstens 90% gemeten), zonder de dag van de wijziging zelf. Graaddagen met basis "
         f"{c.nl(s.degree_day_base, 1)} °C. Een andere wijziging in dezelfde dagen, zon, wind of bezoek beïnvloeden "
         "het ook: lees het als aanwijzing, niet als bewijs."
     )
+
+
+def weather(days: pd.DataFrame, at: pd.Timestamp, n_days: int) -> None:
+    """The days after the change against what their weather would have asked before it: the signature line of the
+    weeks before the change, read off at each day after. Less sensitive to a colder or warmer week than the table."""
+    day = at.normalize()
+    usable = a.complete_days(days)
+    after = usable[(usable.index > day) & (usable.index <= day + pd.DateOffset(days=n_days))]
+    key = c.weather_key(after)
+    if key is None:
+        return
+    reference = usable[(usable.index < day) & (usable.index >= day - pd.DateOffset(weeks=REFERENCE_WEEKS))]
+    result = a.weather_expected(reference, after, key)
+    if result is None:
+        st.caption(
+            f"Verbruik tegen het weer verschijnt zodra de {REFERENCE_WEEKS} weken vóór de wijziging minstens een week "
+            "aan volledige stookdagen hebben, met genoeg verschil in buitentemperatuur om een lijn door te trekken."
+        )
+        return
+    c.weather_metric(result, key, f"in de {REFERENCE_WEEKS} weken vóór de wijziging")
 
 
 def logbook(data: c.Data, since: int) -> None:
