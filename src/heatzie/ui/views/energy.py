@@ -44,7 +44,7 @@ def render() -> None:
         + "\n- **Geschatte COP** (als de pomp een energielog bijhoudt): "
         + HELP["estimated_cop"],
     )
-    _, since, _, _ = c.period_picker("energy_period", ["7 dagen", "30 dagen", "1 jaar", "alles"], "30 dagen")
+    choice, since, _, _ = c.period_picker("energy_period", ["7 dagen", "30 dagen", "1 jaar", "alles"], "30 dagen")
     data = c.Data.load()
     daily = per_day(data, since // 300 * 300)  # round so the cache can hit
 
@@ -214,16 +214,23 @@ def render() -> None:
             )
         )
         fit = a.energy_signature(complete["Buiten (°C)"], complete[y])
-        if fit is not None:
-            slope, at_limit = fit
+        before = previous_period(data, choice, since, daily.index.min())
+        before_fit = (
+            a.energy_signature(before["Buiten (°C)"], before[y]) if y in before and "Buiten (°C)" in before else None
+        )
+        lines = [(fit, "lijn door de stookdagen", "#495057"), (before_fit, PREVIOUS_LINE, "#adb5bd")]
+        for line, name, color in lines:
+            if line is None:
+                continue
+            slope, at_limit = line
             xs = [complete["Buiten (°C)"].min(), a.HEATING_SEASON_MAX]
             fig.add_trace(
                 go.Scatter(
                     x=xs,
                     y=[at_limit + slope * (x - a.HEATING_SEASON_MAX) for x in xs],
                     mode="lines",
-                    name="lijn door de stookdagen",
-                    line=dict(color="#495057", dash="dash"),
+                    name=name,
+                    line=dict(color=color, dash="dash" if color == "#495057" else "dot"),
                     hoverinfo="skip",
                 )
             )
@@ -242,6 +249,14 @@ def render() -> None:
                 "per dag over: warm water en sluimerverbruik. Dagen ver boven de lijn waren duurder dan het weer "
                 "verklaart; ligt de lijn na een wijziging lager, dan loopt de installatie zuiniger."
             )
+        if before_fit is not None:
+            back = {v: k for k, v in COLUMNS.items()}
+            key = back[y]
+            c.weather_metric(
+                a.weather_expected(before.rename(columns=back), complete.rename(columns=back), key),
+                key,
+                "in de periode ervoor (de grijze stippellijn)",
+            )
     c.coverage_note(daily.get("Dekking"))
     c.missing_note(
         data, "electric_power", "compressor_hz", "priority", "aux_heater", "compressor_starts", "outdoor_temp"
@@ -249,6 +264,21 @@ def render() -> None:
 
 
 # Day summary key -> column on this page.
+PREVIOUS_LINE = "lijn van de periode ervoor"
+
+
+def previous_period(data: c.Data, choice: str, since: int, first: pd.Timestamp) -> pd.DataFrame:
+    """The complete days of the period just before the chosen one, as long as it ("alles" has none)."""
+    if choice == "alles":
+        return pd.DataFrame()
+    length = c.PERIODS[choice]
+    days = per_day(data, (since - length) // 300 * 300)
+    if days.empty:
+        return days
+    days = days[days.index < first]
+    return days[days["Dekking"] >= daily_mod.COMPLETE] if "Dekking" in days else days
+
+
 COLUMNS = {
     "kwh": "kWh",
     "kwh_dhw": KWH_DHW,
