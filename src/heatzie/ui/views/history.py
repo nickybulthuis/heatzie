@@ -88,6 +88,7 @@ def render() -> None:
 
     summary(season, previous, s)
     weather(season, previous)
+    pace(season, previous, start, now.normalize(), s)
     months(season, s, data.marks(int(start.timestamp())))
     changes(data, start, end)
     export(season, choice)
@@ -139,6 +140,109 @@ def summary(season: pd.DataFrame, previous: pd.DataFrame, s) -> None:
         st.caption(
             f"Kosten bij {c.euro(s.tariff_eur_kwh, 3)} per kWh: {c.euro(now_t['kwh'] * s.tariff_eur_kwh, 0)} over de "
             "volledig gemeten dagen."
+        )
+
+
+ZOOM = 1.25  # the running season's chart shows this much beyond today's degree days
+
+
+def _pct(change: float) -> str:
+    """'+4%', '−3%', or 'gelijk' when it rounds to zero."""
+    pct = round(change * 100)
+    return f"{pct:+d}%" if pct else "gelijk"
+
+
+def pace(season: pd.DataFrame, previous: pd.DataFrame, start: pd.Timestamp, today: pd.Timestamp, s) -> None:
+    """This season's running total against last season's, at the same amount of cold; and for the running season,
+    where it stands on today's date and an estimate for the whole season."""
+    key = "kwh" if "kwh" in season and season["kwh"].notna().any() else "compressor_h"
+    unit, digits = ("kWh", 0) if key == "kwh" else ("uur", 0)
+    now_run = a.season_to_date(season, key, s.degree_day_base)
+    before_run = a.season_to_date(previous, key, s.degree_day_base)
+    if now_run.empty or now_run["degree_days"].iloc[-1] <= 0:
+        return
+    label, before_label = a.season_label(start), a.season_label(start - pd.DateOffset(years=1))
+    st.subheader("Seizoen tot nu")
+    fig = go.Figure()
+    for run, name, color in ((before_run, before_label, "#adb5bd"), (now_run, label, c.COLORS["power"])):
+        if run.empty:
+            continue
+        fig.add_trace(
+            go.Scatter(
+                x=run["degree_days"],
+                y=run["value"],
+                name=name,
+                mode="lines",
+                line=dict(color=color, width=3 if name == label else 2),
+                customdata=[f"{d:%d-%m-%Y}" for d in run.index],
+                hovertemplate="%{customdata}: %{x:.0f} graaddagen, %{y:.0f} " + unit + "<extra>" + name + "</extra>",
+            )
+        )
+    fig.update_xaxes(title_text="graaddagen sinds 1 juli (opgeteld)", rangemode="tozero")
+    fig.update_yaxes(title_text=f"{unit} sinds 1 juli (opgeteld)", rangemode="tozero")
+    if start <= today < start + pd.DateOffset(years=1):  # running: zoom in on this season so far (double-click: all)
+        x_max = now_run["degree_days"].iloc[-1] * ZOOM
+        before_at = a.at_degree_days(before_run, x_max)
+        if pd.isna(before_at):  # last season never got that cold (or there is none)
+            before_at = before_run["value"].max() if not before_run.empty else 0.0
+        y_max = max(float(now_run["value"].max()), float(before_at))
+        if x_max > 0:
+            fig.update_xaxes(range=[0, x_max])
+            fig.update_yaxes(range=[0, y_max * 1.05])
+    title = "Elektra" if key == "kwh" else "Compressoruren"
+    c.show(c.layout(fig, height=360, title=f"{title} tegen graaddagen, opgeteld", hovermode="closest"))
+
+    dd, value = now_run["degree_days"].iloc[-1], now_run["value"].iloc[-1]
+    same_cold = a.at_degree_days(before_run, dd)
+    text = (
+        "Naar rechts is kouder, naar boven meer verbruik. Ligt de lijn van dit seizoen onder die van vorig seizoen, "
+        "dan kostte dezelfde kou minder: zuiniger, los van het weer. Alleen volledig gemeten dagen tellen mee, in "
+        "beide sommen."
+    )
+    if pd.notna(same_cold) and same_cold > 0:
+        text += (
+            f" Bij {c.nl(dd, 0)} graaddagen: {c.nl(value, digits)} {unit}, vorig seizoen bij evenveel kou "
+            f"{c.nl(same_cold, digits)} {unit} ({_pct(value / same_cold - 1)})."
+        )
+    st.caption(text)
+
+    running = start <= today < start + pd.DateOffset(years=1)
+    if not running:
+        return
+    cols = st.columns(2)
+    last_year = before_run[before_run.index < today - pd.DateOffset(years=1)] if not before_run.empty else before_run
+    if not last_year.empty:
+        cols[0].metric(
+            f"Vorig seizoen t/m {today - pd.DateOffset(days=1):%d-%m}",
+            f"{c.nl(last_year['value'].iloc[-1], digits)} {unit}",
+            delta=f"{c.nl(last_year['degree_days'].iloc[-1], 0)} graaddagen (nu {c.nl(dd, 0)})",
+            delta_color="off",
+            help="Wat vorig seizoen tot dezelfde datum had gebruikt, en hoe koud het tot dan was. Zegt alleen iets "
+            "samen met de graaddagen: een koudere herfst kost meer. Alleen volledig gemeten dagen tellen mee.",
+            border=True,
+        )
+    forecast = a.season_forecast(season, previous, today, key)
+    if forecast is None:
+        cols[1].caption(
+            "Een schatting voor het hele seizoen verschijnt zodra dit seizoen een lijn heeft (een week stookdagen "
+            "met genoeg verschil in buitentemperatuur) en vorig seizoen de rest van het jaar gemeten is."
+        )
+        return
+    cols[1].metric(
+        "Hele seizoen (schatting)",
+        f"{c.nl(forecast['total'], digits)} {unit}",
+        delta=f"waarvan nog {c.nl(forecast['rest'], digits)} {unit}",
+        delta_color="off",
+        help="Wat dit seizoen tot nu gebruikte, plus de rest tot 30 juni: de energiesignatuur van dit seizoen, "
+        "afgelezen bij het weer van vorig seizoen op dezelfde dagen. Een schatting: het weer wordt anders, en "
+        "dagen zonder volledige meting tellen niet mee.",
+        border=True,
+    )
+    if forecast["missing"]:
+        n = int(forecast["missing"])
+        cols[1].caption(
+            f"{n} {'dag' if n == 1 else 'dagen'} van dit seizoen {'is' if n == 1 else 'zijn'} niet volledig gemeten "
+            f"en {'telt' if n == 1 else 'tellen'} niet mee, dus het echte totaal ligt hoger."
         )
 
 

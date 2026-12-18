@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Seizoen → Seizoen tot nu: electricity (or compressor hours) since 1 July
+  against degree days since 1 July, this season beside last season, so the
+  two compare at the same amount of cold rather than on the same date. For
+  the running season also what last season had used by today's date, and an
+  estimate for the whole season: this season's energy signature read off at
+  last season's weather on the days still to come.
 - Overzicht → Per temperatuur: the same kind of day in two periods side by
   side (last 4, 8 or 12 weeks against the weeks before or a year earlier),
   per band of outdoor temperature: kWh per day, estimated COP from the pump's

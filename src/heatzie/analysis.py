@@ -773,3 +773,80 @@ def totals(days: pd.DataFrame, base: float = DEGREE_DAY_BASE, aux_step_kw: float
         else float("nan")
     )
     return out
+
+
+# --- season to date ---------------------------------------------------------------------------------------------------
+
+
+def season_to_date(days: pd.DataFrame, key: str = "kwh", base: float = DEGREE_DAY_BASE) -> pd.DataFrame:
+    """Running totals of ``key`` (kWh, compressor hours) and of degree days over the complete days of one season,
+    in date order: ``degree_days`` and ``value`` per day, summed up to and including it. Plotting one against the
+    other compares seasons at the same amount of cold rather than on the same date, and days with gaps drop out
+    of both sums alike."""
+    days = complete_days(days)
+    if days.empty or not {"outdoor_mean", key} <= set(days.columns):
+        return pd.DataFrame(columns=["degree_days", "value"])
+    d = days[["outdoor_mean", key]].dropna().sort_index()
+    return pd.DataFrame(
+        {"degree_days": degree_days(d["outdoor_mean"], base).cumsum(), "value": d[key].cumsum()}, index=d.index
+    )
+
+
+def at_degree_days(running: pd.DataFrame, degree_days_: float) -> float:
+    """What a season (``season_to_date``) had used when its degree days reached ``degree_days_``, interpolated
+    between days. NaN when that season never got that cold."""
+    if running.empty or degree_days_ > running["degree_days"].iloc[-1]:
+        return float("nan")
+    if degree_days_ <= 0:
+        return 0.0
+    x = np.concatenate([[0.0], running["degree_days"].to_numpy()])
+    y = np.concatenate([[0.0], running["value"].to_numpy()])
+    # Summer days add to the value without degree days, so x has flat stretches: take the first day the sum was
+    # reached and interpolate within it (x[i - 1] < degree_days_ <= x[i]).
+    i = int(np.searchsorted(x, degree_days_, side="left"))
+    share = (degree_days_ - x[i - 1]) / (x[i] - x[i - 1])
+    return float(y[i - 1] + share * (y[i] - y[i - 1]))
+
+
+MIN_FORECAST_SHARE = 0.8  # last season must have measured this share of the days still to come for a forecast
+
+
+def season_forecast(
+    season: pd.DataFrame,
+    previous: pd.DataFrame,
+    today: pd.Timestamp,
+    key: str = "kwh",
+    max_outdoor: float = HEATING_SEASON_MAX,
+) -> dict[str, float] | None:
+    """An estimate of the whole season's ``key``: what this season used so far (complete days), plus the rest of
+    the season from this season's energy signature read off at last season's weather on the days still to come
+    (``today`` up to 30 June). Days without a measurement this season count as missing, not as zero: ``missing``
+    says how many. None without a line for this season or with too few measured days last season to stand for the
+    weather to come."""
+    done = complete_days(season)
+    rest_end = season_start(today) + pd.DateOffset(years=1)
+    if not {"outdoor_mean", key} <= set(done.columns):
+        return None
+    fit = energy_signature(done["outdoor_mean"], done[key], max_outdoor)
+    if fit is None:
+        return None
+    slope, at_limit = fit
+    rest_days = (rest_end - today).days
+    weather = complete_days(previous)
+    if "outdoor_mean" not in weather:
+        return None
+    lo, hi = today - pd.DateOffset(years=1), rest_end - pd.DateOffset(years=1)
+    outdoor = weather.loc[(weather.index >= lo) & (weather.index < hi), "outdoor_mean"].dropna()
+    if rest_days > 0 and len(outdoor) < MIN_FORECAST_SHARE * rest_days:
+        return None
+    per_day = (at_limit + slope * (outdoor.clip(upper=max_outdoor) - max_outdoor)).clip(lower=0)
+    rest = float(per_day.mean()) * rest_days if rest_days > 0 else 0.0
+    so_far = float(done[key].sum())
+    elapsed = (today - season_start(today)).days
+    return {
+        "so_far": so_far,
+        "rest": rest,
+        "total": so_far + rest,
+        "rest_days": float(rest_days),
+        "missing": float(max(elapsed - len(done[key].dropna()), 0)),
+    }
