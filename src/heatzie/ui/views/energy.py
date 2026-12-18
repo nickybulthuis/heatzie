@@ -208,6 +208,7 @@ def render() -> None:
                 x=complete["Buiten (°C)"],
                 y=complete[y],
                 mode="markers",
+                name="volledige dagen",
                 text=complete.index.strftime("%d-%m"),
                 marker=dict(color=c.COLORS["power"] if y == "kWh" else c.COLORS["hz"], size=9),
                 hovertemplate="%{text}: %{x:.1f} °C, %{y:.1f}<extra></extra>",

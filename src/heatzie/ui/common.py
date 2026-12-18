@@ -454,11 +454,12 @@ def weather_metric(result: dict[str, float] | None, key: str, against: str, help
     if not result or pd.isna(result.get("change")):
         return False
     unit, digits = ("kWh", 0) if key == "kwh" else ("uur", 1)
+    pct = round(result["change"] * 100)
     tile, note = st.columns([1, 2], vertical_alignment="center")
     tile.metric(
         "Verbruik tegen het weer" if key == "kwh" else "Looptijd tegen het weer",
         f"{nl(result['actual'], digits)} {unit}",
-        delta=f"{result['change'] * 100:+.0f}% t.o.v. verwacht ({nl(result['expected'], digits)} {unit})",
+        delta=f"{pct:+d}% t.o.v. verwacht ({nl(result['expected'], digits)} {unit})" if pct else "gelijk aan verwacht",
         delta_color="inverse",
         help=help or HELP["weather_expected"],
         border=True,
