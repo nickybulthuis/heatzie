@@ -64,7 +64,7 @@ def live(since: int) -> None:
     if runs.empty:
         st.info("Nog geen compressorruns in deze periode.")
     else:
-        per_day(runs)
+        per_day(runs, data.marks(since))
         by_outdoor(runs)
         length_histogram(runs)
     requested_vs_actual(data, since)
@@ -151,7 +151,7 @@ def summary(runs: pd.DataFrame, today: pd.Timestamp) -> None:
     )
 
 
-def per_day(runs: pd.DataFrame) -> None:
+def per_day(runs: pd.DataFrame, marks: pd.DataFrame) -> None:
     day = runs["start"].dt.normalize()
     days = pd.DataFrame(
         {
@@ -180,6 +180,7 @@ def per_day(runs: pd.DataFrame) -> None:
         )
         fig.update_yaxes(title_text="°C", secondary_y=True, showgrid=False, tickformat=".0f")
     fig.update_yaxes(title_text="runs", secondary_y=False, rangemode="tozero")
+    c.mark(fig, marks, c.on_days(days.index, labels))
     c.show(c.layout(fig, height=320, title="Runs per dag", barmode="stack"))
     st.caption("Aantal runs per dag, de korte in rood, met de gemiddelde buitentemperatuur.")
 
@@ -327,6 +328,7 @@ def requested_vs_actual(data: c.Data, since: int) -> None:
         )
     )
     fig.update_yaxes(title_text="Hz", rangemode="tozero")
+    c.mark(fig, data.marks(since))
     c.show(c.layout(fig, height=320))
     st.caption(
         "Na een start loopt de compressor rustig op naar de gevraagde frequentie; dat is normaal. Blijft de "
@@ -403,8 +405,10 @@ def refrigerant(data: c.Data, since: int) -> None:
     if "compressor_hz" in df:
         c.shade(fig, a.runs(df["compressor_hz"] > 0, c.max_gap_s()).tail(200), c.COLORS["hz"], "compressor aan")
     fig.update_yaxes(title_text="°C")
+    marks = data.marks(since)
+    c.mark(fig, marks)
     c.show(c.layout(fig, height=400))
-    pressure_chart(data, df)
+    pressure_chart(data, df, marks)
     st.caption(
         "Voor diagnose: een persgastemperatuur die over weken oploopt bij gelijk weer, of een verdamper die steeds "
         "verder onder de buitentemperatuur zakt (ijs, vuil), is reden om het buitendeel te laten bekijken. "
@@ -427,7 +431,7 @@ def saturation(data: c.Data, on: pd.DataFrame) -> tuple[pd.Series | None, pd.Ser
     return temp("low_pressure"), temp("condenser_pressure")
 
 
-def pressure_chart(data: c.Data, df: pd.DataFrame) -> None:
+def pressure_chart(data: c.Data, df: pd.DataFrame, marks: pd.DataFrame) -> None:
     roles = [(r, n, col) for r, n, col in PRESSURES if r in df]
     if not roles:
         return
@@ -439,6 +443,7 @@ def pressure_chart(data: c.Data, df: pd.DataFrame) -> None:
     ref = data.profile.refrigerant
     unit = "bar" if ref is None else ("bar (overdruk)" if ref.pressure == "gauge" else "bar (absoluut)")
     fig.update_yaxes(title_text=unit, rangemode="tozero")
+    c.mark(fig, marks)
     c.show(c.layout(fig, height=300, title="Drukken in het koudemiddelcircuit"))
     if ref is not None:
         st.caption(

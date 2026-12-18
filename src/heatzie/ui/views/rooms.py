@@ -767,12 +767,13 @@ def history(since: int) -> None:
         st.info("Nog geen metingen in deze periode.")
         return
     layout = effective_layout(c.settings().data_dir, c.settings().simulate)
+    marks = data.marks(since)
     if not temp_df.empty and layout.configured:
-        floor_chart(data, floor_series(temp_df, layout), since, layout)
+        floor_chart(data, floor_series(temp_df, layout), since, layout, marks)
     if not temp_df.empty:
-        temperature_chart(data, temp_df, colors, since)
+        temperature_chart(data, temp_df, colors, since, marks)
     if not hum_df.empty:
-        humidity_chart(hum_df, colors)
+        humidity_chart(hum_df, colors, marks)
     summary(temps, hums, data, temp_df, hum_df)
 
 
@@ -797,7 +798,7 @@ def floor_series(temp_df: pd.DataFrame, layout: Layout) -> pd.DataFrame:
     return pd.DataFrame(out).dropna(how="all")
 
 
-def floor_chart(data: c.Data, df: pd.DataFrame, since: int, layout: Layout) -> None:
+def floor_chart(data: c.Data, df: pd.DataFrame, since: int, layout: Layout, marks: pd.DataFrame) -> None:
     if df.empty:
         return
     flows = data.series(["supply_temp", "return_temp"], since).dropna(axis=1, how="all")
@@ -822,6 +823,7 @@ def floor_chart(data: c.Data, df: pd.DataFrame, since: int, layout: Layout) -> N
     fig.update_yaxes(title_text="verdieping (°C)", secondary_y=False, range=c.span_range(df, TEMP_SPAN))
     if not flows.empty:
         fig.update_yaxes(title_text="aanvoer en retour (°C)", secondary_y=True, showgrid=False)
+    c.mark(fig, marks)
     c.show(c.layout(fig, height=340, title="Temperatuur per verdieping"))
     st.caption(
         "Gemiddelde van de kamers per verdieping, per kwartier"
@@ -829,7 +831,7 @@ def floor_chart(data: c.Data, df: pd.DataFrame, since: int, layout: Layout) -> N
     )
 
 
-def temperature_chart(data: c.Data, df: pd.DataFrame, colors: dict[str, str], since: int) -> None:
+def temperature_chart(data: c.Data, df: pd.DataFrame, colors: dict[str, str], since: int, marks: pd.DataFrame) -> None:
     fig = make_subplots(specs=[[{"secondary_y": True}]])
     for name in df.columns:
         fig.add_trace(go.Scatter(x=df.index, y=df[name], name=name, line=dict(color=colors[name], width=2)))
@@ -857,10 +859,11 @@ def temperature_chart(data: c.Data, df: pd.DataFrame, colors: dict[str, str], si
                 opacity=0.07,
             )
     fig.update_yaxes(title_text="kamer (°C)", secondary_y=False, range=c.span_range(df, TEMP_SPAN))
+    c.mark(fig, marks)
     c.show(c.layout(fig, height=380, title="Temperatuur per kamer"))
 
 
-def humidity_chart(df: pd.DataFrame, colors: dict[str, str]) -> None:
+def humidity_chart(df: pd.DataFrame, colors: dict[str, str], marks: pd.DataFrame) -> None:
     fig = go.Figure()
     fig.add_hrect(y0=40, y1=60, fillcolor=c.COLORS["outdoor"], opacity=0.07, line_width=0, layer="below")
     for name in df.columns:
@@ -868,6 +871,7 @@ def humidity_chart(df: pd.DataFrame, colors: dict[str, str]) -> None:
     c.hline(fig, HUMID, f"{HUMID:.0f} %", "#e8590c")
     c.hline(fig, DRY, f"{DRY:.0f} %", c.COLORS["return"])
     fig.update_yaxes(title_text="relatieve luchtvochtigheid (%)")
+    c.mark(fig, marks)
     c.show(c.layout(fig, height=320, title="Luchtvochtigheid per kamer"))
     st.caption(
         "Groen: 40–60 %, prettig en gezond. Boven 65 % groeit schimmel makkelijker, onder 35 % is de lucht droog."

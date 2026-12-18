@@ -102,6 +102,7 @@ def timeline(data: c.Data, changes: pd.DataFrame, since: int) -> None:
     )
     # Each changed setting as a step line over the period, so you see how it went.
     roles = list(dict.fromkeys(changes["role"].dropna()))
+    marks = data.marks(since)
     for role in roles:
         series = data.changes(role, since)
         if series.empty:
@@ -122,6 +123,7 @@ def timeline(data: c.Data, changes: pd.DataFrame, since: int) -> None:
             )
         )
         fig.update_yaxes(title_text=reg.unit if reg is not None and reg.unit else None)
+        c.mark(fig, marks)
         c.show(c.layout(fig, height=200, title=ROLES.get(role, role), showlegend=False))
 
 

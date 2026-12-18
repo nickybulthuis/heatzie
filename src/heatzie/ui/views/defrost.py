@@ -119,7 +119,7 @@ def live(since: int, exact: bool) -> None:
         st.info("Geen ontdooiingen in deze periode.")
     else:
         per_day(data, minutes, since, with_elk)
-        events(minutes, with_elk)
+        events(minutes, with_elk, data.marks(since))
     if with_elk is not None and with_elk.any():
         st.caption(
             f"Rood: de bijverwarming (ELK) stond aan tijdens de ontdooiing of in de {AFTER_MIN} minuten erna. "
@@ -186,6 +186,7 @@ def per_day(data: c.Data, minutes: pd.Series, since: int, with_elk: pd.Series | 
         )
         fig.update_yaxes(title_text="°C", secondary_y=True, showgrid=False, tickformat=".0f")
     fig.update_yaxes(title_text="aantal", secondary_y=False, rangemode="tozero")
+    c.mark(fig, data.marks(since), c.on_days(days.index, labels))
     c.show(c.layout(fig, height=320, title="Ontdooiingen per dag"))
 
     complete = days.iloc[:-1].dropna(subset=["Buiten"]) if "Buiten" in days else pd.DataFrame()
@@ -205,7 +206,7 @@ def per_day(data: c.Data, minutes: pd.Series, since: int, with_elk: pd.Series | 
         c.show(c.layout(fig, height=320, title="Ontdooiingen tegen buitentemperatuur", hovermode="closest"))
 
 
-def events(minutes: pd.Series, with_elk: pd.Series | None) -> None:
+def events(minutes: pd.Series, with_elk: pd.Series | None, marks: pd.DataFrame) -> None:
     with st.expander(f"Alle {len(minutes)} ontdooiingen in deze periode"):
         elk = with_elk.to_numpy() if with_elk is not None else [False] * len(minutes)
         fig = go.Figure(
@@ -219,6 +220,7 @@ def events(minutes: pd.Series, with_elk: pd.Series | None) -> None:
             )
         )
         fig.update_yaxes(title_text="duur (min)", rangemode="tozero")
+        c.mark(fig, marks)
         c.show(c.layout(fig, height=260, hovermode="closest"))
 
 
@@ -239,6 +241,7 @@ def detail(data: c.Data, spans: pd.DataFrame, aux: pd.DataFrame | None) -> None:
     if aux is not None and not aux.empty:
         c.shade(fig, aux[aux["end"] >= df.index[0]], c.COLORS["aux"], "bijverwarming (ELK)", opacity=0.15)
     fig.update_yaxes(title_text="°C")
+    c.mark(fig, data.marks(since))
     c.show(c.layout(fig, height=340, title="Laatste 24 uur: aanvoer en retour"))
     st.caption(
         "Tijdens een ontdooiing (blauw vlak) zakt de aanvoer, soms onder de retour: de pomp haalt dan warmte uit het "

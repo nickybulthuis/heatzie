@@ -99,6 +99,8 @@ def live(since: int) -> None:
     )
     fig.update_yaxes(title=None, categoryorder="array", categoryarray=list(STATE_COLORS)[::-1])
     fig.update_layout(showlegend=False)
+    marks = data.marks(since)
+    c.mark(fig, marks, start=start, end=end)
     c.show(c.layout(fig, height=260, title="Verloop", hovermode="closest"))
 
     hours = a.hours_per_state_per_day(intervals)
@@ -110,6 +112,7 @@ def live(since: int) -> None:
                 go.Bar(x=c.day_labels(hours.index), y=hours[name], name=name, marker_color=STATE_COLORS.get(name))
             )
         fig.update_yaxes(title_text="uur", range=[0, 24])
+        c.mark(fig, marks, c.on_days(hours.index))
         c.show(c.layout(fig, height=300, title="Uren per stand per dag", barmode="stack"))
 
 
@@ -134,4 +137,5 @@ def blocking(since: int) -> None:
     fig.update_traces(marker_color=BLOCK_COLOR)
     fig.update_yaxes(title=None)
     fig.update_xaxes(range=[start, end])
+    c.mark(fig, data.marks(since), start=start, end=end)
     c.show(c.layout(fig, height=60 + 50 * len(present), title="Wanneer geblokkeerd", hovermode="closest"))
