@@ -6,7 +6,9 @@ register with that role that answered the probe.
 
 from __future__ import annotations
 
+import html
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
@@ -458,17 +460,74 @@ def coverage_note(coverage: pd.Series | None) -> None:
 MARK_COLORS = {"setting": "#7048e8", "note": "#495057"}
 
 
-def mark(fig: go.Figure, marks: pd.DataFrame, x=None) -> None:
-    """Draw setting changes and notes as dashed vertical lines over the whole chart (every subplot), each with
-    a short label at the top. ``x`` maps a time to the chart's x value (for example a day label on a bar
-    chart); by default the time itself."""
+def in_bins(
+    starts: pd.DatetimeIndex, labels: list[str], length: pd.DateOffset | pd.Timedelta
+) -> Callable[[pd.Timestamp], str | None]:
+    """A mapper for ``mark`` on a chart with one bar per period (day, week, month): a time goes to the label of
+    the period it falls in, or None outside every period. ``starts`` are the periods' first moments, sorted."""
+    starts = pd.DatetimeIndex(starts)
+
+    def find(t: pd.Timestamp) -> str | None:
+        i = int(starts.searchsorted(t, side="right")) - 1
+        if i < 0 or t >= starts[i] + length:
+            return None
+        return labels[i]
+
+    return find
+
+
+def on_days(index: pd.DatetimeIndex, labels: list[str] | None = None) -> Callable[[pd.Timestamp], str | None]:
+    """``in_bins`` for a chart with one bar per day, labelled with ``day_labels`` unless ``labels`` are given."""
+    return in_bins(index, day_labels(index) if labels is None else labels, pd.DateOffset(days=1))
+
+
+MARK_FONT_PX = 10
+MARK_MIN_CHARS = 8
+
+
+def mark_label(text: str, chars: int) -> str:
+    """``text`` cut to ``chars`` characters with an ellipsis, so a vertical label fits the chart's height."""
+    chars = max(MARK_MIN_CHARS, chars)
+    return text if len(text) <= chars else text[: chars - 1].rstrip() + "…"
+
+
+def mark(
+    fig: go.Figure,
+    marks: pd.DataFrame | None,
+    x: Callable[[pd.Timestamp], object] | None = None,
+    start: pd.Timestamp | float | None = None,
+    end: pd.Timestamp | float | None = None,
+) -> None:
+    """Draw setting changes and notes (``Data.marks``) as dashed vertical lines over the whole chart (every
+    subplot), each with a label written along the line, so long texts are not cut off by the next mark.
+
+    Only marks inside the chart's x range are drawn: from ``start`` to ``end`` (times, or Unix seconds) when
+    given. ``x`` maps a time to the chart's x value, for example a day label on a bar chart (``on_days``); a
+    time it maps to None is outside the chart. Marks that land on the same x share one line, labelled with how
+    many there are. A label is shortened to fit the chart's height; the full text is in its tooltip.
+
+    Call it after ``layout`` so the height is known."""
     if marks is None or marks.empty:
         return
-    for i, (time_, text, kind) in enumerate(marks[["time", "text", "kind"]].itertuples(index=False)):
+    tz_ = tz()
+    lo = pd.Timestamp(start, unit="s", tz="UTC").tz_convert(tz_) if isinstance(start, (int, float)) else start
+    hi = pd.Timestamp(end, unit="s", tz="UTC").tz_convert(tz_) if isinstance(end, (int, float)) else end
+    grouped: dict[object, list[tuple[str, str, str]]] = {}
+    for time_, text, kind in marks[["time", "text", "kind"]].itertuples(index=False):
+        if (lo is not None and time_ < lo) or (hi is not None and time_ > hi):
+            continue
         pos = x(time_) if x is not None else time_
         if pos is None:
             continue
-        color = MARK_COLORS.get(kind, "#495057")
+        # Plotly reads <b>, <br> and the like in texts; a note is the user's own words, so escape it.
+        grouped.setdefault(pos, []).append((kind, f"{time_:%d-%m %H:%M}", html.escape(text)))
+    # Plot height minus the title, the x axis labels and the legend below it: what a vertical label may use.
+    height = fig.layout.height or 380
+    chars = int((height - 120) / (MARK_FONT_PX * 0.6))
+    for pos, items in grouped.items():
+        kinds = {k for k, _, _ in items}
+        color = MARK_COLORS.get(kinds.pop(), "#495057") if len(kinds) == 1 else MARK_COLORS["setting"]
+        text = items[0][2] if len(items) == 1 else f"{len(items)} wijzigingen"
         fig.add_shape(
             type="line",
             x0=pos,
@@ -485,12 +544,14 @@ def mark(fig: go.Figure, marks: pd.DataFrame, x=None) -> None:
             xref="x",
             y=1,
             yref="paper",
-            yanchor="bottom",
-            text=text if len(text) <= 40 else text[:39] + "…",
+            xanchor="right",
+            yanchor="top",
+            textangle=-90,
+            text=mark_label(text, chars),
+            hovertext="<br>".join(f"{when} {t}" for _, when, t in items),
             showarrow=False,
-            font=dict(size=10, color=color),
-            xanchor="left",
-            yshift=-12 * (i % 2),  # alternate so close marks do not cover each other
+            font=dict(size=MARK_FONT_PX, color=color),
+            bgcolor="rgba(255,255,255,0.7)",
         )
 
 
