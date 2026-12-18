@@ -9,6 +9,7 @@ from heatzie.ui import common as c
 from heatzie.ui.views.rooms import (
     PumpNow,
     RoomNow,
+    band,
     card,
     floor_series,
     house_grid,
@@ -96,6 +97,23 @@ def test_colours_and_notes():
     assert humidity_note(70) == "vochtig" and humidity_note(30) == "droog" and humidity_note(50) == ""
 
 
+def test_bedrooms_are_coloured_cooler_and_bathrooms_warmer():
+    living, bedroom, bathroom = band(17.5), band(17.5, "slaap"), band(17.5, "bad")
+    assert living == band(18.0, "woon") == band(18.0, "onbekend")  # no or an unknown kind is living space
+    assert bedroom == band(20.0) and bedroom != living  # 17.5 °C is fine in a bedroom, cool in the living room
+    assert bathroom == band(16.0) and bathroom != living  # and cold in a bathroom
+    assert band(19.0) == band(16.0, "slaap") == band(20.0, "bad")  # a limit belongs to the band above it
+
+
+def test_legend_shows_the_kinds_in_use():
+    layout = Layout({"A": Place(GROUND, kind="slaap"), "B": Place(GROUND)}, floors=(GROUND,))
+    rooms = [RoomNow("A", 17.5, has_temp=True), RoomNow("B", 20.0, has_temp=True)]
+    out = house_grid(rooms, layout)
+    assert "Woonruimte" in out and "Slaapkamer" in out and "Badkamer" not in out
+    assert "&lt; 14,0" in out and "16,0–19,0" in out and "≥ 24,0" in out
+    assert "Woonruimte" not in house_grid([RoomNow("C", sensor=False)], Layout(extra=("C",)))  # nothing to explain
+
+
 def test_layout_round_trips_and_ignores_unknown_values(tmp_path):
     from heatzie.layout import load_layout, save_layout
 
@@ -117,6 +135,7 @@ def test_edited_tables_become_a_layout():
                 "Verdieping": GROUND,
                 "Groep": BACK,
                 "Verwarming": "Vloerverwarming",
+                "Soort": "Woonruimte",
                 "Bijhouden": True,
                 "Temperatuur": "temperature",
                 "Luchtvochtigheid": "humidity",
@@ -133,12 +152,15 @@ def test_edited_tables_become_a_layout():
         ]
     )
     extra = pd.DataFrame(
-        [{"Kamer": "Hal", "Verdieping": GROUND, "Groep": FRONT, "Verwarming": "Radiator"}, {"Kamer": None}]
+        [
+            {"Kamer": "Hal", "Verdieping": GROUND, "Groep": FRONT, "Verwarming": "Radiator", "Soort": "Slaapkamer"},
+            {"Kamer": None},
+        ]
     )
     layout = edited_layout(sensors, extra)
-    assert layout.place("Woonkamer") == Place(GROUND, BACK, "vloer")
+    assert layout.place("Woonkamer") == Place(GROUND, BACK, "vloer", "woon")
     assert "Kast" not in layout.places  # not ticked
-    assert layout.extra == ("Hal",) and layout.place("Hal") == Place(GROUND, FRONT, "radiator")
+    assert layout.extra == ("Hal",) and layout.place("Hal") == Place(GROUND, FRONT, "radiator", "slaap")
 
 
 def test_heating_type_is_stored_and_drawn():
@@ -148,7 +170,7 @@ def test_heating_type_is_stored_and_drawn():
         {
             "A": Place(GROUND, FRONT, "vloer"),
             "B": Place(GROUND, BACK, "radiator"),
-            "C": Place(GROUND, BACK, "convector"),
+            "C": Place(GROUND, BACK, "convector", "bad"),
         },
         floors=(GROUND,),
     )

@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Huis: every room has a kind (Woonruimte, Slaapkamer, Badkamer, set on
+  Instellingen → Kamersensoren) with its own temperature bands, so a bedroom
+  is fine cooler and a bathroom warmer than the living room. A legend under
+  the house explains the colours per kind in use.
 - The collector can publish every poll's values to MQTT (`MQTT_PUBLISH`, or a
   switch on Instellingen → Kamersensoren): one retained JSON message keyed by
   role on `heatzie/state`, and `online`/`offline` on `heatzie/status`.

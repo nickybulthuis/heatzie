@@ -25,6 +25,8 @@ from plotly.subplots import make_subplots
 
 from heatzie import analysis as a
 from heatzie.layout import (
+    KINDS,
+    LIVING,
     Layout,
     effective_layout,
     floor_means,
@@ -56,22 +58,30 @@ HUMID, DRY = 65.0, 35.0  # relative humidity outside 35-65 % gets a remark
 UNPLACED = "Niet ingedeeld"
 TEMP_SPAN = 8.0  # K: the room and floor charts show at least this much, so a 0.1 K sensor step is not a jump
 
-# (upper limit, background, border, text): cold blue to hot red; grey without a value.
-BANDS = (
-    (17.0, "#e7f5ff", "#a5d8ff", "#1864ab"),
-    (19.0, "#e3fafc", "#99e9f2", "#0b7285"),
-    (22.5, "#ebfbee", "#b2f2bb", "#2b8a3e"),
-    (24.0, "#fff4e6", "#ffd8a8", "#d9480f"),
-    (99.0, "#fff5f5", "#ffc9c9", "#c92a2a"),
+# (background, border, text, label) from cold blue to hot red; grey without a value.
+COLOURS = (
+    ("#e7f5ff", "#a5d8ff", "#1864ab", "koud"),
+    ("#e3fafc", "#99e9f2", "#0b7285", "koel"),
+    ("#ebfbee", "#b2f2bb", "#2b8a3e", "goed"),
+    ("#fff4e6", "#ffd8a8", "#d9480f", "warm"),
+    ("#fff5f5", "#ffc9c9", "#c92a2a", "heet"),
 )
 NO_VALUE = ("#f8f9fa", "#dee2e6", "#868e96")
+# Per kind of room the four limits between the colours, in °C: a bedroom is fine cooler than the living room,
+# a bathroom warmer. The means (floor, side, whole house) and outdoors use the living-space limits.
+LIMITS = {
+    "woon": (17.0, 19.0, 22.5, 24.0),
+    "slaap": (14.0, 16.0, 19.0, 21.0),
+    "bad": (18.0, 20.0, 24.0, 26.0),
+}
 
 
-def band(temp: float | None) -> tuple[str, str, str]:
-    """(background, border, text) of a room card by temperature."""
+def band(temp: float | None, kind: str | None = None) -> tuple[str, str, str]:
+    """(background, border, text) of a room by its temperature and kind (None: living space)."""
     if temp is None:
         return NO_VALUE
-    return next(b[1:] for b in BANDS if temp < b[0])
+    limits = LIMITS.get(kind or LIVING, LIMITS[LIVING])
+    return COLOURS[sum(temp >= limit for limit in limits)][:3]
 
 
 def temp_color(temp: float | None) -> str:
@@ -143,11 +153,11 @@ def _num(value: float, decimals: int = 1) -> str:
     return f"{value:.{decimals}f}".replace(".", ",")
 
 
-def card(room: RoomNow, fill: bool = False) -> str:
+def card(room: RoomNow, fill: bool = False, kind: str | None = None) -> str:
     """A room's card, tinted by its temperature: name, temperature with its trend, humidity on a small bar with
     the healthy 40-60 % band. With ``fill`` it is a room in the house picture: no frame of its own, it grows to
-    share its part of the floor with the rooms beside it."""
-    bg, border, ink = band(room.temp)
+    share its part of the floor with the rooms beside it. ``kind`` sets the temperatures it is tinted by."""
+    bg, border, ink = band(room.temp, kind)
     muted = "#868e96"
     parts = [
         f'<div style="font-weight:600;font-size:.92rem;color:#343a40;white-space:nowrap;overflow:hidden;'
@@ -255,10 +265,10 @@ def _num_c(value: float | None) -> str:
     return "–" if value is None else f"{_num(value)} °C"
 
 
-def _room_svg(room: RoomNow, x: float, y: float, w: float, heating: bool) -> str:
+def _room_svg(room: RoomNow, x: float, y: float, w: float, heating: bool, kind: str | None = None) -> str:
     """A room: tinted by its temperature, name, temperature with trend, humidity, and its heat emitter along
-    the floor, flowing while the pump heats the house."""
-    bg, _, ink = band(room.temp)
+    the floor, flowing while the pump heats the house. ``kind`` sets the temperatures it is tinted by."""
+    bg, _, ink = band(room.temp, kind)
     out = [f'<g opacity="{0.55 if room.stale else 1}">']
     out.append(f'<rect x="{x}" y="{y}" width="{w}" height="{ROOM_H}" fill="{bg}"/>')
     out.append(_t(x + 14, y + 24, room.name, 13, INK, "bold", "start"))
@@ -438,7 +448,8 @@ def house_svg(rooms: list[RoomNow], layout: Layout, pump: PumpNow | None = None)
                 row, col = divmod(k, MAX_PER_LANE)
                 in_row = min(MAX_PER_LANE, len(side) - row * MAX_PER_LANE)
                 w = lane_w / in_row  # the rooms share their side of the floor
-                p.append(_room_svg(room, lane_x[j] + col * w, fy + row * ROOM_H, w, heat))
+                kind = layout.place(room.name).kind
+                p.append(_room_svg(room, lane_x[j] + col * w, fy + row * ROOM_H, w, heat, kind))
                 emitters.append(
                     emitter_svg(layout.place(room.name).heating, lane_x[j] + col * w, fy + (row + 1) * ROOM_H, w, heat)
                 )
@@ -523,13 +534,54 @@ def house_svg(rooms: list[RoomNow], layout: Layout, pump: PumpNow | None = None)
     return svg, width
 
 
+def _range(lo: float | None, hi: float | None) -> str:
+    if lo is None:
+        return f"&lt; {_num(hi)}"
+    if hi is None:
+        return f"≥ {_num(lo)}"
+    return f"{_num(lo)}–{_num(hi)}"
+
+
+def legend(rooms: list[RoomNow], layout: Layout) -> str:
+    """What the colours mean: a row per kind of room in use (living space at least, as the means use it), each
+    colour with its temperatures in °C."""
+    used = {layout.place(r.name).kind or LIVING for r in rooms if r.has_temp} | {LIVING}
+    rows = []
+    for kind in (k for k in KINDS if k in used):
+        limits = LIMITS[kind]
+        edges = [None, *limits, None]
+        chips = "".join(
+            f'<span style="display:inline-flex;align-items:center;margin-right:.9rem;white-space:nowrap">'
+            f'<span style="display:inline-block;width:14px;height:14px;border-radius:3px;background:{bg};'
+            f'border:1px solid {border};margin-right:.35rem"></span>'
+            f'<span style="color:{ink};font-weight:600">{label}</span>'
+            f'<span style="color:#868e96;margin-left:.3rem;font-family:{MONO}">{_range(edges[i], edges[i + 1])}</span>'
+            "</span>"
+            for i, (bg, border, ink, label) in enumerate(COLOURS)
+        )
+        rows.append(
+            '<div style="display:flex;flex-wrap:wrap;align-items:center;margin-top:.3rem">'
+            f'<span style="width:7rem;font-weight:600;color:#495057">{KINDS[kind]}</span>{chips}</div>'
+        )
+    return (
+        '<div style="font-size:.8rem;margin-top:.6rem">'
+        '<div style="color:#868e96">Kleur per kamer naar temperatuur (°C), per soort kamer; de gemiddelden '
+        "kleuren als woonruimte. De soort kies je bij Instellingen.</div>"
+        f"{''.join(rows)}</div>"
+    )
+
+
 def house_grid(rooms: list[RoomNow], layout: Layout, pump: PumpNow | None = None) -> str:
-    """The drawing as an image (st.html strips inline SVG), and the rooms without a floor as cards below it.
-    Without any floor set, only the cards."""
+    """The drawing as an image (st.html strips inline SVG), and the rooms without a floor as cards below it,
+    then the legend of the colours. Without any floor set, only the cards and the legend."""
     loose = [r for r in rooms if not layout.place(r.name).floor]
-    cards = f'<div style="display:flex;flex-wrap:wrap;gap:{GAP}px">{"".join(card(r) for r in loose)}</div>'
+    cards = (
+        f'<div style="display:flex;flex-wrap:wrap;gap:{GAP}px">'
+        f"{''.join(card(r, kind=layout.place(r.name).kind) for r in loose)}</div>"
+    )
+    key = legend(rooms, layout) if any(r.has_temp for r in rooms) else ""
     if len(loose) == len(rooms):
-        return cards
+        return cards + key
     svg, width = house_svg(rooms, layout, pump)
     out = (
         f'<img src="data:image/svg+xml;base64,{base64.b64encode(svg.encode()).decode()}" alt="Het huis" '
@@ -537,7 +589,7 @@ def house_grid(rooms: list[RoomNow], layout: Layout, pump: PumpNow | None = None
     )
     if loose:
         out += f'<div style="margin:1rem 0 .3rem;font-size:.82rem;color:#868e96">Niet ingedeeld</div>{cards}'
-    return out
+    return out + key
 
 
 def pump_strip(data: c.Data, max_age_s: float, now: float | None = None) -> list[tuple[str, str, str]]:

@@ -314,7 +314,7 @@ def test_backfill_records_events_that_outlive_the_raw_samples(tmp_path):
     runs = store.events(ev.COMPRESSOR_RUN, 0)
     charges = store.events(ev.DHW_CHARGE, 0)
     assert any(start < oldest for start, _, _ in runs), "runs from before the raw window are kept"
-    assert charges and all(d["top_end"] > d["top_start"] for _, _, d in charges)
+    assert charges and all(d["charge_end"] > d["charge_start"] for _, _, d in charges)
 
 
 def test_simulator_adds_example_rooms_and_records_them(tmp_path):

@@ -155,13 +155,17 @@ def live(since: int) -> None:
 CHARGE_HELP = {
     "Start": "Wanneer de warmwaterlading begon.",
     "Duur (min)": "Hoe lang de pomp warm water maakte, in minuten.",
-    "Boiler voor (°C)": "Temperatuur bovenin de boiler bij de eerste meting van de lading.",
-    "Boiler na (°C)": "Temperatuur bovenin de boiler bij de laatste meting van de lading.",
-    "Opwarming (K)": "Hoeveel graden de boiler opwarmde: na min voor.",
-    "Laad max (°C)": "De hoogste laadtemperatuur tijdens de lading: het water dat de pomp naar de boiler stuurt.",
+    "Laad voor (°C)": "Laadtemperatuur (BT6) bij de eerste meting van de lading. De pomp start een lading als deze "
+    "voeler onder de starttemperatuur zakt.",
+    "Laad na (°C)": "Laadtemperatuur (BT6) bij de laatste meting van de lading. De pomp stopt als deze voeler de "
+    "stoptemperatuur haalt.",
+    "Opwarming (K)": "Hoeveel graden de laadtemperatuur steeg: na min voor.",
+    "Laad max (°C)": "De hoogste laadtemperatuur tijdens de lading.",
+    "Boven na (°C)": "Temperatuur bovenin de boiler (BT7) aan het eind van de lading: het warmste water, dat je als "
+    "eerste tapt. Die zit in de warme bovenlaag en beweegt tijdens een lading nauwelijks.",
     "Max Hz": "Het hoogste toerental van de compressor tijdens de lading.",
     "kWh": "Elektriciteit die de lading kostte, opgeteld uit het vermogen (van de kWh-meter of zoals de pomp het "
-    "zelf berekent).",
+    "zelf berekent). Leeg: tijdens de lading is geen vermogen gemeten.",
     "ELK (min)": "Minuten dat de elektrische bijverwarming meehielp. Zulke ladingen kosten veel meer stroom.",
     "Stop gehaald": "Of de laadtemperatuur (bijna) de huidige stoptemperatuur haalde. Nee: de lading stopte "
     "eerder, bijvoorbeeld door SG Ready of verwarmingsvraag.",
@@ -177,7 +181,9 @@ def charges(data: c.Data, since: int, stop_t: float | None) -> None:
     if df.empty:
         return
     st.subheader("Ladingen")
-    df = df.assign(rise=df["top_end"] - df["top_start"])
+    df = df.assign(rise=df["charge_end"] - df["charge_start"])
+    # A charge stored without power readings may hold 0 kWh instead of nothing: a charge never costs nothing.
+    df["kwh"] = df["kwh"].where(df["kwh"] > 0)
     has_kwh = df["kwh"].notna().any() and (data.has("electric_power") or data.has("meter_power"))
     tariff = c.settings().tariff_eur_kwh
     col = st.columns(4)
@@ -189,7 +195,7 @@ def charges(data: c.Data, since: int, stop_t: float | None) -> None:
     col[1].metric(
         "Gemiddelde opwarming",
         f"{c.nl(df['rise'].mean())} K",
-        help="Hoeveel graden boiler boven gemiddeld steeg per lading.",
+        help="Hoeveel graden de laadtemperatuur (BT6) gemiddeld steeg per lading.",
     )
     if has_kwh:
         col[2].metric(
@@ -200,11 +206,14 @@ def charges(data: c.Data, since: int, stop_t: float | None) -> None:
             delta_arrow="off",
             help="Elektra per lading, gemeten tijdens de lading" + (", met de kosten eronder." if tariff else "."),
         )
-        per_k = df["kwh"].sum() / df["rise"][df["rise"] > 0].sum() if (df["rise"] > 0).any() else None
+        # Only charges with both a rise and measured electricity: one without a power reading says nothing.
+        both = (df["rise"] > 0) & (df["kwh"] > 0)
+        per_k = df["kwh"][both].sum() / df["rise"][both].sum() if both.any() else None
         col[3].metric(
             "Per graad opwarming",
             "–" if per_k is None else f"{c.nl(per_k, 2)} kWh/K",
-            help="Elektra per graad dat de boiler opwarmde; hoger betekent een duurdere lading (ELK, hoge temperatuur)",
+            help="Elektra per graad dat de laadtemperatuur steeg, over de ladingen met een kWh-meting; hoger "
+            "betekent een duurdere lading (ELK, hoge temperatuur)",
         )
     reached = None
     if stop_t is not None and df["charge_max"].notna().any():
@@ -221,10 +230,11 @@ def charges(data: c.Data, since: int, stop_t: float | None) -> None:
         {
             "Start": df["start"].dt.strftime("%d-%m %H:%M"),
             "Duur (min)": df["minutes"].round(0),
-            "Boiler voor (°C)": df["top_start"].round(1),
-            "Boiler na (°C)": df["top_end"].round(1),
+            "Laad voor (°C)": df["charge_start"].round(1),
+            "Laad na (°C)": df["charge_end"].round(1),
             "Opwarming (K)": df["rise"].round(1),
             "Laad max (°C)": df["charge_max"].round(1),
+            "Boven na (°C)": df["top_end"].round(1),
             "Max Hz": df["max_hz"].round(0),
             "kWh": df["kwh"].round(2) if has_kwh else None,
             "ELK (min)": df["aux_minutes"].round(0),
@@ -235,7 +245,8 @@ def charges(data: c.Data, since: int, stop_t: float | None) -> None:
     table = table.dropna(axis=1, how="all").iloc[::-1]
     c.table(table, help=CHARGE_HELP, hide_index=True, width="stretch", height=min(400, 38 + 35 * len(table)))
     st.caption(
-        "Boiler voor en na: de eerste en laatste meting van boiler boven tijdens de lading. "
+        "Laad voor en na: de eerste en laatste meting van de laadvoeler (BT6) tijdens de lading; daarop start en "
+        "stopt de pomp. Boiler boven (BT7) zit in de warme bovenlaag en stijgt bij een lading nauwelijks. "
         + (
             f"'Stop gehaald': de laadtemperatuur kwam tot op {c.nl(STOP_MARGIN_K)} K van de huidige stoptemperatuur "
             f"({c.nl(stop_t)} °C); een lading die eerder stopte, is bijvoorbeeld afgebroken door SG Ready of "
