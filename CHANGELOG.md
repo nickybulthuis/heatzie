@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Seizoen → Seizoen tot nu: electricity (or compressor hours) since 1 July
+  against degree days since 1 July, this season beside last season, so the
+  two compare at the same amount of cold rather than on the same date. For
+  the running season also what last season had used by today's date, and an
+  estimate for the whole season: this season's energy signature read off at
+  last season's weather on the days still to come.
 - Huis: every room has a kind (Woonruimte, Slaapkamer, Badkamer, set on
   Instellingen → Kamersensoren) with its own temperature bands, so a bedroom
   is fine cooler and a bathroom warmer than the living room. A legend under
